@@ -23,7 +23,7 @@ use seda_core::{PartDef, Project};
 use seda_export::{
     board_png_2d, board_png_3d_with_base, bom_to_xlsx, placement_pdf, schematic_pdf,
 };
-use seda_gerber::export_gerber;
+use seda_gerber::{export_gerber_with_options, GerberOptions};
 use seda_kicad::{write_kicad_pcb, write_kicad_pro};
 use seda_library::Library;
 use seda_schematic::{extract_netlist, placed_pins, render_schematic_svg, run_erc};
@@ -420,6 +420,9 @@ struct RouteArgs {
 struct GerberArgs {
     #[arg(long)]
     out: Option<PathBuf>,
+    /// Copper zone scanline fill step in mm (default 0.25, range 0.05..2.0).
+    #[arg(long)]
+    zone_step: Option<f64>,
 }
 
 #[derive(Args)]
@@ -1732,7 +1735,10 @@ fn cmd_gerber(project_path: &Path, args: GerberArgs) -> Result<i32, String> {
     let ctx = load_project(project_path)?;
     let library = load_library(&ctx)?;
     let out = args.out.unwrap_or_else(|| ctx.dir.join("out").join("gerbers"));
-    let report = export_gerber(&ctx.project, &library, &out)?;
+    let opts = GerberOptions {
+        zone_step_mm: args.zone_step.unwrap_or(0.25),
+    };
+    let report = export_gerber_with_options(&ctx.project, &library, &out, &opts)?;
     print_json(&report)?;
     Ok(if report.ok { 0 } else { 2 })
 }

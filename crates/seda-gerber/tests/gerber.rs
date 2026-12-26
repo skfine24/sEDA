@@ -2,7 +2,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use seda_cad::{add_track, add_via, add_zone, move_footprint, set_copper_layers, sync_board};
 use seda_core::{LabelKind, NetLabel, Point2, Project, SchSymbol};
-use seda_gerber::export_gerber;
+use seda_gerber::{export_gerber, export_gerber_with_options, GerberOptions};
 use seda_library::Library;
 use seda_schematic::find_pin_position;
 
@@ -145,11 +145,64 @@ fn four_layer_and_zone_warning() {
     let dir = temp_dir("4l");
     let report = export_gerber(&project, &lib, &dir).unwrap();
     assert!(report.ok);
-    assert!(report.warnings.iter().any(|w| w.contains("zone")));
+    assert!(report.warnings.iter().any(|w| w.contains("zone") && w.contains("scanline")));
+    assert_eq!(report.zones_filled, 2, "zone on F.Cu + B.Cu");
+    assert!(report.zone_features > 20, "zone should produce scanline strokes: {}", report.zone_features);
+    assert_eq!(report.zone_step_mm, 0.25);
     for name in ["F_Cu.gtl", "In1_Cu.g1", "In2_Cu.g2", "B_Cu.gbl", "PTH.drl"] {
         assert!(dir.join(name).is_file(), "missing {name}");
     }
     let inner = std::fs::read_to_string(dir.join("In1_Cu.g1")).unwrap();
     assert!(inner.contains("%TF.FileFunction,Copper,L2,Inr*%"));
+    let fcu = std::fs::read_to_string(dir.join("F_Cu.gtl")).unwrap();
+    assert!(fcu.contains("%ADD"), "zone fill aperture missing");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn zone_fill_step_keepout_and_validation() {
+    let lib = Library::builtin();
+    let mut project = fixture(&lib);
+    let zone_poly = vec![
+        Point2::new(2.0, 2.0),
+        Point2::new(30.0, 2.0),
+        Point2::new(30.0, 18.0),
+        Point2::new(2.0, 18.0),
+    ];
+    add_zone(&mut project, "N1", vec!["F.Cu".into()], false, Some(0.2), zone_poly.clone()).unwrap();
+    let dir1 = temp_dir("zone_a");
+    let coarse = export_gerber_with_options(
+        &project, &lib, &dir1, &GerberOptions { zone_step_mm: 0.5 },
+    ).unwrap();
+    let dir2 = temp_dir("zone_b");
+    let fine = export_gerber(&project, &lib, &dir2).unwrap();
+    assert!(coarse.zones_filled >= 1);
+    assert!(coarse.zone_features > 0);
+    assert!(fine.zone_features > coarse.zone_features, "finer step should produce more rows");
+    // A keepout covering the whole zone polygon must suppress the fill completely.
+    add_zone(
+        &mut project,
+        "",
+        vec!["F.Cu".into()],
+        true,
+        None,
+        zone_poly.clone(),
+    )
+    .unwrap();
+    let dir3 = temp_dir("zone_c");
+    let with_keepout = export_gerber(&project, &lib, &dir3).unwrap();
+    assert!(
+        with_keepout.zone_features < fine.zone_features,
+        "keepout should reduce zone fill ({} vs {})",
+        with_keepout.zone_features,
+        fine.zone_features
+    );
+    assert!(with_keepout.zones_filled <= 1, "keepout should suppress zone fill");
+    // Invalid step is rejected.
+    assert!(export_gerber_with_options(
+        &project, &lib, &dir1, &GerberOptions { zone_step_mm: 0.01 }
+    ).is_err());
+    let _ = std::fs::remove_dir_all(&dir1);
+    let _ = std::fs::remove_dir_all(&dir2);
+    let _ = std::fs::remove_dir_all(&dir3);
 }

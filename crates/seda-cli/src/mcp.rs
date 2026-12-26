@@ -21,7 +21,7 @@ use seda_core::Project;
 use seda_export::{
     board_png_2d, board_png_3d_with_base, bom_to_xlsx, placement_pdf, schematic_pdf,
 };
-use seda_gerber::export_gerber;
+use seda_gerber::{export_gerber_with_options, GerberOptions};
 use seda_library::Library;
 use seda_schematic::{extract_netlist, render_schematic_svg, run_erc};
 use seda_skills::{
@@ -333,8 +333,12 @@ fn tools() -> Value {
         },
         {
             "name": "seda_export_gerber",
-            "description": "Export native Gerber (RS-274X) copper/mask/paste/silk/outline layers and Excellon drills.",
-            "inputSchema": schema(json!({"project": project, "out_dir": {"type": "string"}}), &[])
+            "description": "Export native Gerber (RS-274X) copper/mask/paste/silk/outline layers and Excellon drills. Copper zones are filled by scanline approximation (solid connection, no thermal relief).",
+            "inputSchema": schema(json!({
+                "project": project,
+                "out_dir": {"type": "string"},
+                "zone_step_mm": {"type": "number", "description": "Copper zone scanline fill step in mm (default 0.25, range 0.05..2.0)"}
+            }), &[])
         }
     ])
 }
@@ -865,7 +869,10 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
         "seda_export_gerber" => {
             let (ctx, lib) = open(args)?;
             let out = str_arg(args, "out_dir").map(PathBuf::from).unwrap_or_else(|| ctx.dir.join("out").join("gerbers"));
-            let report = export_gerber(&ctx.project, &lib, &out)?;
+            let opts = GerberOptions {
+                zone_step_mm: num_arg(args, "zone_step_mm").unwrap_or(0.25),
+            };
+            let report = export_gerber_with_options(&ctx.project, &lib, &out, &opts)?;
             Ok(ok_result(serde_json::to_value(report).map_err(|e| e.to_string())?))
         }
         other => Err(format!("unknown tool: {other}")),

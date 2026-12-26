@@ -125,7 +125,7 @@ blinky/
 | PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf` |
 | Skills | `skill list`, `skill show <id>`, `skill add <file>`, `skill apply <id>`, `skill disable <id>`, `skill remove <id>`, `skill check` |
 | Routing | `route [--optimize] [--place] [--grid] [--passes] [--attempts] [--seed] [--via-cost] [--via-costs] [--net-weight NET=W] [--neck-down-width] [--auto-neck-down] [--objective] [--neck-caps] [--spcb PATH] [--drc]` |
-| Export | `gerber [--out DIR]` (Gerber + Excellon), `sch render`, `board render` (SVG) |
+| Export | `gerber [--out DIR] [--zone-step MM]` (Gerber + Excellon, copper zone fill), `sch render`, `board render` (SVG) |
 | Interfaces | `serve [--host 127.0.0.1] [--port 8765] [--no-open]`, `mcp` |
 
 Exit codes: `0` success, `2` design/check failure (ERC error, DRC violation, BOM `--require-verified`
@@ -273,8 +273,8 @@ placement/rotation/side/lock; `board add-track`, `board add-via`, `board add-zon
 Non-plated through-hole pads (`plated: false` in library footprints) carry no copper layers,
 are exported as NPTH drills and are checked as NPTH holes. Zones are written to
 `.kicad_pcb` as unfilled KiCad zone/keepout outlines (refill in KiCad before manufacturing);
-copper-zone fill is not audited by native DRC and a warning reports this. Native Gerber export
-still does not fill zones (reported as a warning).
+copper-zone fill itself is not audited by native DRC (warning). Native Gerber export fills
+copper zones with the scanline approximation described in the Gerber section.
 
 ## Gerber / Excellon export
 
@@ -288,11 +288,18 @@ still does not fill zones (reported as a warning).
   decimal, `FMAT,2`).
 - All layers share one coordinate frame shifted so every coordinate is non-negative
   (Y flipped to Gerber Y-up); the report records `coordinate_offset_mm`.
-- All copper layers are written even when empty. Native Gerber export does **not** fill copper
-  zones (the report warns when zones exist); zone/keepout outlines are exported to
-  `.kicad_pcb` as unfilled KiCad zones, so refill in KiCad and re-export manufacturing files
-  when pours are used. Pad rotations are handled for 0/90/180/270° footprints (width/height
-  swap); arbitrary-angle pad apertures are not rotated.
+- All copper layers are written even when empty. **Copper zones are filled natively** (build 5+)
+  using a scanline solid-connection approximation: the zone polygon is sampled at
+  `--zone-step` mm (default 0.25, range 0.05..2.0; MCP `zone_step_mm`), rows are merged into
+  rectangular-aperture strokes, and samples too close to the zone boundary, board
+  outline/cutouts (edge clearance), keepout polygons, or other-net pads/tracks/vias (netclass /
+  zone / design-rule clearance) are excluded. Same-net copper is joined solid (no thermal-relief
+  spokes). Report fields `zones_filled`, `zone_features`, `zone_step_mm` and a warning describe
+  the fill; a zone whose cell count exceeds 4M is skipped with a warning (use a coarser step).
+  Zone/keepout outlines are also exported to `.kicad_pcb` as unfilled KiCad zones (refill in
+  KiCad for final sign-off when exact KiCad pour shape is required). Pad rotations are handled
+  for 0/90/180/270° footprints (width/height swap); arbitrary-angle pad apertures are not
+  rotated.
 
 ## Drawings, images and Excel BOM (build 3+ / v0.1.3+)
 
@@ -362,12 +369,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.4, build 4)
-cargo test --workspace       # 35 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.5, build 5)
+cargo test --workspace       # 36 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 4 = `0.1.4`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 5 = `0.1.5`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -399,6 +406,11 @@ cargo test --workspace       # 35 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.5 (build 5) Gerber zone-fill validation:** `seda-gerber` unit tests cover 4-layer zone
+  fills (F.Cu + B.Cu: 2 fills, >20 scanline strokes, `%ADD` aperture emitted), step sensitivity
+  (0.5 mm produces fewer strokes than 0.25 mm), full-zone keepout suppression (fill drops to 0)
+  and validation rejecting a 0.01 mm step. `cargo test`: 36 tests pass. CLI `seda gerber
+  --zone-step` and MCP `seda_export_gerber zone_step_mm` added.
 - **v0.1.4 (build 4) library + 3D validation:** built-in library count **209 parts** (11 core
   + 90 basic catalog + 46 drone_toy_fc + 62 drone-esp32-2e P3); `seda lib lint` reports 0
   errors. Both project sets were imported from their real KiCad schematic/PCB/BOM with 0
@@ -424,9 +436,11 @@ cargo test --workspace       # 35 tests
 - No KiCad schematic import; `.kicad_sch`/`.kicad_pcb` are write mirrors. Bottom-side footprints
   are exported with B.Cu pads/layers and were spot-checked against KiCad pad layers/positions,
   but arbitrary bottom rotations/silk mirroring are not exhaustively validated.
-- Native DRC/Gerber do not fill copper zones. Zone and keepout outlines are exported to
-  `.kicad_pcb` (unfilled) and keepouts are checked natively, but refill zones in KiCad for
-  manufacturing and final sign-off; native Gerber export warns when zones exist.
+- Native DRC does not audit copper-zone fill; zone and keepout outlines are exported to
+  `.kicad_pcb` unfilled and keepouts are checked natively. Native Gerber fills zones with a
+  scanline solid-connection approximation (no thermal-relief spokes; rectangular grid
+  quantization at the chosen step), so refill in KiCad and compare when exact pour geometry or
+  thermal reliefs are required for manufacturing sign-off.
 - KiCad footprint library entries are not installed, so `kicad-cli drc` reports
   `lib_footprint_issues` warnings (no errors).
 - Built-in library sourcing entries are unverified placeholders until DigiKey validation is

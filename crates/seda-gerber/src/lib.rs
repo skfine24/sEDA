@@ -13,6 +13,21 @@ use seda_cad::collect_pads;
 use seda_core::{write_text_atomic, PadShape, Project, Side};
 use seda_library::Library;
 
+mod zone_fill;
+
+/// Options for native Gerber export.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct GerberOptions {
+    /// Scanline fill grid step in mm for copper zones (default 0.25).
+    pub zone_step_mm: f64,
+}
+
+impl Default for GerberOptions {
+    fn default() -> Self {
+        Self { zone_step_mm: 0.25 }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct GerberReport {
     pub ok: bool,
@@ -24,6 +39,14 @@ pub struct GerberReport {
     pub drills: usize,
     #[serde(default)]
     pub copper_features: usize,
+    /// Number of copper zone/layer fills emitted.
+    #[serde(default)]
+    pub zones_filled: usize,
+    /// Number of scanline fill strokes/flashes emitted for zones.
+    #[serde(default)]
+    pub zone_features: usize,
+    #[serde(default)]
+    pub zone_step_mm: f64,
     #[serde(default)]
     pub coordinate_offset_mm: [f64; 2],
 }
@@ -292,8 +315,21 @@ fn render_excellon(holes: &[Hole], t: Transform) -> String {
     s
 }
 
-/// Export Gerber/Excellon files into `out_dir`.
+/// Export Gerber/Excellon files into `out_dir` with default options.
 pub fn export_gerber(project: &Project, library: &Library, out_dir: &Path) -> Result<GerberReport, String> {
+    export_gerber_with_options(project, library, out_dir, &GerberOptions::default())
+}
+
+/// Export Gerber/Excellon files into `out_dir`.
+pub fn export_gerber_with_options(
+    project: &Project,
+    library: &Library,
+    out_dir: &Path,
+    opts: &GerberOptions,
+) -> Result<GerberReport, String> {
+    if !(opts.zone_step_mm.is_finite() && (0.05..=2.0).contains(&opts.zone_step_mm)) {
+        return Err("zone_step_mm must be between 0.05 and 2.0 mm".into());
+    }
     std::fs::create_dir_all(out_dir).map_err(|e| format!("cannot create {}: {e}", out_dir.display()))?;
     let board = &project.board;
     let count = board.copper_count();
@@ -314,14 +350,11 @@ pub fn export_gerber(project: &Project, library: &Library, out_dir: &Path) -> Re
         warnings: Vec::new(),
         drills: 0,
         copper_features: 0,
+        zones_filled: 0,
+        zone_features: 0,
+        zone_step_mm: opts.zone_step_mm,
         coordinate_offset_mm: [margin, margin],
     };
-    if !board.zones.is_empty() {
-        report.warnings.push(format!(
-            "{} copper zone(s) are not filled/exported to Gerber in this build",
-            board.zones.len()
-        ));
-    }
 
     // Layer names
     let copper_file = |stack: usize| -> String {
@@ -378,6 +411,60 @@ pub fn export_gerber(project: &Project, library: &Library, out_dir: &Path) -> Re
         for (a, b) in tr.segments() {
             copper_layers[tr.layer].line(ap, a.x, a.y, b.x, b.y);
             report.copper_features += 1;
+        }
+    }
+    // Copper zones: scanline solid-connection fill per zone/layer.
+    let mut copper_zone_count = 0usize;
+    let mut filled_layer_count = 0usize;
+    for z in &board.zones {
+        if z.keepout {
+            continue;
+        }
+        copper_zone_count += 1;
+        let layers: Vec<usize> = if z.layers.is_empty() {
+            (0..count).collect()
+        } else {
+            z.layers.clone()
+        };
+        for l in layers {
+            if l >= count {
+                continue;
+            }
+            match zone_fill::zone_fill_runs(project, library, &pads, l, z, opts.zone_step_mm) {
+                Ok(runs) => {
+                    if runs.is_empty() {
+                        continue;
+                    }
+                    let ap = Aperture::rect(opts.zone_step_mm, opts.zone_step_mm);
+                    for (y, x0, x1) in runs {
+                        if (x1 - x0).abs() < 1e-9 {
+                            copper_layers[l].flash(ap, x0, y);
+                        } else {
+                            copper_layers[l].line(ap, x0, y, x1, y);
+                        }
+                        report.zone_features += 1;
+                        report.copper_features += 1;
+                    }
+                    report.zones_filled += 1;
+                    filled_layer_count += 1;
+                }
+                Err(e) => {
+                    report.warnings.push(format!("zone '{}' layer {} skipped: {e}", z.id, l));
+                }
+            }
+        }
+    }
+    if copper_zone_count > 0 {
+        if filled_layer_count > 0 {
+            report.warnings.push(format!(
+                "{} copper zone(s) filled on {} layer(s) with scanline approximation (step {:.3} mm, solid connection, no thermal relief); keepouts and other-net clearances respected",
+                copper_zone_count, filled_layer_count, opts.zone_step_mm
+            ));
+        } else {
+            report.warnings.push(format!(
+                "{} copper zone(s) present but no fill was emitted (empty polygons or fill skipped)",
+                copper_zone_count
+            ));
         }
     }
     for (l, layer) in copper_layers.iter().enumerate() {

@@ -257,3 +257,37 @@
   coordinates assumed footprint-local mm with z=0 at board top; imported library footprints
   are extracted project land patterns and must be checked against manufacturer datasheets
   before manufacturing; sourcing entries remain DigiKey-unverified.
+
+## 2026-12-27 — Build 5 (v0.1.5): native Gerber copper zone fill (scanline solid-connection pour)
+
+- **Version:** `0.1.5` (build 5).
+- **Summary:**
+  - `seda-gerber`: new `zone_fill.rs` implements scanline copper-zone fill for native
+    RS-274X Gerber output. For each copper zone/layer the polygon is sampled on a square grid
+    (`GerberOptions.zone_step_mm`, default 0.25 mm, valid 0.05..2.0), consecutive accepted
+    samples per scanline become one horizontal stroke with a `step x step` rectangular
+    aperture (single-sample runs flash), and samples too close (half-step margin) to the zone
+    edge, board outline/cutouts (copper edge clearance), keepout polygons, or other-net
+    pads/tracks/vias/NPTH holes (netclass / zone clearance / design-rule floor) are excluded.
+    Same-net copper is joined solid (no thermal-relief spokes). Cell count limit 4M with a
+    warning suggesting a coarser step.
+  - `GerberReport` gains `zones_filled`, `zone_features`, `zone_step_mm`; warning records the
+    fill approximation; `export_gerber_with_options` added (existing `export_gerber` uses
+    defaults). CLI `seda gerber --zone-step MM`; MCP `seda_export_gerber` schema/call gains
+    `zone_step_mm`.
+  - README updated (Gerber zone fill, CLI table, limitations, validation); version 0.1.5.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-gerber/src/lib.rs`, `crates/seda-gerber/src/zone_fill.rs` (new),
+  `crates/seda-gerber/tests/gerber.rs`, `crates/seda-cli/src/main.rs`,
+  `crates/seda-cli/src/mcp.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 36 tests pass (gerber 3 incl. new
+    `zone_fill_step_keepout_and_validation`, export 5, library 3, CLI/MCP/serve 3, etc.).
+  - Gerber tests verify: 4-layer project zone on F.Cu + B.Cu emits 2 fills and >20 strokes with
+    `%ADD` aperture; finer step produces more strokes; keepout covering the zone suppresses
+    fill; invalid 0.01 mm step rejected.
+  - `seda lib lint` still 0 errors with 209 built-in parts.
+- **Known limitations:** zone fill is an approximation: solid connection (no thermal relief),
+  grid quantization at the chosen step, rectangular board-outline clipping (outline polygon
+  edge distance checked; irregular outline fill follows polygon checks), and copper-zone fill
+  is not audited by native DRC. Use KiCad refill for exact production pours if needed.
