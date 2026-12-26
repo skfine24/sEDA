@@ -20,6 +20,7 @@ use seda_cad::{
     set_outline_rect, sync_board,
 };
 use seda_core::{PartDef, Project};
+use seda_export::{board_png_2d, board_png_3d, bom_to_xlsx, placement_pdf, schematic_pdf};
 use seda_gerber::export_gerber;
 use seda_kicad::{write_kicad_pcb, write_kicad_pro};
 use seda_library::Library;
@@ -205,6 +206,11 @@ enum SchCmd {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Export an A4 landscape schematic PDF.
+    Pdf {
+        #[arg(long)]
+        out: PathBuf,
+    },
 }
 
 #[derive(Args)]
@@ -334,6 +340,22 @@ enum BoardCmd {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Export a 2D top view or isometric 3D PCB preview as PNG.
+    Image {
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long, default_value = "2d")]
+        view: String,
+        #[arg(long, default_value_t = 1200)]
+        width: u32,
+        #[arg(long, default_value_t = 900)]
+        height: u32,
+    },
+    /// Export an A4 landscape component placement drawing PDF (drawing + coordinate table).
+    PlacementPdf {
+        #[arg(long)]
+        out: PathBuf,
+    },
 }
 
 #[derive(Args)]
@@ -417,6 +439,16 @@ fn main() -> ExitCode {
             ExitCode::from(1)
         }
     }
+}
+
+fn write_bytes_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+        }
+    }
+    std::fs::write(path, bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
 
 fn print_json<T: serde::Serialize>(value: &T) -> Result<(), String> {
@@ -893,6 +925,12 @@ fn cmd_sch(project_path: &Path, args: SchArgs, no_save: bool) -> Result<i32, Str
             print_json(&json!({"ok": true, "out": out, "bytes": svg.len()}))?;
             return Ok(0);
         }
+        SchCmd::Pdf { out } => {
+            let bytes = schematic_pdf(&ctx.project, &library)?;
+            write_bytes_file(&out, &bytes)?;
+            print_json(&json!({"ok": true, "out": out, "paper": "A4 landscape", "bytes": bytes.len()}))?;
+            return Ok(0);
+        }
     }
     if let Some(save) = save_if_enabled(&mut ctx, no_save)? {
         if let Some(obj) = result.as_object_mut() {
@@ -942,7 +980,22 @@ fn cmd_bom(project_path: &Path, args: BomArgs) -> Result<i32, String> {
             }
         }
     };
-    if let Some(out) = &args.out {
+    if fmt == "xlsx" {
+        let out = args.out.clone().unwrap_or_else(|| ctx.dir.join("out").join("bom.xlsx"));
+        let bytes = bom_to_xlsx(&report)?;
+        write_bytes_file(&out, &bytes)?;
+        print_json(&json!({
+            "ok": report.ok,
+            "out": out,
+            "format": "xlsx",
+            "bytes": bytes.len(),
+            "rows": report.rows.len(),
+            "total_components": report.total_components,
+            "errors": report.errors,
+            "warnings": report.warnings,
+            "issues": report.issues,
+        }))?;
+    } else if let Some(out) = &args.out {
         let text = match fmt.as_str() {
             "csv" => bom_to_csv(&report),
             "md" | "markdown" => bom_to_markdown(&report),
@@ -951,7 +1004,7 @@ fn cmd_bom(project_path: &Path, args: BomArgs) -> Result<i32, String> {
                 t.push('\n');
                 t
             }
-            other => return Err(format!("unknown BOM format '{other}' (csv, json, md)")),
+            other => return Err(format!("unknown BOM format '{other}' (csv, json, md, xlsx)")),
         };
         seda_core::write_text_atomic(out, &text)?;
         print_json(&json!({
@@ -1162,6 +1215,34 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             let svg = render_board_svg(&ctx.project, &library);
             seda_core::write_text_atomic(&out, &svg)?;
             print_json(&json!({"ok": true, "out": out, "bytes": svg.len()}))?;
+            return Ok(0);
+        }
+        BoardCmd::Image {
+            out,
+            view,
+            width,
+            height,
+        } => {
+            let bytes = match view.to_lowercase().as_str() {
+                "2d" | "top" => board_png_2d(&ctx.project, &library, width, height)?,
+                "3d" | "iso" | "isometric" => board_png_3d(&ctx.project, &library, width, height)?,
+                other => return Err(format!("unknown image view '{other}' (2d, 3d)")),
+            };
+            write_bytes_file(&out, &bytes)?;
+            print_json(&json!({
+                "ok": true,
+                "out": out,
+                "view": view.to_lowercase(),
+                "width": width.clamp(64, 4096),
+                "height": height.clamp(64, 4096),
+                "bytes": bytes.len(),
+            }))?;
+            return Ok(0);
+        }
+        BoardCmd::PlacementPdf { out } => {
+            let bytes = placement_pdf(&ctx.project, &library)?;
+            write_bytes_file(&out, &bytes)?;
+            print_json(&json!({"ok": true, "out": out, "paper": "A4 landscape", "bytes": bytes.len()}))?;
             return Ok(0);
         }
     }

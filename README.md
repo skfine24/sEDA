@@ -21,6 +21,13 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   project/external JSON overlays) and **design skills** (`skills/*.json`, schema
   `seda-skill/1`).
 - **Native Gerber RS-274X + Excellon drill export** (`seda gerber`).
+- **Human/manufacturing outputs** (pure Rust, no external tools): A4 landscape schematic PDF
+  (`seda sch pdf`), A4 landscape component placement drawing + coordinate table PDF
+  (`seda board placement-pdf`), Excel BOM `.xlsx` (`seda bom --format xlsx`), 2D top-view PNG
+  and isometric 3D PCB PNG (`seda board image --view 2d|3d`). `seda save` additionally writes
+  `out/schematic.pdf`, `out/placement.pdf` and `out/bom.xlsx` automatically.
+- **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
+  `0.1.3`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -43,6 +50,7 @@ seda --project ./blinky netlist
 # 3. BOM
 seda --project ./blinky bom
 seda --project ./blinky bom --format csv --out ./blinky/out/bom.csv
+seda --project ./blinky bom --format xlsx --out ./blinky/out/bom.xlsx
 
 # 4. PCB CAD (native document synchronized from the schematic)
 seda --project ./blinky board sync
@@ -51,7 +59,15 @@ seda --project ./blinky board add-track --net VCC --layer F.Cu --width 0.25 --po
 seda --project ./blinky board add-via --net VCC --x 15 --y 12
 seda --project ./blinky board check
 
-# 5. Save native + KiCad-compatible files
+# 5. Drawings / images / Excel BOM
+seda --project ./blinky sch pdf --out ./blinky/out/schematic.pdf          # A4 landscape vector PDF
+seda --project ./blinky board placement-pdf --out ./blinky/out/placement.pdf
+seda --project ./blinky board image --view 2d --out ./blinky/out/board_2d.png
+seda --project ./blinky board image --view 3d --out ./blinky/out/board_3d.png
+seda --project ./blinky bom --format xlsx --out ./blinky/out/bom.xlsx
+#    (`seda save` also writes out/schematic.pdf, out/placement.pdf, out/bom.xlsx)
+
+# 5b. Save native + KiCad-compatible files
 seda --project ./blinky save
 
 # 6. Route with sPCB-Routing (clean work board exported, plans imported back)
@@ -89,7 +105,10 @@ blinky/
     skills/<id>.json
   library/                # optional project-local part overrides (JSON)
   out/
-    netlist.json, erc.json, bom.csv, board.svg, schematic.svg
+    netlist.json, erc.json, bom.csv, bom.xlsx
+    schematic.pdf, placement.pdf      # A4 landscape PDFs (written on save)
+    board.svg, schematic.svg          # SVG renders (via render commands)
+    board_2d.png, board_3d.png        # PNG images (via `board image`)
     spcb-work/            # clean work .kicad_pcb/.kicad_pro sent to sPCB
     plans/                # sPCB placement/route/validation plans
     gerbers/              # Gerber/Excellon output
@@ -101,9 +120,9 @@ blinky/
 |---|---|
 | Project | `doctor`, `new`, `info`, `save` |
 | Library | `lib list [--query]`, `lib search <q>`, `lib show <id>`, `lib lint [--part id]`, `lib add <part.json>` |
-| Schematic | `sch describe`, `sch pins [--ref R]`, `sch add-part`, `sch connect --from A.1 --to B.2`, `sch wire --points "x,y;..."`, `sch add-label --name N --at x,y \| --at-pin R.1 --kind local\|global\|power`, `sch add-junction`, `sch add-nc`, `sch move`, `sch set`, `sch render --out file.svg` |
-| Checks/derived | `erc`, `netlist`, `bom [--format json\|csv\|md] [--out file] [--require-verified]` |
-| PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg` |
+| Schematic | `sch describe`, `sch pins [--ref R]`, `sch add-part`, `sch connect --from A.1 --to B.2`, `sch wire --points "x,y;..."`, `sch add-label --name N --at x,y \| --at-pin R.1 --kind local\|global\|power`, `sch add-junction`, `sch add-nc`, `sch move`, `sch set`, `sch render --out file.svg`, `sch pdf --out file.pdf` (A4 landscape) |
+| Checks/derived | `erc`, `netlist`, `bom [--format json\|csv\|md\|xlsx] [--out file] [--require-verified]` (xlsx defaults to `out/bom.xlsx`) |
+| PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf` |
 | Skills | `skill list`, `skill show <id>`, `skill add <file>`, `skill apply <id>`, `skill disable <id>`, `skill remove <id>`, `skill check` |
 | Routing | `route [--optimize] [--place] [--grid] [--passes] [--attempts] [--seed] [--via-cost] [--via-costs] [--net-weight NET=W] [--neck-down-width] [--auto-neck-down] [--objective] [--neck-caps] [--spcb PATH] [--drc]` |
 | Export | `gerber [--out DIR]` (Gerber + Excellon), `sch render`, `board render` (SVG) |
@@ -243,6 +262,39 @@ still does not fill zones (reported as a warning).
   when pours are used. Pad rotations are handled for 0/90/180/270° footprints (width/height
   swap); arbitrary-angle pad apertures are not rotated.
 
+## Drawings, images and Excel BOM (build 3+ / v0.1.3+)
+
+All outputs below are generated natively in pure Rust (no KiCad/LibreOffice/ImageMagick required)
+and are cross-platform.
+
+- **Schematic PDF — `seda sch pdf --out file.pdf`** (also written on `save` as
+  `out/schematic.pdf`): single-page A4 landscape vector PDF (MediaBox 841.89 × 595.28 pt) with
+  frame, title block (project, revision, net/symbol counts) and fit-to-page schematic drawing
+  (symbols, pins, wires, junctions, labels, no-connects, references/values). Uses built-in PDF
+  Type1 Helvetica fonts; non-ASCII characters are rendered as `?`.
+- **Component placement drawing PDF — `seda board placement-pdf --out file.pdf`** (also
+  `out/placement.pdf` on save): A4 landscape. Page 1 is the placement drawing (board outline
+  and cutouts, top-side courtyards in solid red, bottom-side courtyards in dashed blue, pin-1
+  marker dot, reference/value/package labels, board size and legend). Following pages contain
+  the placement coordinate table (Reference, Value, Package, Side, X/Y mm, Rotation, Locked,
+  MPN, schematic vs board-only) with 28 rows per page.
+- **2D PCB image — `seda board image --view 2d --out board_2d.png [--width 1200 --height 900]`**:
+  top-down RGB PNG with board outline/cutouts, copper tracks (layer colours), pads (SMD/THT),
+  vias, courtyard outlines, 5×7 bitmap reference designators and board texts.
+- **3D PCB preview image — `seda board image --view 3d --out board_3d.png`**: isometric RGB PNG
+  rendered by an in-house z-buffer rasterizer (2× supersampling, flat-shaded faces): board
+  substrate slab, top copper tracks/pads/vias, and extruded component bodies using pad extents
+  and footprint heights (bottom-side footprints rendered darker; brick = approximate, no
+  silkscreen text or cutouts).
+- **Excel BOM — `seda bom --format xlsx [--out bom.xlsx]`** (also `out/bom.xlsx` on save):
+  real `.xlsx` workbook (stored-entry ZIP + SpreadsheetML, no external dependency) with
+  **BOM** sheet (Item, Quantity, References, Value, MPN, Manufacturer, Package, Footprint,
+  Description, Lifecycle, SourcingVerified, DNP, Alternates, SourcingNote; bold frozen header,
+  auto-filter, column widths) and **Issues** sheet (Severity, Code, Message). Validated with
+  openpyxl and Python zip/XML parsing.
+- PNG files use stored (uncompressed) zlib/deflate blocks for dependency-free output, so they
+  are larger on disk (~3 MB for 1200×900 RGB); PDFs are compact vector files.
+
 ## Web editor (`seda serve`) and MCP (`seda mcp`)
 
 - `seda serve` binds loopback `127.0.0.1:8765` by default, serves the embedded single-file
@@ -253,6 +305,9 @@ still does not fill zones (reported as a warning).
   DRC/ERC check, and a **Route (sPCB)** button that runs placement + routing + KiCad DRC in a
   subprocess and reloads the routed board. All changes go through the same typed commands and
   autosave.
+- `seda_render` supports targets `pcb`/`schematic` (SVG), `pcb_2d`/`pcb_3d` (PNG, optional
+  `width`/`height`), `schematic_pdf` and `placement_pdf`; `seda_bom` accepts `format: "xlsx"`
+  (defaults to `out/bom.xlsx` when `out` is omitted).
 - MCP tools (37): `seda_project_new`, `seda_project_info`, `seda_save`,
   `seda_library_search`, `seda_library_get`, `seda_schematic_describe`,
   `seda_schematic_add_part`, `seda_schematic_connect`, `seda_schematic_wire`,
@@ -270,9 +325,13 @@ still does not fill zones (reported as a warning).
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.3.0)
-cargo test --workspace       # 30 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.3, build 3)
+cargo test --workspace       # 34 tests
 ```
+
+- **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
+  1 for each improvement pass (build 3 = `0.1.3`). No `0.2.x`/`0.3.x` versions are used going
+  forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
   HTML/JS editor assets; std-only HTTP server; atomic file writes; path handling via
@@ -296,6 +355,13 @@ cargo test --workspace       # 30 tests
   VBUS/GND nets on the mapped pads; `seda route --place --grid 0.15 --passes 12 --drc` routes
   3/3 nets (13 tracks, 0 vias), native DRC passes, KiCad DRC 0 errors / 0 unconnected / 0 parity
   (warnings only). `STM32F103C8T6` (48 pins, LQFP-48 48 pads) and USB-C pass library lint.
+- **v0.1.3 (build 3) output validation:** `examples/blinky` copy `seda save` writes
+  `out/schematic.pdf` (1 page), `out/placement.pdf` (2 pages), `out/bom.xlsx` (14.5 KB) natively
+  plus native/KiCad files. PyMuPDF/PyPDF2 confirm A4 landscape MediaBox 841.89 × 595.28 pt and
+  text extraction; rendered previews checked visually. openpyxl loads `bom.xlsx` with sheets
+  `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
+  and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
+  layout; 3D isometric board with top copper traces and component bodies).
 - **v0.3.0 zone / mounting-hole / optimize+place validation (KiCad 10.0.9):** copy of routed
   `blinky` + `MountingHole_3.2mm` (H1, NPTH 3.2 mm) + GND copper zone on B.Cu + two-layer
   keepout: `board check` passes all checks; saved `.kicad_pcb` contains `(zone`, `(keepout`,
@@ -322,6 +388,11 @@ cargo test --workspace       # 30 tests
 - Web editor is a lightweight secondary client (select/move, wire/label/junction/NC, track/via/
   rectangular zone, Route button); advanced schematic editing, interactive push-and-shove
   routing and 3D WebGL preview are future work.
+- PDF drawings use built-in Helvetica Type1 fonts and ASCII text (non-ASCII board/schematic
+  text becomes `?`); complex schematics are fit to one A4 landscape page (no auto page split).
+  3D preview is an approximate brick/z-buffer render (board rectangle substrate, no silkscreen
+  text/cutout modelling); PNG/XLSX output is uncompressed stored-ZIP/PNG blocks for zero
+  dependencies (larger file size).
 - Built-in `STM32F103C8T6` and `USB_C_16P` footprints are simplified library placeholders
   (pin/pad mapping, courtyard and basic geometry); verify the exact land pattern against the
   manufacturer datasheet before manufacturing.

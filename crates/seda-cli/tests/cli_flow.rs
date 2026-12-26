@@ -129,9 +129,48 @@ fn full_headless_workflow_from_schematic_to_gerber() {
         "out/netlist.json",
         "out/erc.json",
         "out/bom.csv",
+        "out/schematic.pdf",
+        "out/placement.pdf",
+        "out/bom.xlsx",
     ] {
         assert!(project.join(f).is_file(), "missing {f}");
     }
+    // A4 landscape schematic PDF + placement PDF
+    let sch_pdf = project.join("out").join("schematic.pdf");
+    let pdf_bytes = std::fs::read(&sch_pdf).unwrap();
+    assert!(pdf_bytes.starts_with(b"%PDF-1.4"));
+    assert!(String::from_utf8_lossy(&pdf_bytes).contains("/MediaBox [0 0 841.8898 595.2756]"));
+    let place_pdf = project.join("out").join("placement.pdf");
+    let place_bytes = std::fs::read(&place_pdf).unwrap();
+    assert!(String::from_utf8_lossy(&place_bytes).contains("Component Placement Drawing"));
+    let (code, r, _) = run(Some(&project), &["sch", "pdf", "--out", project.join("out").join("s.pdf").to_str().unwrap()]);
+    assert_eq!(code, 0, "{r}");
+    let (code, r, _) = run(Some(&project), &["board", "placement-pdf", "--out", project.join("out").join("pl.pdf").to_str().unwrap()]);
+    assert_eq!(code, 0, "{r}");
+
+    // 2D and 3D PCB PNG images
+    for view in ["2d", "3d"] {
+        let out = project.join("out").join(format!("board_{view}.png"));
+        let (code, r, _) = run(
+            Some(&project),
+            &["board", "image", "--view", view, "--width", "320", "--height", "240", "--out", out.to_str().unwrap()],
+        );
+        assert_eq!(code, 0, "{r}");
+        let bytes = std::fs::read(&out).unwrap();
+        assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+        assert_eq!(u32::from_be_bytes(bytes[16..20].try_into().unwrap()), 320);
+    }
+
+    // Excel BOM
+    let xlsx = project.join("out").join("bom_cmd.xlsx");
+    let (code, r, _) = run(Some(&project), &["bom", "--format", "xlsx", "--out", xlsx.to_str().unwrap()]);
+    assert_eq!(code, 0, "{r}");
+    let xbytes = std::fs::read(&xlsx).unwrap();
+    assert!(xbytes.starts_with(b"PK\x03\x04"));
+    assert!(String::from_utf8_lossy(&xbytes).contains("<sheet name=\"BOM\""));
+    let (code, r, _) = run(Some(&project), &["bom", "--format", "xlsx"]);
+    assert_eq!(code, 0, "{r}");
+    assert!(project.join("out").join("bom.xlsx").is_file());
     let native: Value = serde_json::from_str(&std::fs::read_to_string(project.join("flow.seda.json")).unwrap()).unwrap();
     assert_eq!(native["schema"], "seda/1");
     assert_eq!(native["board"]["footprints"][1]["locked"], true);
@@ -185,6 +224,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"seda_project_info","arguments":{"project": project_s}}}),
         json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"seda_board_describe","arguments":{"project": project_s}}}),
         json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"seda_no_such_tool","arguments":{}}}),
+        json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"seda_render","arguments":{"project": project_s, "target": "placement_pdf"}}}),
     ];
     for req in &requests {
         writeln!(stdin, "{req}").unwrap();
@@ -200,7 +240,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     }
     let status = child.wait().unwrap();
     assert!(status.success());
-    assert_eq!(responses.len(), 5, "notification must not get a response");
+    assert_eq!(responses.len(), 6, "notification must not get a response");
     assert_eq!(responses[0]["result"]["serverInfo"]["name"], "seda");
     let tools = responses[1]["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
@@ -229,6 +269,11 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     assert_eq!(responses[3]["result"]["structuredContent"]["output"]["footprints"].as_array().unwrap().len(), 0);
     // unknown tool -> tool error result
     assert_eq!(responses[4]["result"]["isError"], true);
+    // render placement_pdf via MCP -> success
+    assert_eq!(responses[5]["result"]["isError"], false);
+    let render_out = responses[5]["result"]["structuredContent"]["output"]["out"].as_str().unwrap();
+    assert!(std::path::Path::new(render_out).is_file());
+    assert_eq!(responses[5]["result"]["structuredContent"]["output"]["target"], "placement_pdf");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

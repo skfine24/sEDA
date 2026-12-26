@@ -18,6 +18,7 @@ use seda_cad::{
     sync_board,
 };
 use seda_core::Project;
+use seda_export::{board_png_2d, board_png_3d, bom_to_xlsx, placement_pdf, schematic_pdf};
 use seda_gerber::export_gerber;
 use seda_library::Library;
 use seda_schematic::{extract_netlist, render_schematic_svg, run_erc};
@@ -156,8 +157,8 @@ fn tools() -> Value {
             "description": "Generate a BOM from the schematic and library. Optional out path writes CSV/JSON/Markdown; returns rows and sourcing verification issues.",
             "inputSchema": schema(json!({
                 "project": project,
-                "format": {"type": "string", "enum": ["json", "csv", "md"]},
-                "out": {"type": "string"},
+                "format": {"type": "string", "enum": ["json", "csv", "md", "xlsx"]},
+                "out": {"type": "string", "description": "Output path (for xlsx defaults to out/bom.xlsx)"},
                 "require_verified": {"type": "boolean"}
             }), &[])
         },
@@ -272,11 +273,13 @@ fn tools() -> Value {
         },
         {
             "name": "seda_render",
-            "description": "Render schematic or PCB CAD to SVG. target: pcb|schematic. Returns saved file path.",
+            "description": "Render/export drawings and images: pcb (SVG), schematic (SVG), pcb_2d (top-view PNG), pcb_3d (isometric 3D PNG), schematic_pdf (A4 landscape PDF), placement_pdf (A4 landscape component placement drawing + coordinate table PDF).",
             "inputSchema": schema(json!({
                 "project": project,
-                "target": {"type": "string", "enum": ["pcb", "schematic"]},
-                "out": {"type": "string"}
+                "target": {"type": "string", "enum": ["pcb", "schematic", "pcb_2d", "pcb_3d", "schematic_pdf", "placement_pdf"]},
+                "out": {"type": "string"},
+                "width": {"type": "integer", "description": "PNG width for pcb_2d/pcb_3d (default 1200)"},
+                "height": {"type": "integer", "description": "PNG height for pcb_2d/pcb_3d (default 900)"}
             }), &[])
         },
         {
@@ -564,21 +567,38 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
             let (ctx, lib) = open(args)?;
             let opts = BomOptions { require_verified: bool_arg(args, "require_verified").unwrap_or(false) };
             let report = build_bom(&ctx.project, &lib, &opts);
-            let mut out_path = None;
-            if let Some(out) = str_arg(args, "out") {
-                let path = PathBuf::from(out);
-                let fmt = str_arg(args, "format").unwrap_or_else(|| {
-                    path.extension().and_then(|s| s.to_str()).unwrap_or("json").to_lowercase()
-                });
-                let text = match fmt.to_lowercase().as_str() {
+            let requested_format = str_arg(args, "format").map(|s| s.to_lowercase());
+            let out_arg = str_arg(args, "out").map(PathBuf::from);
+            let fmt = match (&requested_format, &out_arg) {
+                (Some(f), _) => f.clone(),
+                (None, Some(p)) => p
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("json")
+                    .to_lowercase(),
+                (None, None) => "json".into(),
+            };
+            let mut out_path = out_arg;
+            if fmt == "xlsx" {
+                let path = out_path
+                    .clone()
+                    .unwrap_or_else(|| ctx.dir.join("out").join("bom.xlsx"));
+                let bytes = bom_to_xlsx(&report)?;
+                if let Some(parent) = path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                std::fs::write(&path, &bytes)
+                    .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+                out_path = Some(path);
+            } else if let Some(path) = &out_path {
+                let text = match fmt.as_str() {
                     "csv" => bom_to_csv(&report),
                     "md" | "markdown" => seda_bom::bom_to_markdown(&report),
                     _ => serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?,
                 };
-                seda_core::write_text_atomic(&path, &text)?;
-                out_path = Some(path);
+                seda_core::write_text_atomic(path, &text)?;
             }
-            Ok(ok_result(json!({"report": report, "out": out_path})))
+            Ok(ok_result(json!({"report": report, "out": out_path, "format": fmt})))
         }
         "seda_board_sync" => {
             let (mut ctx, lib) = open(args)?;
@@ -731,16 +751,46 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
         "seda_render" => {
             let (ctx, lib) = open(args)?;
             let target = str_arg(args, "target").unwrap_or_else(|| "pcb".into());
+            let ext = match target.as_str() {
+                "schematic_pdf" | "placement_pdf" => "pdf",
+                "pcb_2d" | "pcb_3d" => "png",
+                _ => "svg",
+            };
             let out = str_arg(args, "out")
                 .map(PathBuf::from)
-                .unwrap_or_else(|| ctx.dir.join("out").join(format!("{target}.svg")));
-            let svg = match target.as_str() {
-                "pcb" => render_board_svg(&ctx.project, &lib),
-                "schematic" => render_schematic_svg(&ctx.project, &lib),
-                other => return Err(format!("unknown render target '{other}' (pcb, schematic)")),
+                .unwrap_or_else(|| ctx.dir.join("out").join(format!("{target}.{ext}")));
+            if let Some(parent) = out.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let bytes: Vec<u8> = match target.as_str() {
+                "pcb" => render_board_svg(&ctx.project, &lib).into_bytes(),
+                "schematic" => render_schematic_svg(&ctx.project, &lib).into_bytes(),
+                "pcb_2d" => board_png_2d(
+                    &ctx.project,
+                    &lib,
+                    int_arg(args, "width").unwrap_or(1200) as u32,
+                    int_arg(args, "height").unwrap_or(900) as u32,
+                )?,
+                "pcb_3d" => board_png_3d(
+                    &ctx.project,
+                    &lib,
+                    int_arg(args, "width").unwrap_or(1200) as u32,
+                    int_arg(args, "height").unwrap_or(900) as u32,
+                )?,
+                "schematic_pdf" => schematic_pdf(&ctx.project, &lib)?,
+                "placement_pdf" => placement_pdf(&ctx.project, &lib)?,
+                other => {
+                    return Err(format!(
+                        "unknown render target '{other}' (pcb, schematic, pcb_2d, pcb_3d, schematic_pdf, placement_pdf)"
+                    ))
+                }
             };
-            seda_core::write_text_atomic(&out, &svg)?;
-            Ok(ok_result(json!({"ok": true, "target": target, "out": out, "bytes": svg.len()})))
+            if matches!(target.as_str(), "pcb" | "schematic") {
+                std::fs::write(&out, &bytes).map_err(|e| format!("cannot write {}: {e}", out.display()))?;
+            } else {
+                std::fs::write(&out, &bytes).map_err(|e| format!("cannot write {}: {e}", out.display()))?;
+            }
+            Ok(ok_result(json!({"ok": true, "target": target, "out": out, "bytes": bytes.len()})))
         }
         "seda_skill_list" => {
             let (ctx, _) = open(args)?;

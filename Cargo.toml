@@ -9,11 +9,12 @@ members = [
     "crates/seda-kicad",
     "crates/seda-gerber",
     "crates/seda-skills",
+    "crates/seda-export",
     "crates/seda-cli",
 ]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.1.3"
 edition = "2021"
 license = "MIT"
 
@@ -30,3 +31,4 @@ seda-cad = { path = "crates/seda-cad" }
 seda-kicad = { path = "crates/seda-kicad" }
 seda-gerber = { path = "crates/seda-gerber" }
 seda-skills = { path = "crates/seda-skills" }
+seda-export = { path = "crates/seda-export" }

@@ -8,6 +8,7 @@ use seda_core::{
     now_unix, read_text_bom, sha256_hex, write_json_atomic, write_text_atomic, Project,
     SCHEMA_VERSION,
 };
+use seda_export::{bom_to_xlsx, placement_pdf, schematic_pdf};
 use seda_kicad::export_kicad;
 use seda_library::Library;
 use seda_schematic::{extract_netlist, run_erc};
@@ -172,6 +173,26 @@ pub fn save_project(ctx: &mut ProjectCtx) -> Result<SaveReport, String> {
     let bom_path = out_dir.join("bom.csv");
     write_text_atomic(&bom_path, &bom_to_csv(&bom))?;
     report.files.push(bom_path.to_string_lossy().to_string());
+
+    // Additional human/manufacturing deliverables: A4 landscape PDFs + Excel BOM.
+    let sch_pdf_path = out_dir.join("schematic.pdf");
+    let sch_pdf = schematic_pdf(&ctx.project, &library)?;
+    std::fs::write(&sch_pdf_path, &sch_pdf)
+        .map_err(|e| format!("cannot write {}: {e}", sch_pdf_path.display()))?;
+    report.files.push(sch_pdf_path.to_string_lossy().to_string());
+
+    let place_pdf_path = out_dir.join("placement.pdf");
+    let place_pdf = placement_pdf(&ctx.project, &library)?;
+    std::fs::write(&place_pdf_path, &place_pdf)
+        .map_err(|e| format!("cannot write {}: {e}", place_pdf_path.display()))?;
+    report.files.push(place_pdf_path.to_string_lossy().to_string());
+
+    let xlsx_path = out_dir.join("bom.xlsx");
+    let xlsx = bom_to_xlsx(&bom)?;
+    std::fs::write(&xlsx_path, &xlsx)
+        .map_err(|e| format!("cannot write {}: {e}", xlsx_path.display()))?;
+    report.files.push(xlsx_path.to_string_lossy().to_string());
+
     // dedupe file list preserving order
     let mut seen = std::collections::BTreeSet::new();
     report.files.retain(|f| seen.insert(f.clone()));

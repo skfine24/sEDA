@@ -1,0 +1,133 @@
+use seda_cad::{add_track, add_via, move_footprint, set_outline_rect, sync_board};
+use seda_core::{LabelKind, NetLabel, Point2, Project, SchSymbol};
+use seda_export::{board_png_2d, board_png_3d, bom_to_xlsx, placement_pdf, schematic_pdf};
+use seda_library::Library;
+use seda_bom::{build_bom, BomOptions};
+use seda_schematic::find_pin_position;
+
+fn fixture() -> (Library, Project) {
+    let lib = Library::builtin();
+    let mut project = Project::new("exportfix");
+    set_outline_rect(&mut project, 0.0, 0.0, 60.0, 40.0).unwrap();
+    for (part, reference, x, y) in [("R_0603", "R1", 50.0, 50.0), ("C_0603", "C1", 70.0, 50.0)] {
+        let p = lib.get(part).unwrap();
+        project.schematic.symbols.push(SchSymbol {
+            id: format!("sym-{reference}"),
+            part_id: p.id.clone(),
+            reference: reference.into(),
+            value: "10k".into(),
+            footprint_id: p.default_footprint().map(|f| f.id.clone()).unwrap_or_default(),
+            x,
+            y,
+            rotation: 0.0,
+            unit: 1,
+            dnp: false,
+            locked: false,
+        });
+    }
+    for (pin, name) in [("R1.2", "N1"), ("C1.2", "N1")] {
+        let p = find_pin_position(&project, &lib, pin).unwrap();
+        let n = project.schematic.labels.len();
+        project.schematic.labels.push(NetLabel {
+            id: format!("l-{n}"),
+            name: name.into(),
+            x: p.x,
+            y: p.y,
+            rotation: 0.0,
+            kind: LabelKind::Local,
+        });
+    }
+    for pin in ["R1.1", "C1.1"] {
+        let p = find_pin_position(&project, &lib, pin).unwrap();
+        project.schematic.no_connects.push(p);
+    }
+    sync_board(&mut project, &lib);
+    move_footprint(&mut project, "R1", Some(10.0), Some(10.0), Some(0.0), None, None).unwrap();
+    move_footprint(&mut project, "C1", Some(25.0), Some(10.0), Some(0.0), None, None).unwrap();
+    add_track(
+        &mut project,
+        "N1",
+        "F.Cu",
+        Some(0.25),
+        vec![Point2::new(10.8, 10.0), Point2::new(24.2, 10.0)],
+    )
+    .unwrap();
+    add_via(&mut project, "N1", 17.5, 10.0, Some(0.8), Some(0.4)).unwrap();
+    (lib, project)
+}
+
+fn assert_valid_pdf(bytes: &[u8], expect_pages: usize) {
+    let text = String::from_utf8_lossy(bytes);
+    assert!(text.starts_with("%PDF-1.4"));
+    assert!(text.contains("/MediaBox [0 0 841.8898 595.2756]"), "A4 landscape MediaBox missing");
+    assert!(text.contains(&format!("/Count {expect_pages}")), "page count mismatch: {text:.400}");
+    assert!(text.trim_end().ends_with("%%EOF"));
+    let startxref_pos = text.rfind("startxref").unwrap();
+    let offset: usize = text[startxref_pos + 9..]
+        .trim_start()
+        .lines()
+        .next()
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    assert!(bytes[offset..].starts_with(b"xref"), "startxref offset does not point at xref");
+    assert!(text.contains(&format!("/Size {}", expect_pages * 2 + 6)));
+}
+
+#[test]
+fn schematic_pdf_is_a4_landscape_with_xref() {
+    let (lib, project) = fixture();
+    let pdf = schematic_pdf(&project, &lib).unwrap();
+    assert_valid_pdf(&pdf, 1);
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.contains("Schematic"));
+    assert!(text.contains("A4 Landscape"));
+    assert!(text.contains("R1"));
+}
+
+#[test]
+fn placement_pdf_has_drawing_and_table_page() {
+    let (lib, project) = fixture();
+    let pdf = placement_pdf(&project, &lib).unwrap();
+    assert_valid_pdf(&pdf, 2);
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.contains("Component Placement Drawing"));
+    assert!(text.contains("Placement coordinates"));
+    assert!(text.contains("Reference"));
+}
+
+#[test]
+fn bom_xlsx_is_a_stored_zip_with_bom_and_issue_sheets() {
+    let (lib, project) = fixture();
+    let report = build_bom(&project, &lib, &BomOptions::default());
+    let xlsx = bom_to_xlsx(&report).unwrap();
+    assert!(xlsx.starts_with(b"PK\x03\x04"));
+    assert_eq!(&xlsx[xlsx.len() - 22..xlsx.len() - 18], b"PK\x05\x06");
+    let hay = String::from_utf8_lossy(&xlsx);
+    assert!(hay.contains("[Content_Types].xml"));
+    assert!(hay.contains("xl/workbook.xml"));
+    assert!(hay.contains("xl/worksheets/sheet1.xml"));
+    assert!(hay.contains("xl/worksheets/sheet2.xml"));
+    assert!(hay.contains("xl/styles.xml"));
+    assert!(hay.contains("<sheet name=\"BOM\""));
+    assert!(hay.contains("RC0603FR-0710KL"));
+    assert!(hay.contains("References"));
+    assert!(hay.contains("unverified_sourcing"));
+}
+
+#[test]
+fn pcb_png_2d_and_3d_are_valid_png_files() {
+    let (lib, project) = fixture();
+    let png2 = board_png_2d(&project, &lib, 320, 240).unwrap();
+    assert_eq!(&png2[..8], b"\x89PNG\r\n\x1a\n");
+    assert_eq!(u32::from_be_bytes(png2[16..20].try_into().unwrap()), 320);
+    assert_eq!(u32::from_be_bytes(png2[20..24].try_into().unwrap()), 240);
+    assert!(png2.len() > 500);
+    let png3 = board_png_3d(&project, &lib, 320, 240).unwrap();
+    assert_eq!(&png3[..8], b"\x89PNG\r\n\x1a\n");
+    assert_eq!(u32::from_be_bytes(png3[16..20].try_into().unwrap()), 320);
+    assert_eq!(u32::from_be_bytes(png3[20..24].try_into().unwrap()), 240);
+    assert!(png3.len() > 1000);
+    assert_ne!(png2, png3);
+}

@@ -144,3 +144,57 @@
 - **Known limitations:** native Gerber still does not fill zones; KiCad export zones are
   unfilled and need KiCad refill; mounting-hole footprints are board-only (not in schematic/BOM);
   bottom-side arbitrary rotations still need broader validation.
+
+## 2026-12-27 — Build 3 (v0.1.3): A4 landscape PDF drawings, XLSX BOM, 2D/3D PCB PNG outputs; version scheme 0.1.<build>
+
+- **Versioning:** workspace version switched to `0.1.<build>` management; this build is
+  `0.1.3` (build 3). Earlier commit labels v0.2.0 / v0.3.0 map to build 1 / 2; future builds
+  increment only the last number (0.1.4, 0.1.5, ...).
+- **Summary:**
+  - New crate `seda-export` (pure Rust, no external runtime dependencies):
+    - `pdf.rs`: minimal PDF 1.4 writer (built-in Helvetica/Bold/Courier Type1 fonts, xref,
+      A4 landscape 841.8898 × 595.2756 pt) + `schematic_pdf` (one-page fit-to-page A4 landscape
+      schematic with frame/title block: symbols, pins, wires, junctions, labels, NC, ref/value)
+      + `placement_pdf` (page 1 A4 landscape component placement drawing: outline/cutouts,
+      top-side courtyards solid red, bottom-side dashed blue, pin-1 marker, ref/value/package
+      labels, board size/legend; following pages placement coordinate table 28 rows/page:
+      Reference, Value, Package, Side, X/Y mm, Rotation, Locked, MPN, Kind).
+    - `xlsx.rs`: dependency-free stored-ZIP + SpreadsheetML `.xlsx` writer with `BOM` sheet
+      (14 columns, bold frozen header, auto-filter, column widths) and `Issues` sheet;
+      `bom_to_xlsx`.
+    - `image.rs`: dependency-free PNG encoder (stored zlib blocks, CRC32) + 5×7 bitmap font;
+      `board_png_2d` (top-view raster: outline/cutouts, tracks by layer colour, pads, vias,
+      courtyards, references/text) and `board_png_3d` (z-buffer triangle rasterizer, 2×
+      supersampling, flat-shaded board slab, top copper tracks/pads/vias, component body boxes
+      derived from pad extents and footprint heights).
+  - CLI: `seda sch pdf --out file.pdf`; `seda board placement-pdf --out file.pdf`;
+    `seda board image --out file.png [--view 2d|3d] [--width 1200 --height 900]`;
+    `seda bom --format xlsx [--out file]` (defaults to `out/bom.xlsx`); `seda save` now also
+    writes `out/schematic.pdf`, `out/placement.pdf`, `out/bom.xlsx` (fast vector/spreadsheet
+    artifacts; PNGs stay explicit).
+  - MCP: `seda_render` targets extended with `pcb_2d`, `pcb_3d` (optional width/height),
+    `schematic_pdf`, `placement_pdf`; `seda_bom` supports `format: "xlsx"` (default output path
+    `out/bom.xlsx`). Tool count unchanged at 37.
+  - README updated (human/manufacturing outputs section, CLI table, quick start, project
+    layout, versioning rule, validation, limitations).
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-export/**` (new), `crates/seda-cli/Cargo.toml`, `crates/seda-cli/src/main.rs`,
+  `crates/seda-cli/src/mcp.rs`, `crates/seda-cli/src/project.rs`,
+  `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 34 tests pass (core 4, library 3, schematic 4, BOM 2, CAD 7,
+    KiCad 2, Gerber 2, skills 3, export 4, CLI/MCP/serve 3).
+  - `examples/blinky` copy: `seda save` writes schematic.pdf (1 page, 23,289 B), placement.pdf
+    (2 pages, 18,863 B), bom.xlsx (14,513 B) in 0.27 s, plus existing native/KiCad artifacts.
+  - PDFs validated with PyMuPDF and pypdf: A4 landscape MediaBox 841.89 × 595.28 pt, expected
+    page counts and text; pages rendered to PNG and visually checked (schematic title block +
+    drawing; placement drawing + coordinate table).
+  - `bom.xlsx` validated with Python `zipfile` (CRC check), XML parsing of all parts, and
+    openpyxl (sheets `BOM` with 7 rows incl. header, `Issues`).
+  - `board image`: 1200×900 `--view 2d` in 0.04 s and `--view 3d` in 0.08 s; PNG IHDR checked
+    by tests and both images visually inspected (2D board layout legible; 3D isometric board
+    with top copper traces and component bodies).
+  - MCP `seda_render` placement_pdf call verified in CLI integration test.
+- **Known limitations:** PDF text uses ASCII Helvetica (non-ASCII -> `?`), schematic fits a
+  single page; 3D preview is an approximate vector/brick render (board bbox slab, no silk text
+  or cutouts); PNG/XLSX are uncompressed stored encodings (larger files).
