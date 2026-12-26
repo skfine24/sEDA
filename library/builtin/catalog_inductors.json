@@ -1,0 +1,633 @@
+{
+  "schema": "seda-part-catalog/1",
+  "parts": [
+    {
+      "schema": "seda-part/1",
+      "id": "L_0603_1uH",
+      "name": "Inductor 0603 1uH",
+      "category": "Inductor",
+      "description": "1uH 0603 SMD inductor",
+      "mpn": "LQM18PN1R0MFRL",
+      "manufacturer": "Murata",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "L",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "inductor",
+        "0603",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "L0603",
+          "package": "0603",
+          "description": "0603 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": 1.1
+            },
+            {
+              "x": -2.05,
+              "y": 1.1
+            }
+          ],
+          "height_mm": 0.8,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.6,
+              0.8,
+              0.8
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ],
+            "color": "#2b2f36"
+          }
+        }
+      ],
+      "default_footprint": "L0603",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "L_0603_4u7",
+      "name": "Inductor 0603 4.7uH",
+      "category": "Inductor",
+      "description": "4.7uH 0603 SMD inductor",
+      "mpn": "LQM18PN4R7MFRL",
+      "manufacturer": "Murata",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "L",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "inductor",
+        "0603",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "L0603",
+          "package": "0603",
+          "description": "0603 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": 1.1
+            },
+            {
+              "x": -2.05,
+              "y": 1.1
+            }
+          ],
+          "height_mm": 0.8,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.6,
+              0.8,
+              0.8
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ],
+            "color": "#2b2f36"
+          }
+        }
+      ],
+      "default_footprint": "L0603",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "L_0805_10uH",
+      "name": "Inductor 0805 10uH",
+      "category": "Inductor",
+      "description": "10uH 0805 SMD inductor",
+      "mpn": "LQM21PN100MG0L",
+      "manufacturer": "Murata",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "L",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "inductor",
+        "0805",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "L0805",
+          "package": "0805",
+          "description": "0805 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": 1.45
+            },
+            {
+              "x": -2.4,
+              "y": 1.45
+            }
+          ],
+          "height_mm": 1.2,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              2.0,
+              1.25,
+              1.2
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ],
+            "color": "#2b2f36"
+          }
+        }
+      ],
+      "default_footprint": "L0805",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "L_1206_22uH",
+      "name": "Inductor 1206 22uH",
+      "category": "Inductor",
+      "description": "22uH 1206 SMD inductor",
+      "mpn": "LQH32CN220K23L",
+      "manufacturer": "Murata",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "L",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "inductor",
+        "power",
+        "1206",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "L1206",
+          "package": "1206",
+          "description": "1206 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": 1.8
+            },
+            {
+              "x": -3.1,
+              "y": 1.8
+            }
+          ],
+          "height_mm": 1.6,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              3.2,
+              1.6,
+              1.6
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ],
+            "color": "#2b2f36"
+          }
+        }
+      ],
+      "default_footprint": "L1206",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "L_0603_FB",
+      "name": "Ferrite bead 0603 120R",
+      "category": "Ferrite Bead",
+      "description": "120R@100MHz 0603 SMD ferrite bead",
+      "mpn": "BLM18PG121SN1D",
+      "manufacturer": "Murata",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "FB",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "ferrite",
+        "bead",
+        "emi",
+        "0603",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "L0603",
+          "package": "0603",
+          "description": "0603 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": 1.1
+            },
+            {
+              "x": -2.05,
+              "y": 1.1
+            }
+          ],
+          "height_mm": 0.8,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.6,
+              0.8,
+              0.8
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ],
+            "color": "#2b2f36"
+          }
+        }
+      ],
+      "default_footprint": "L0603",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1195 @@
+{
+  "schema": "seda-part-catalog/1",
+  "parts": [
+    {
+      "schema": "seda-part/1",
+      "id": "Conn_01x03",
+      "name": "Connector 1x03 2.54mm",
+      "category": "Connector",
+      "description": "3-pin 2.54 mm through-hole header",
+      "mpn": "PBC03SAAN",
+      "manufacturer": "Sullins Connector Solutions",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "J",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "connector",
+        "header",
+        "2.54mm",
+        "through-hole"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -5.08,
+          3.81,
+          5.08
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 2.54,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "3",
+            "name": "3",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -2.54,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "Header_1x03_P2.54",
+          "package": "THT-1x03-2.54mm",
+          "description": "3-pin 2.54mm header",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": 0.0,
+              "y": -2.54,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "rect",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.0,
+              "y": 0.0,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "3",
+              "name": "3",
+              "x": 0.0,
+              "y": 2.54,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -1.4,
+              "y": -3.94
+            },
+            {
+              "x": 1.4,
+              "y": -3.94
+            },
+            {
+              "x": 1.4,
+              "y": 3.94
+            },
+            {
+              "x": -1.4,
+              "y": 3.94
+            }
+          ],
+          "height_mm": 2.5,
+          "body": {
+            "kind": "header",
+            "size_mm": [
+              2.5,
+              7.58,
+              2.5
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ],
+            "pins": 3
+          }
+        }
+      ],
+      "default_footprint": "Header_1x03_P2.54",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "Conn_01x05",
+      "name": "Connector 1x05 2.54mm",
+      "category": "Connector",
+      "description": "5-pin 2.54 mm through-hole header",
+      "mpn": "PBC05SAAN",
+      "manufacturer": "Sullins Connector Solutions",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "J",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "connector",
+        "header",
+        "2.54mm",
+        "through-hole"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -7.62,
+          3.81,
+          7.62
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 5.08,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 2.54,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "3",
+            "name": "3",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "4",
+            "name": "4",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -2.54,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "5",
+            "name": "5",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -5.08,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "Header_1x05_P2.54",
+          "package": "THT-1x05-2.54mm",
+          "description": "5-pin 2.54mm header",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": 0.0,
+              "y": -5.08,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "rect",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.0,
+              "y": -2.54,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "3",
+              "name": "3",
+              "x": 0.0,
+              "y": 0.0,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "4",
+              "name": "4",
+              "x": 0.0,
+              "y": 2.54,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "5",
+              "name": "5",
+              "x": 0.0,
+              "y": 5.08,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -1.4,
+              "y": -6.48
+            },
+            {
+              "x": 1.4,
+              "y": -6.48
+            },
+            {
+              "x": 1.4,
+              "y": 6.48
+            },
+            {
+              "x": -1.4,
+              "y": 6.48
+            }
+          ],
+          "height_mm": 2.5,
+          "body": {
+            "kind": "header",
+            "size_mm": [
+              2.5,
+              12.66,
+              2.5
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ],
+            "pins": 5
+          }
+        }
+      ],
+      "default_footprint": "Header_1x05_P2.54",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "Conn_01x06",
+      "name": "Connector 1x06 2.54mm",
+      "category": "Connector",
+      "description": "6-pin 2.54 mm through-hole header",
+      "mpn": "PBC06SAAN",
+      "manufacturer": "Sullins Connector Solutions",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "J",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "connector",
+        "header",
+        "2.54mm",
+        "through-hole"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -8.89,
+          3.81,
+          8.89
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 6.35,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 3.81,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "3",
+            "name": "3",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 1.27,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "4",
+            "name": "4",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -1.27,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "5",
+            "name": "5",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -3.81,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "6",
+            "name": "6",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -6.35,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "Header_1x06_P2.54",
+          "package": "THT-1x06-2.54mm",
+          "description": "6-pin 2.54mm header",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": 0.0,
+              "y": -6.35,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "rect",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.0,
+              "y": -3.81,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "3",
+              "name": "3",
+              "x": 0.0,
+              "y": -1.27,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "4",
+              "name": "4",
+              "x": 0.0,
+              "y": 1.27,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "5",
+              "name": "5",
+              "x": 0.0,
+              "y": 3.81,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "6",
+              "name": "6",
+              "x": 0.0,
+              "y": 6.35,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -1.4,
+              "y": -7.75
+            },
+            {
+              "x": 1.4,
+              "y": -7.75
+            },
+            {
+              "x": 1.4,
+              "y": 7.75
+            },
+            {
+              "x": -1.4,
+              "y": 7.75
+            }
+          ],
+          "height_mm": 2.5,
+          "body": {
+            "kind": "header",
+            "size_mm": [
+              2.5,
+              15.2,
+              2.5
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ],
+            "pins": 6
+          }
+        }
+      ],
+      "default_footprint": "Header_1x06_P2.54",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "Conn_01x08",
+      "name": "Connector 1x08 2.54mm",
+      "category": "Connector",
+      "description": "8-pin 2.54 mm through-hole header",
+      "mpn": "PBC08SAAN",
+      "manufacturer": "Sullins Connector Solutions",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "J",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "connector",
+        "header",
+        "2.54mm",
+        "through-hole"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -11.43,
+          3.81,
+          11.43
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 8.89,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 6.35,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "3",
+            "name": "3",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 3.81,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "4",
+            "name": "4",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 1.27,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "5",
+            "name": "5",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -1.27,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "6",
+            "name": "6",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -3.81,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "7",
+            "name": "7",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -6.35,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "8",
+            "name": "8",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -8.89,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "Header_1x08_P2.54",
+          "package": "THT-1x08-2.54mm",
+          "description": "8-pin 2.54mm header",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": 0.0,
+              "y": -8.89,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "rect",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.0,
+              "y": -6.35,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "3",
+              "name": "3",
+              "x": 0.0,
+              "y": -3.81,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "4",
+              "name": "4",
+              "x": 0.0,
+              "y": -1.27,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "5",
+              "name": "5",
+              "x": 0.0,
+              "y": 1.27,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "6",
+              "name": "6",
+              "x": 0.0,
+              "y": 3.81,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "7",
+              "name": "7",
+              "x": 0.0,
+              "y": 6.35,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "8",
+              "name": "8",
+              "x": 0.0,
+              "y": 8.89,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -1.4,
+              "y": -10.29
+            },
+            {
+              "x": 1.4,
+              "y": -10.29
+            },
+            {
+              "x": 1.4,
+              "y": 10.29
+            },
+            {
+              "x": -1.4,
+              "y": 10.29
+            }
+          ],
+          "height_mm": 2.5,
+          "body": {
+            "kind": "header",
+            "size_mm": [
+              2.5,
+              20.28,
+              2.5
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ],
+            "pins": 8
+          }
+        }
+      ],
+      "default_footprint": "Header_1x08_P2.54",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "Conn_01x10",
+      "name": "Connector 1x10 2.54mm",
+      "category": "Connector",
+      "description": "10-pin 2.54 mm through-hole header",
+      "mpn": "PBC10SAAN",
+      "manufacturer": "Sullins Connector Solutions",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "J",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "connector",
+        "header",
+        "2.54mm",
+        "through-hole"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -13.969999999999999,
+          3.81,
+          13.969999999999999
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 11.43,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 8.89,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "3",
+            "name": "3",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 6.35,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "4",
+            "name": "4",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 3.81,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "5",
+            "name": "5",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 1.27,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "6",
+            "name": "6",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -1.27,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "7",
+            "name": "7",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -3.81,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "8",
+            "name": "8",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -6.35,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "9",
+            "name": "9",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -8.89,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "10",
+            "name": "10",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -11.43,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "Header_1x10_P2.54",
+          "package": "THT-1x10-2.54mm",
+          "description": "10-pin 2.54mm header",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": 0.0,
+              "y": -11.43,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "rect",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.0,
+              "y": -8.89,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "3",
+              "name": "3",
+              "x": 0.0,
+              "y": -6.35,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "4",
+              "name": "4",
+              "x": 0.0,
+              "y": -3.81,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "5",
+              "name": "5",
+              "x": 0.0,
+              "y": -1.27,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "6",
+              "name": "6",
+              "x": 0.0,
+              "y": 1.27,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "7",
+              "name": "7",
+              "x": 0.0,
+              "y": 3.81,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "8",
+              "name": "8",
+              "x": 0.0,
+              "y": 6.35,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "9",
+              "name": "9",
+              "x": 0.0,
+              "y": 8.89,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "10",
+              "name": "10",
+              "x": 0.0,
+              "y": 11.43,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -1.4,
+              "y": -12.83
+            },
+            {
+              "x": 1.4,
+              "y": -12.83
+            },
+            {
+              "x": 1.4,
+              "y": 12.83
+            },
+            {
+              "x": -1.4,
+              "y": 12.83
+            }
+          ],
+          "height_mm": 2.5,
+          "body": {
+            "kind": "header",
+            "size_mm": [
+              2.5,
+              25.36,
+              2.5
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ],
+            "pins": 10
+          }
+        }
+      ],
+      "default_footprint": "Header_1x10_P2.54",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "TestPoint_1mm",
+      "name": "Test point 1mm SMD",
+      "category": "Connector",
+      "description": "SMD test point pad (1 mm)",
+      "mpn": "TESTPOINT-1MM",
+      "manufacturer": "Generic",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "TP",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "testpoint",
+        "smd",
+        "debug"
+      ],
+      "symbol": {
+        "body_rect": [
+          -2.54,
+          -1.27,
+          2.54,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "TP",
+            "electrical_type": "passive",
+            "x": -5.08,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "TestPoint_1mm",
+          "package": "SMD-TP-1mm",
+          "description": "1 mm SMD test point",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": 0.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.0,
+              "shape": "circle",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -1.0,
+              "y": -1.0
+            },
+            {
+              "x": 1.0,
+              "y": -1.0
+            },
+            {
+              "x": 1.0,
+              "y": 1.0
+            },
+            {
+              "x": -1.0,
+              "y": 1.0
+            }
+          ],
+          "height_mm": 0.5,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.0,
+              1.0,
+              0.5
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ],
+            "color": "#c9a227"
+          }
+        }
+      ],
+      "default_footprint": "TestPoint_1mm",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    }
+  ]
+}

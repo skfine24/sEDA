@@ -133,6 +133,7 @@ pub fn instantiate_footprint(
         pin_map: def.pin_map.clone(),
         height_mm: def.height_mm,
         model: def.model.clone(),
+        model_scale: def.model_scale,
         silk_ref: true,
         board_only: false,
     }
@@ -296,6 +297,7 @@ pub fn sync_board(project: &mut Project, library: &Library) -> BoardSyncReport {
             existing.pin_map = def.pin_map.clone();
             existing.height_mm = def.height_mm;
             existing.model = def.model.clone();
+            existing.model_scale = def.model_scale;
             report.updated.push(sym.reference.clone());
             continue;
         }

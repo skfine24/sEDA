@@ -1,6 +1,8 @@
 use seda_cad::{add_track, add_via, move_footprint, set_outline_rect, sync_board};
 use seda_core::{LabelKind, NetLabel, Point2, Project, SchSymbol};
-use seda_export::{board_png_2d, board_png_3d, bom_to_xlsx, placement_pdf, schematic_pdf};
+use seda_export::{
+    board_png_2d, board_png_3d, board_png_3d_with_base, bom_to_xlsx, placement_pdf, schematic_pdf,
+};
 use seda_library::Library;
 use seda_bom::{build_bom, BomOptions};
 use seda_schematic::find_pin_position;
@@ -130,4 +132,35 @@ fn pcb_png_2d_and_3d_are_valid_png_files() {
     assert_eq!(u32::from_be_bytes(png3[20..24].try_into().unwrap()), 240);
     assert!(png3.len() > 1000);
     assert_ne!(png2, png3);
+}
+
+#[test]
+fn external_stl_and_obj_models_render_in_3d_preview() {
+    let (lib, mut project) = fixture();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("seda-models-{}-{stamp}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // ASCII STL unit cube at the footprint origin
+    std::fs::write(
+        dir.join("cube.stl"),
+        "solid cube\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 2 0 0\nvertex 2 2 0\nendloop\nendfacet\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 2 2 0\nvertex 0 2 1\nendloop\nendfacet\nendsolid cube\n",
+    )
+    .unwrap();
+    // OBJ tetrahedron
+    std::fs::write(
+        dir.join("tetra.obj"),
+        "v 0 0 0\nv 2 0 0\nv 0 2 0\nv 0 0 2\nf 1 2 3\nf 1 4 2\nf 2 4 3\nf 3 4 1\n",
+    )
+    .unwrap();
+    project.board.footprints[0].model = Some("cube.stl".into());
+    project.board.footprints[0].model_scale = Some(1.0);
+    project.board.footprints[1].model = Some("tetra.obj".into());
+    let png = board_png_3d_with_base(&project, &lib, Some(&dir), 320, 240).unwrap();
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+    assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), 320);
+    assert!(png.len() > 1000);
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -20,7 +20,9 @@ use seda_cad::{
     set_outline_rect, sync_board,
 };
 use seda_core::{PartDef, Project};
-use seda_export::{board_png_2d, board_png_3d, bom_to_xlsx, placement_pdf, schematic_pdf};
+use seda_export::{
+    board_png_2d, board_png_3d_with_base, bom_to_xlsx, placement_pdf, schematic_pdf,
+};
 use seda_gerber::export_gerber;
 use seda_kicad::{write_kicad_pcb, write_kicad_pro};
 use seda_library::Library;
@@ -1225,7 +1227,9 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
         } => {
             let bytes = match view.to_lowercase().as_str() {
                 "2d" | "top" => board_png_2d(&ctx.project, &library, width, height)?,
-                "3d" | "iso" | "isometric" => board_png_3d(&ctx.project, &library, width, height)?,
+                "3d" | "iso" | "isometric" => {
+                    board_png_3d_with_base(&ctx.project, &library, Some(ctx.dir.as_path()), width, height)?
+                }
                 other => return Err(format!("unknown image view '{other}' (2d, 3d)")),
             };
             write_bytes_file(&out, &bytes)?;

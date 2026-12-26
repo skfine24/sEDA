@@ -1,0 +1,1425 @@
+{
+  "schema": "seda-part-catalog/1",
+  "parts": [
+    {
+      "schema": "seda-part/1",
+      "id": "LM358DR",
+      "name": "LM358DR dual op-amp SOIC-8",
+      "category": "IC",
+      "description": "Dual operational amplifier, SOIC-8",
+      "mpn": "LM358DR",
+      "manufacturer": "Texas Instruments",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "U",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "opamp",
+        "analog",
+        "soic-8"
+      ],
+      "symbol": {
+        "body_rect": [
+          -5.08,
+          -5.08,
+          5.08,
+          5.08
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "OUT1",
+            "electrical_type": "output",
+            "x": -8.89,
+            "y": 3.81,
+            "length": 3.81,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "IN1-",
+            "electrical_type": "input",
+            "x": -8.89,
+            "y": 1.27,
+            "length": 3.81,
+            "orientation": 0.0
+          },
+          {
+            "number": "3",
+            "name": "IN1+",
+            "electrical_type": "input",
+            "x": -8.89,
+            "y": -1.27,
+            "length": 3.81,
+            "orientation": 0.0
+          },
+          {
+            "number": "4",
+            "name": "GND",
+            "electrical_type": "power_in",
+            "x": -8.89,
+            "y": -3.81,
+            "length": 3.81,
+            "orientation": 0.0
+          },
+          {
+            "number": "8",
+            "name": "VCC",
+            "electrical_type": "power_in",
+            "x": 8.89,
+            "y": 3.81,
+            "length": 3.81,
+            "orientation": 180.0
+          },
+          {
+            "number": "7",
+            "name": "OUT2",
+            "electrical_type": "output",
+            "x": 8.89,
+            "y": 1.27,
+            "length": 3.81,
+            "orientation": 180.0
+          },
+          {
+            "number": "6",
+            "name": "IN2-",
+            "electrical_type": "input",
+            "x": 8.89,
+            "y": -1.27,
+            "length": 3.81,
+            "orientation": 180.0
+          },
+          {
+            "number": "5",
+            "name": "IN2+",
+            "electrical_type": "input",
+            "x": 8.89,
+            "y": -3.81,
+            "length": 3.81,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "SOIC-8",
+          "package": "SOIC-8",
+          "description": "SOIC-8 1.27 mm pitch",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -2.7,
+              "y": -1.905,
+              "width": 1.55,
+              "height": 0.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": -2.7,
+              "y": -0.635,
+              "width": 1.55,
+              "height": 0.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "3",
+              "name": "3",
+              "x": -2.7,
+              "y": 0.635,
+              "width": 1.55,
+              "height": 0.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "4",
+              "name": "4",
+              "x": -2.7,
+              "y": 1.905,
+              "width": 1.55,
+              "height": 0.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "5",
+              "name": "5",
+              "x": 2.7,
+              "y": 1.905,
+              "width": 1.55,
+              "height": 0.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "6",
+              "name": "6",
+              "x": 2.7,
+              "y": 0.635,
+              "width": 1.55,
+              "height": 0.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "7",
+              "name": "7",
+              "x": 2.7,
+              "y": -0.635,
+              "width": 1.55,
+              "height": 0.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "8",
+              "name": "8",
+              "x": 2.7,
+              "y": -1.905,
+              "width": 1.55,
+              "height": 0.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -4.0,
+              "y": -2.85
+            },
+            {
+              "x": 4.0,
+              "y": -2.85
+            },
+            {
+              "x": 4.0,
+              "y": 2.85
+            },
+            {
+              "x": -4.0,
+              "y": 2.85
+            }
+          ],
+          "height_mm": 1.75,
+          "body": {
+            "kind": "ic",
+            "size_mm": [
+              4.9,
+              3.9,
+              1.75
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "SOIC-8",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "NE555DR",
+      "name": "NE555DR timer SOIC-8",
+      "category": "IC",
+      "description": "Precision timer, SOIC-8",
+      "mpn": "NE555DR",
+      "manufacturer": "Texas Instruments",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "U",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "timer",
+        "analog",
+        "soic-8"
+      ],
+      "symbol": {
+        "body_rect": [
+          -5.08,
+          -5.08,
+          5.08,
+          5.08
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "GND",
+            "electrical_type": "power_in",
+            "x": -8.89,
+            "y": 3.81,
+            "length": 3.81,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "TRIG",
+            "electrical_type": "input",
+            "x": -8.89,
+            "y": 1.27,
+            "length": 3.81,
+            "orientation": 0.0
+          },
+          {
+            "number": "3",
+            "name": "OUT",
+            "electrical_type": "output",
+            "x": -8.89,
+            "y": -1.27,
+            "length": 3.81,
+            "orientation": 0.0
+          },
+          {
+            "number": "4",
+            "name": "RESET",
+            "electrical_type": "input",
+            "x": -8.89,
+            "y": -3.81,
+            "length": 3.81,
+            "orientation": 0.0
+          },
+          {
+            "number": "8",
+            "name": "VCC",
+            "electrical_type": "power_in",
+            "x": 8.89,
+            "y": 3.81,
+            "length": 3.81,
+            "orientation": 180.0
+          },
+          {
+            "number": "7",
+            "name": "DISCH",
+            "electrical_type": "passive",
+            "x": 8.89,
+            "y": 1.27,
+            "length": 3.81,
+            "orientation": 180.0
+          },
+          {
+            "number": "6",
+            "name": "THRES",
+            "electrical_type": "input",
+            "x": 8.89,
+            "y": -1.27,
+            "length": 3.81,
+            "orientation": 180.0
+          },
+          {
+            "number": "5",
+            "name": "CTRL",
+            "electrical_type": "input",
+            "x": 8.89,
+            "y": -3.81,
+            "length": 3.81,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "SOIC-8",
+          "package": "SOIC-8",
+          "description": "SOIC-8 1.27 mm pitch",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -2.7,
+              "y": -1.905,
+              "width": 1.55,
+              "height": 0.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": -2.7,
+              "y": -0.635,
+              "width": 1.55,
+              "height": 0.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "3",
+              "name": "3",
+              "x": -2.7,
+              "y": 0.635,
+              "width": 1.55,
+              "height": 0.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "4",
+              "name": "4",
+              "x": -2.7,
+              "y": 1.905,
+              "width": 1.55,
+              "height": 0.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "5",
+              "name": "5",
+              "x": 2.7,
+              "y": 1.905,
+              "width": 1.55,
+              "height": 0.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "6",
+              "name": "6",
+              "x": 2.7,
+              "y": 0.635,
+              "width": 1.55,
+              "height": 0.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "7",
+              "name": "7",
+              "x": 2.7,
+              "y": -0.635,
+              "width": 1.55,
+              "height": 0.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "8",
+              "name": "8",
+              "x": 2.7,
+              "y": -1.905,
+              "width": 1.55,
+              "height": 0.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -4.0,
+              "y": -2.85
+            },
+            {
+              "x": 4.0,
+              "y": -2.85
+            },
+            {
+              "x": 4.0,
+              "y": 2.85
+            },
+            {
+              "x": -4.0,
+              "y": 2.85
+            }
+          ],
+          "height_mm": 1.75,
+          "body": {
+            "kind": "ic",
+            "size_mm": [
+              4.9,
+              3.9,
+              1.75
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "SOIC-8",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "ATtiny85-20PU",
+      "name": "ATtiny85-20PU MCU DIP-8",
+      "category": "MCU",
+      "description": "AVR 8-bit microcontroller, 8 KB flash, DIP-8",
+      "mpn": "ATtiny85-20PU",
+      "manufacturer": "Microchip Technology",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "U",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "mcu",
+        "avr",
+        "attiny",
+        "dip-8"
+      ],
+      "symbol": {
+        "body_rect": [
+          -5.08,
+          -7.62,
+          5.08,
+          7.62
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "PB5",
+            "electrical_type": "bidirectional",
+            "x": -8.89,
+            "y": -3.81,
+            "length": 3.81,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "PB3",
+            "electrical_type": "bidirectional",
+            "x": -8.89,
+            "y": -1.27,
+            "length": 3.81,
+            "orientation": 0.0
+          },
+          {
+            "number": "3",
+            "name": "PB4",
+            "electrical_type": "bidirectional",
+            "x": -8.89,
+            "y": 1.27,
+            "length": 3.81,
+            "orientation": 0.0
+          },
+          {
+            "number": "4",
+            "name": "GND",
+            "electrical_type": "power_in",
+            "x": -8.89,
+            "y": 3.81,
+            "length": 3.81,
+            "orientation": 0.0
+          },
+          {
+            "number": "8",
+            "name": "VCC",
+            "electrical_type": "power_in",
+            "x": 8.89,
+            "y": -3.81,
+            "length": 3.81,
+            "orientation": 180.0
+          },
+          {
+            "number": "7",
+            "name": "PB2",
+            "electrical_type": "bidirectional",
+            "x": 8.89,
+            "y": -1.27,
+            "length": 3.81,
+            "orientation": 180.0
+          },
+          {
+            "number": "6",
+            "name": "PB1",
+            "electrical_type": "bidirectional",
+            "x": 8.89,
+            "y": 1.27,
+            "length": 3.81,
+            "orientation": 180.0
+          },
+          {
+            "number": "5",
+            "name": "PB0",
+            "electrical_type": "bidirectional",
+            "x": 8.89,
+            "y": 3.81,
+            "length": 3.81,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "DIP-8",
+          "package": "DIP-8",
+          "description": "DIP-8 7.62 mm row spacing",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "PB5",
+              "x": -3.81,
+              "y": -3.81,
+              "width": 1.6,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "2",
+              "name": "PB3",
+              "x": -3.81,
+              "y": -1.27,
+              "width": 1.6,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "3",
+              "name": "PB4",
+              "x": -3.81,
+              "y": 1.27,
+              "width": 1.6,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "4",
+              "name": "GND",
+              "x": -3.81,
+              "y": 3.81,
+              "width": 1.6,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "5",
+              "name": "PB0",
+              "x": 3.81,
+              "y": 3.81,
+              "width": 1.6,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "6",
+              "name": "PB1",
+              "x": 3.81,
+              "y": 1.27,
+              "width": 1.6,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "7",
+              "name": "PB2",
+              "x": 3.81,
+              "y": -1.27,
+              "width": 1.6,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "8",
+              "name": "VCC",
+              "x": 3.81,
+              "y": -3.81,
+              "width": 1.6,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -5.3,
+              "y": -5.3
+            },
+            {
+              "x": 5.3,
+              "y": -5.3
+            },
+            {
+              "x": 5.3,
+              "y": 5.3
+            },
+            {
+              "x": -5.3,
+              "y": 5.3
+            }
+          ],
+          "height_mm": 3.3,
+          "body": {
+            "kind": "ic",
+            "size_mm": [
+              6.35,
+              9.4,
+              3.3
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ],
+            "color": "#23272d"
+          }
+        }
+      ],
+      "default_footprint": "DIP-8",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "ATmega328P-PU",
+      "name": "ATmega328P-PU MCU DIP-28",
+      "category": "MCU",
+      "description": "AVR 8-bit microcontroller, 32 KB flash, DIP-28",
+      "mpn": "ATmega328P-PU",
+      "manufacturer": "Microchip Technology",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "U",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "mcu",
+        "avr",
+        "atmega",
+        "dip-28"
+      ],
+      "symbol": {
+        "body_rect": [
+          -12.7,
+          -19.05,
+          12.7,
+          19.05
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "PC6-RESET",
+            "electrical_type": "input",
+            "x": -15.24,
+            "y": 16.51,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "PD0-RXD",
+            "electrical_type": "bidirectional",
+            "x": -15.24,
+            "y": 13.97,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "3",
+            "name": "PD1-TXD",
+            "electrical_type": "bidirectional",
+            "x": -15.24,
+            "y": 11.43,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "4",
+            "name": "PD2",
+            "electrical_type": "bidirectional",
+            "x": -15.24,
+            "y": 8.89,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "5",
+            "name": "PD3",
+            "electrical_type": "bidirectional",
+            "x": -15.24,
+            "y": 6.35,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "6",
+            "name": "PD4",
+            "electrical_type": "bidirectional",
+            "x": -15.24,
+            "y": 3.81,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "7",
+            "name": "VCC",
+            "electrical_type": "power_in",
+            "x": -15.24,
+            "y": 1.27,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "8",
+            "name": "GND",
+            "electrical_type": "power_in",
+            "x": -15.24,
+            "y": -1.27,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "9",
+            "name": "PB6-XTAL1",
+            "electrical_type": "bidirectional",
+            "x": -15.24,
+            "y": -3.81,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "10",
+            "name": "PB7-XTAL2",
+            "electrical_type": "bidirectional",
+            "x": -15.24,
+            "y": -6.35,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "11",
+            "name": "PD5",
+            "electrical_type": "bidirectional",
+            "x": -15.24,
+            "y": -8.89,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "12",
+            "name": "PD6",
+            "electrical_type": "bidirectional",
+            "x": -15.24,
+            "y": -11.43,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "13",
+            "name": "PD7",
+            "electrical_type": "bidirectional",
+            "x": -15.24,
+            "y": -13.97,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "14",
+            "name": "PB0",
+            "electrical_type": "bidirectional",
+            "x": -15.24,
+            "y": -16.51,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "15",
+            "name": "PB1",
+            "electrical_type": "bidirectional",
+            "x": 15.24,
+            "y": -16.51,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "16",
+            "name": "PB2-SS",
+            "electrical_type": "bidirectional",
+            "x": 15.24,
+            "y": -13.97,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "17",
+            "name": "PB3-MOSI",
+            "electrical_type": "bidirectional",
+            "x": 15.24,
+            "y": -11.43,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "18",
+            "name": "PB4-MISO",
+            "electrical_type": "bidirectional",
+            "x": 15.24,
+            "y": -8.89,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "19",
+            "name": "PB5-SCK",
+            "electrical_type": "bidirectional",
+            "x": 15.24,
+            "y": -6.35,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "20",
+            "name": "AVCC",
+            "electrical_type": "power_in",
+            "x": 15.24,
+            "y": -3.81,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "21",
+            "name": "AREF",
+            "electrical_type": "passive",
+            "x": 15.24,
+            "y": -1.27,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "22",
+            "name": "GND",
+            "electrical_type": "power_in",
+            "x": 15.24,
+            "y": 1.27,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "23",
+            "name": "PC0",
+            "electrical_type": "bidirectional",
+            "x": 15.24,
+            "y": 3.81,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "24",
+            "name": "PC1",
+            "electrical_type": "bidirectional",
+            "x": 15.24,
+            "y": 6.35,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "25",
+            "name": "PC2",
+            "electrical_type": "bidirectional",
+            "x": 15.24,
+            "y": 8.89,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "26",
+            "name": "PC3",
+            "electrical_type": "bidirectional",
+            "x": 15.24,
+            "y": 11.43,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "27",
+            "name": "PC4",
+            "electrical_type": "bidirectional",
+            "x": 15.24,
+            "y": 13.97,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "28",
+            "name": "PC5",
+            "electrical_type": "bidirectional",
+            "x": 15.24,
+            "y": 16.51,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "DIP-28",
+          "package": "DIP-28",
+          "description": "DIP-28 7.62 mm row spacing",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -3.81,
+              "y": -16.51,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": -3.81,
+              "y": -13.97,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "3",
+              "name": "3",
+              "x": -3.81,
+              "y": -11.43,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "4",
+              "name": "4",
+              "x": -3.81,
+              "y": -8.89,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "5",
+              "name": "5",
+              "x": -3.81,
+              "y": -6.35,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "6",
+              "name": "6",
+              "x": -3.81,
+              "y": -3.81,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "7",
+              "name": "7",
+              "x": -3.81,
+              "y": -1.27,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "8",
+              "name": "8",
+              "x": -3.81,
+              "y": 1.27,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "9",
+              "name": "9",
+              "x": -3.81,
+              "y": 3.81,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "10",
+              "name": "10",
+              "x": -3.81,
+              "y": 6.35,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "11",
+              "name": "11",
+              "x": -3.81,
+              "y": 8.89,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "12",
+              "name": "12",
+              "x": -3.81,
+              "y": 11.43,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "13",
+              "name": "13",
+              "x": -3.81,
+              "y": 13.97,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "14",
+              "name": "14",
+              "x": -3.81,
+              "y": 16.51,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "15",
+              "name": "15",
+              "x": 3.81,
+              "y": 16.51,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "16",
+              "name": "16",
+              "x": 3.81,
+              "y": 13.97,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "17",
+              "name": "17",
+              "x": 3.81,
+              "y": 11.43,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "18",
+              "name": "18",
+              "x": 3.81,
+              "y": 8.89,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "19",
+              "name": "19",
+              "x": 3.81,
+              "y": 6.35,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "20",
+              "name": "20",
+              "x": 3.81,
+              "y": 3.81,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "21",
+              "name": "21",
+              "x": 3.81,
+              "y": 1.27,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "22",
+              "name": "22",
+              "x": 3.81,
+              "y": -1.27,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "23",
+              "name": "23",
+              "x": 3.81,
+              "y": -3.81,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "24",
+              "name": "24",
+              "x": 3.81,
+              "y": -6.35,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "25",
+              "name": "25",
+              "x": 3.81,
+              "y": -8.89,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "26",
+              "name": "26",
+              "x": 3.81,
+              "y": -11.43,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "27",
+              "name": "27",
+              "x": 3.81,
+              "y": -13.97,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            },
+            {
+              "number": "28",
+              "name": "28",
+              "x": 3.81,
+              "y": -16.51,
+              "width": 1.8,
+              "height": 1.6,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 0.8,
+              "plated": true
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -5.4,
+              "y": -18.6
+            },
+            {
+              "x": 5.4,
+              "y": -18.6
+            },
+            {
+              "x": 5.4,
+              "y": 18.6
+            },
+            {
+              "x": -5.4,
+              "y": 18.6
+            }
+          ],
+          "height_mm": 3.3,
+          "body": {
+            "kind": "ic",
+            "size_mm": [
+              6.35,
+              35.6,
+              3.3
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ],
+            "color": "#23272d"
+          }
+        }
+      ],
+      "default_footprint": "DIP-28",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    }
+  ]
+}

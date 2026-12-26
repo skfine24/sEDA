@@ -11,15 +11,57 @@
   "ref_prefix": "J",
   "in_bom": true,
   "on_board": true,
-  "tags": ["connector", "header", "2.54mm", "through-hole"],
+  "tags": [
+    "connector",
+    "header",
+    "2.54mm",
+    "through-hole"
+  ],
   "symbol": {
-    "body_rect": [-3.81, -6.35, 3.81, 6.35],
+    "body_rect": [
+      -3.81,
+      -6.35,
+      3.81,
+      6.35
+    ],
     "units": 1,
     "pins": [
-      {"number": "1", "name": "1", "electrical_type": "passive", "x": 6.35, "y": -3.81, "length": 2.54, "orientation": 180.0},
-      {"number": "2", "name": "2", "electrical_type": "passive", "x": 6.35, "y": -1.27, "length": 2.54, "orientation": 180.0},
-      {"number": "3", "name": "3", "electrical_type": "passive", "x": 6.35, "y": 1.27, "length": 2.54, "orientation": 180.0},
-      {"number": "4", "name": "4", "electrical_type": "passive", "x": 6.35, "y": 3.81, "length": 2.54, "orientation": 180.0}
+      {
+        "number": "1",
+        "name": "1",
+        "electrical_type": "passive",
+        "x": 6.35,
+        "y": -3.81,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "2",
+        "name": "2",
+        "electrical_type": "passive",
+        "x": 6.35,
+        "y": -1.27,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "3",
+        "name": "3",
+        "electrical_type": "passive",
+        "x": 6.35,
+        "y": 1.27,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "4",
+        "name": "4",
+        "electrical_type": "passive",
+        "x": 6.35,
+        "y": 3.81,
+        "length": 2.54,
+        "orientation": 180.0
+      }
     ]
   },
   "footprints": [
@@ -29,22 +71,97 @@
       "description": "4-pin 2.54mm header",
       "default": true,
       "pads": [
-        {"number": "1", "name": "1", "x": 0.0, "y": -3.81, "width": 1.7, "height": 1.7, "shape": "rect", "smd": false, "drill_mm": 1.0, "plated": true},
-        {"number": "2", "name": "2", "x": 0.0, "y": -1.27, "width": 1.7, "height": 1.7, "shape": "circle", "smd": false, "drill_mm": 1.0, "plated": true},
-        {"number": "3", "name": "3", "x": 0.0, "y": 1.27, "width": 1.7, "height": 1.7, "shape": "circle", "smd": false, "drill_mm": 1.0, "plated": true},
-        {"number": "4", "name": "4", "x": 0.0, "y": 3.81, "width": 1.7, "height": 1.7, "shape": "circle", "smd": false, "drill_mm": 1.0, "plated": true}
+        {
+          "number": "1",
+          "name": "1",
+          "x": 0.0,
+          "y": -3.81,
+          "width": 1.7,
+          "height": 1.7,
+          "shape": "rect",
+          "smd": false,
+          "drill_mm": 1.0,
+          "plated": true
+        },
+        {
+          "number": "2",
+          "name": "2",
+          "x": 0.0,
+          "y": -1.27,
+          "width": 1.7,
+          "height": 1.7,
+          "shape": "circle",
+          "smd": false,
+          "drill_mm": 1.0,
+          "plated": true
+        },
+        {
+          "number": "3",
+          "name": "3",
+          "x": 0.0,
+          "y": 1.27,
+          "width": 1.7,
+          "height": 1.7,
+          "shape": "circle",
+          "smd": false,
+          "drill_mm": 1.0,
+          "plated": true
+        },
+        {
+          "number": "4",
+          "name": "4",
+          "x": 0.0,
+          "y": 3.81,
+          "width": 1.7,
+          "height": 1.7,
+          "shape": "circle",
+          "smd": false,
+          "drill_mm": 1.0,
+          "plated": true
+        }
       ],
       "courtyard": [
-        {"x": -1.4, "y": -5.2},
-        {"x": 1.4, "y": -5.2},
-        {"x": 1.4, "y": 5.2},
-        {"x": -1.4, "y": 5.2}
+        {
+          "x": -1.4,
+          "y": -5.2
+        },
+        {
+          "x": 1.4,
+          "y": -5.2
+        },
+        {
+          "x": 1.4,
+          "y": 5.2
+        },
+        {
+          "x": -1.4,
+          "y": 5.2
+        }
       ],
-      "height_mm": 2.5
+      "height_mm": 2.5,
+      "body": {
+        "kind": "header",
+        "size_mm": [
+          2.5,
+          10.12,
+          2.5
+        ],
+        "offset_mm": [
+          0.0,
+          0.0
+        ],
+        "pins": 4
+      }
     }
   ],
   "default_footprint": "Header_1x04_P2.54",
   "sourcing": [
-    {"distributor": "DigiKey", "sku": "", "url": "", "verified": false, "note": "built-in placeholder; verify stock/price before ordering"}
+    {
+      "distributor": "DigiKey",
+      "sku": "",
+      "url": "",
+      "verified": false,
+      "note": "built-in placeholder; verify stock/price before ordering"
+    }
   ]
 }

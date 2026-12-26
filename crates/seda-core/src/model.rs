@@ -194,6 +194,38 @@ pub struct FootprintPadDef {
     pub rotation: f64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum BodyKind3d {
+    #[default]
+    Box,
+    Chip,
+    Led,
+    Ic,
+    Header,
+    Usbc,
+    Cylinder,
+}
+
+/// Procedural 3D body description for a footprint. Used by the 3D preview
+/// renderer when no external STL/OBJ mesh is supplied via `FootprintDef.model`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Body3dDef {
+    #[serde(default)]
+    pub kind: BodyKind3d,
+    /// Body dimensions in footprint-local coordinates `[x, y, z]` in mm.
+    pub size_mm: [f64; 3],
+    /// Body centre offset from the footprint origin `[x, y]` in mm.
+    #[serde(default)]
+    pub offset_mm: [f64; 2],
+    /// Optional body colour `#rrggbb`.
+    #[serde(default)]
+    pub color: Option<String>,
+    /// Pin count hint (used by the header body kind for the plastic base length).
+    #[serde(default)]
+    pub pins: Option<u32>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FootprintDef {
     pub id: String,
@@ -212,8 +244,17 @@ pub struct FootprintDef {
     pub pin_map: BTreeMap<String, Vec<String>>,
     #[serde(default)]
     pub height_mm: f64,
+    /// Optional procedural 3D body model (`body` JSON block).
+    #[serde(default)]
+    pub body: Option<Body3dDef>,
+    /// Optional external 3D mesh path (ASCII/binary STL or OBJ, units mm,
+    /// origin at footprint origin, z=0 at board top). Relative paths are
+    /// resolved against the project directory, then the library file directory.
     #[serde(default)]
     pub model: Option<String>,
+    /// Scale factor applied to the external 3D mesh (default 1.0).
+    #[serde(default)]
+    pub model_scale: Option<f64>,
 }
 
 impl FootprintDef {
@@ -531,6 +572,8 @@ pub struct BoardFootprint {
     pub height_mm: f64,
     #[serde(default)]
     pub model: Option<String>,
+    #[serde(default)]
+    pub model_scale: Option<f64>,
     #[serde(default = "default_true")]
     pub silk_ref: bool,
     /// True for mechanical board-only footprints (e.g. mounting holes) that are

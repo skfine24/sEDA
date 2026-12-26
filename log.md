@@ -198,3 +198,62 @@
 - **Known limitations:** PDF text uses ASCII Helvetica (non-ASCII -> `?`), schematic fits a
   single page; 3D preview is an approximate vector/brick render (board bbox slab, no silk text
   or cutouts); PNG/XLSX are uncompressed stored encodings (larger files).
+
+## 2026-12-27 — Build 4 (v0.1.4): component 3D modeling upgrade + expanded 209-part database (drone_toy_fc + drone-esp32-2e imports)
+
+- **Version:** `0.1.4` (build 4 per `0.1.<build>` rule).
+- **Summary:**
+  - **3D body modeling:** footprint schema gained `body` (`Body3dDef`: kind `box|chip|led|ic|
+    header|usbc|cylinder`, `size_mm`, `offset_mm`, optional `color`, `pins`) and `model_scale`;
+    existing hand-authored parts received realistic body metadata. 3D renderer (`seda-export::
+    image`) now draws procedural bodies: SMD chips/LEDs with metallic end caps + LED lens,
+    ICs (QFN/LGA/WSON/SOIC/LQFP) with raised lead/solder boxes and pin-1 dimple, pin headers
+    with plastic base and gold posts, USB-C metal shell with dark opening slot, cylinders and
+    generic boxes; board cutouts drawn as dark overlays. External **STL (ASCII/binary) and OBJ**
+    mesh loading added (`FootprintDef.model` path + `model_scale`, resolved against project
+    directory then library file directory; units mm, footprint-local, z=0 board top) with
+    fallback to pad-extent box when no body/model exists. CLI/MCP pass the project directory
+    for model resolution (`board_png_3d_with_base`).
+  - **Library expansion to 209 built-in parts** (from 11):
+    - `library/generate_catalog.py` generates 90 basic parts across 9 catalog files: 40 YAGEO
+      resistors (0402/0603/0805/1206 × 10 values), 11 Samsung MLCCs (0402–1206, 100nF–100uF),
+      5 inductors/ferrite beads, 6 LEDs + 3 diodes (1N4148W/1N5819WS/SS34), 6 transistors
+      (S8050/S8550/2N7002/AO3400A/BSS138/BC847B), 4 regulators (AMS1117-5.0/XC6206P332MR/
+      MCP1700/LM7805 TO-220), 4 ICs (LM358DR/NE555DR/ATtiny85-20PU/ATmega328P-PU DIP-28),
+      6 connectors (1x03..10 headers + 1mm test point), 5 mechanical/timing parts (6×6 tactile
+      switch, 3225/HC-49S crystals, M2.2/M4.3 NPTH holes). All generated parts include 3D bodies.
+    - `library/import_kicad_project.py` parses KiCad `.kicad_sch` lib_symbols + `.kicad_pcb`
+      footprints + BOM CSV and writes self-contained catalogs with real pins/pads, courtyard,
+      procedural body/height, MPN/manufacturer and LCSC sourcing notes:
+      - `catalog_drone_toy_fc.json` — 46 parts from `Z:\drone\drone_toy_fc` (session
+        ses_d59c1b360ffdMO7pGIfX5Boeja): GD32F303CCT6, Si24R1, TPS63031DSKR, LSM6DS3TR-C,
+        BMP580, DRV8837DSGR, AO4407A, AO3400A, XL-5050RGBW, SMF5.0A, JFC2410-1500TS,
+        A1251WR-S-2P/4P, SRN4018, RF inductors, crystals, passives, board-only pads.
+      - `catalog_drone_esp32_2e.json` — 62 parts from `Z:\drone\drone ESP32-2e\kicad\P3_1.0.1`
+        (session ses_d8bf9894bffejUyLdK5zr74b78): ESP32-S3FH4R2 QFN-56, BMI270, BMP580,
+        Si24R1, TPS63802DLAR, USBLC6-2SC6, INA181A1IDBVR, U.FL, JST PH/BT2.0, crystals,
+        RF inductors, passives, etc. USB-C symbol pins absent from the 16-pad footprint were
+        trimmed automatically.
+  - README/log updated (library piles, 3D body metadata/external mesh docs, validation,
+    limitations); version 0.1.4.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-core/src/model.rs`, `crates/seda-cad/src/lib.rs`, `crates/seda-library/src/lib.rs`,
+  `crates/seda-library/src/builtin.rs`, `crates/seda-library/tests/library.rs`,
+  `crates/seda-export/src/lib.rs`, `crates/seda-export/src/image.rs`,
+  `crates/seda-export/tests/export.rs`, `crates/seda-cli/src/main.rs`,
+  `crates/seda-cli/src/mcp.rs`, `library/generate_catalog.py`,
+  `library/import_kicad_project.py`, `library/builtin/*.json` (new catalogs + body blocks).
+- **Validation:**
+  - `cargo test --workspace`: 35 tests pass (library 3, export 5 incl. external STL/OBJ test,
+    CLI/MCP/serve 3, CAD 7, etc.).
+  - `seda lib lint`: ok=true, errors=0 (sourcing-unverified warnings only);
+    `seda lib list` count = 209.
+  - `library/import_kicad_project.py` on drone_toy_fc: 46/46 BOM rows, 0 pin/pad or footprint
+    problems; on drone-esp32-2e P3: 62/62 rows, 0 problems (USB-C trimmed to existing pads).
+  - 3D PNG of blinky visually checked: chips with silver end caps, ICs with leads/pin-1 dimple,
+    header with gold pins, LED lens; 1200×900 render unchanged time (~0.08 s).
+- **Known limitations:** 3D preview uses rectangular board substrate (cutouts as overlays),
+  procedural bodies are simplified, external models support STL/OBJ only (not STEP), model
+  coordinates assumed footprint-local mm with z=0 at board top; imported library footprints
+  are extracted project land patterns and must be checked against manufacturer datasheets
+  before manufacturing; sourcing entries remain DigiKey-unverified.

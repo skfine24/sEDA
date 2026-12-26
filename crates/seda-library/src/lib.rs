@@ -224,6 +224,27 @@ pub fn lint_part(part: &PartDef) -> Vec<LintIssue> {
                     push("error", format!("footprint '{}' through-hole pad '{}' has no drill", fp.id, pad.number));
                 }
             }
+            if let Some(body) = &fp.body {
+                if body.size_mm.iter().any(|v| !v.is_finite() || *v <= 0.0) {
+                    push(
+                        "error",
+                        format!("footprint '{}' body size_mm must contain positive finite values", fp.id),
+                    );
+                }
+                if let Some(c) = &body.color {
+                    if c.len() != 7 || !c.starts_with('#') || !c[1..].chars().all(|ch| ch.is_ascii_hexdigit()) {
+                        push(
+                            "warning",
+                            format!("footprint '{}' body color '{}' should be #rrggbb", fp.id, c),
+                        );
+                    }
+                }
+            }
+            if let Some(scale) = fp.model_scale {
+                if !(scale.is_finite() && scale > 0.0) {
+                    push("error", format!("footprint '{}' model_scale must be > 0", fp.id));
+                }
+            }
             for (pin, mapped) in &fp.pin_map {
                 if !pins.contains(pin) {
                     push("error", format!("footprint '{}' pin_map references unknown pin '{}'", fp.id, pin));

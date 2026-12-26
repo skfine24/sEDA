@@ -1,8 +1,12 @@
 //! Dependency-free PNG image export: 2D board drawing and an isometric 3D
 //! software-rendered PCB preview (z-buffer rasterizer, flat-shaded boxes).
 
+use std::path::{Path, PathBuf};
+
 use seda_cad::collect_pads;
-use seda_core::{polygon_bbox, Point2, Project, Side};
+use seda_core::{
+    polygon_bbox, rotate_ccw, Body3dDef, BodyKind3d, Point2, Project, Side,
+};
 use seda_library::Library;
 
 type Rgb8 = [u8; 3];
@@ -447,6 +451,128 @@ struct Scene {
     pitch: f32,
 }
 
+fn parse_hex_color(s: &str, default: [u8; 3]) -> [u8; 3] {
+    let t = s.trim().trim_start_matches('#');
+    if t.len() == 6 {
+        if let (Ok(r), Ok(g), Ok(b)) = (
+            u8::from_str_radix(&t[0..2], 16),
+            u8::from_str_radix(&t[2..4], 16),
+            u8::from_str_radix(&t[4..6], 16),
+        ) {
+            return [r, g, b];
+        }
+    }
+    default
+}
+
+/// Load an ASCII/binary STL or OBJ mesh (units mm, footprint-local coordinates).
+fn load_mesh_triangles(path: &Path) -> Result<Vec<[Vec3; 3]>, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read model {}: {e}", path.display()))?;
+    let is_stl_binary = if bytes.len() >= 84 {
+        let count = u32::from_le_bytes(bytes[80..84].try_into().unwrap()) as usize;
+        bytes.len() == 84 + count * 50
+    } else {
+        false
+    };
+    if is_stl_binary {
+        let count = u32::from_le_bytes(bytes[80..84].try_into().unwrap()) as usize;
+        let mut tris = Vec::with_capacity(count);
+        for i in 0..count {
+            let off = 84 + i * 50 + 12; // skip normal
+            let f = |j: usize| -> f32 {
+                let k = off + j * 4;
+                f32::from_le_bytes(bytes[k..k + 4].try_into().unwrap())
+            };
+            let v = |j: usize| Vec3 { x: f(j * 3), y: f(j * 3 + 1), z: f(j * 3 + 2) };
+            tris.push([v(0), v(1), v(2)]);
+        }
+        return Ok(tris);
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let lower_ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    if lower_ext == "obj" || text.lines().any(|l| l.trim_start().starts_with("v ")) {
+        let mut verts: Vec<Vec3> = Vec::new();
+        let mut tris: Vec<[Vec3; 3]> = Vec::new();
+        for line in text.lines() {
+            let l = line.trim();
+            if let Some(rest) = l.strip_prefix("v ") {
+                let nums: Vec<f32> = rest
+                    .split_whitespace()
+                    .filter_map(|t| t.parse::<f32>().ok())
+                    .collect();
+                if nums.len() >= 3 {
+                    verts.push(Vec3 { x: nums[0], y: nums[1], z: nums[2] });
+                }
+            } else if let Some(rest) = l.strip_prefix("f ") {
+                let mut idxs: Vec<usize> = Vec::new();
+                for tok in rest.split_whitespace() {
+                    let first = tok.split('/').next().unwrap_or("");
+                    if let Ok(i) = first.parse::<isize>() {
+                        let idx = if i > 0 { (i - 1) as usize } else { (verts.len() as isize + i) as usize };
+                        if idx < verts.len() {
+                            idxs.push(idx);
+                        }
+                    }
+                }
+                for k in 1..idxs.len().saturating_sub(1) {
+                    tris.push([verts[idxs[0]], verts[idxs[k]], verts[idxs[k + 1]]]);
+                }
+            }
+        }
+        if tris.is_empty() {
+            return Err(format!("OBJ model {} has no faces", path.display()));
+        }
+        return Ok(tris);
+    }
+    // ASCII STL
+    let mut verts: Vec<Vec3> = Vec::new();
+    let mut tris: Vec<[Vec3; 3]> = Vec::new();
+    for line in text.lines() {
+        let l = line.trim();
+        if let Some(rest) = l.strip_prefix("vertex ") {
+            let nums: Vec<f32> = rest
+                .split_whitespace()
+                .filter_map(|t| t.parse::<f32>().ok())
+                .collect();
+            if nums.len() >= 3 {
+                verts.push(Vec3 { x: nums[0], y: nums[1], z: nums[2] });
+            }
+        }
+        if l.starts_with("endfacet") && verts.len() >= 3 {
+            tris.push([verts[verts.len() - 3], verts[verts.len() - 2], verts[verts.len() - 1]]);
+        }
+    }
+    // The simple ASCII parser above pushes one triangle per facet's 3 vertices;
+    // reset verts per facet properly if facets contain more vertices.
+    if tris.is_empty() && text.to_ascii_lowercase().contains("facet") {
+        // fallback parser: collect every 3 vertices as a triangle
+        let mut all: Vec<Vec3> = Vec::new();
+        for line in text.lines() {
+            let l = line.trim();
+            if let Some(rest) = l.strip_prefix("vertex ") {
+                let nums: Vec<f32> = rest
+                    .split_whitespace()
+                    .filter_map(|t| t.parse::<f32>().ok())
+                    .collect();
+                if nums.len() >= 3 {
+                    all.push(Vec3 { x: nums[0], y: nums[1], z: nums[2] });
+                }
+            }
+        }
+        for chunk in all.chunks_exact(3) {
+            tris.push([chunk[0], chunk[1], chunk[2]]);
+        }
+    }
+    if tris.is_empty() {
+        return Err(format!("unsupported or empty 3D model {}", path.display()));
+    }
+    Ok(tris)
+}
+
 impl Scene {
     fn add_quad(&mut self, p: [Vec3; 4], base: [u8; 3]) {
         // Face normal for flat shading.
@@ -495,6 +621,110 @@ impl Scene {
             self.tris.push(Tri { p: [a, b, c], color: col });
         }
     }
+    fn add_shaded_triangle(&mut self, p: [Vec3; 3], base: [u8; 3]) {
+        let n = normalize(cross(sub(p[1], p[0]), sub(p[2], p[0])));
+        let light = normalize(Vec3 { x: 0.35, y: -0.45, z: 0.82 });
+        let b = 0.55 + 0.45 * dot(n, light).abs();
+        let shade = |c: u8| ((c as f32 * b).clamp(0.0, 255.0)) as u8;
+        self.tris.push(Tri {
+            p,
+            color: [shade(base[0]), shade(base[1]), shade(base[2])],
+        });
+    }
+
+    /// Oriented box in footprint-local coordinates: centre `(cx, cy)` and
+    /// rotation `rot_deg` (same convention as footprint rotation).
+    #[allow(clippy::too_many_arguments)]
+    fn add_oriented_box(
+        &mut self,
+        cx: f32,
+        cy: f32,
+        w: f32,
+        l: f32,
+        rot_deg: f32,
+        z0: f32,
+        z1: f32,
+        top: [u8; 3],
+        side: [u8; 3],
+    ) {
+        let hw = w / 2.0;
+        let hl = l / 2.0;
+        let corner = |lx: f32, ly: f32, z: f32| -> Vec3 {
+            let r = rotate_ccw(Point2::new(lx as f64, ly as f64), rot_deg as f64);
+            Vec3 { x: cx + r.x as f32, y: cy + r.y as f32, z }
+        };
+        let p000 = corner(-hw, -hl, z0);
+        let p100 = corner(hw, -hl, z0);
+        let p110 = corner(hw, hl, z0);
+        let p010 = corner(-hw, hl, z0);
+        let p001 = corner(-hw, -hl, z1);
+        let p101 = corner(hw, -hl, z1);
+        let p111 = corner(hw, hl, z1);
+        let p011 = corner(-hw, hl, z1);
+        self.add_quad([p001, p101, p111, p011], top);
+        self.add_quad([p000, p010, p110, p100], side);
+        self.add_quad([p000, p100, p101, p001], side);
+        self.add_quad([p100, p110, p111, p101], side);
+        self.add_quad([p110, p010, p011, p111], side);
+        self.add_quad([p010, p000, p001, p011], side);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn add_cylinder(
+        &mut self,
+        cx: f32,
+        cy: f32,
+        radius: f32,
+        z0: f32,
+        z1: f32,
+        color: [u8; 3],
+        segments: usize,
+    ) {
+        let n = segments.max(8);
+        let ring_top: Vec<Vec3> = (0..n)
+            .map(|i| {
+                let a = i as f32 * std::f32::consts::TAU / n as f32;
+                Vec3 { x: cx + radius * a.cos(), y: cy + radius * a.sin(), z: z1 }
+            })
+            .collect();
+        let ring_bot: Vec<Vec3> = (0..n)
+            .map(|i| {
+                let a = i as f32 * std::f32::consts::TAU / n as f32;
+                Vec3 { x: cx + radius * a.cos(), y: cy + radius * a.sin(), z: z0 }
+            })
+            .collect();
+        let top_center = Vec3 { x: cx, y: cy, z: z1 };
+        let bot_center = Vec3 { x: cx, y: cy, z: z0 };
+        for i in 0..n {
+            let j = (i + 1) % n;
+            self.add_quad([ring_bot[i], ring_bot[j], ring_top[j], ring_top[i]], color);
+            self.add_shaded_triangle([top_center, ring_top[i], ring_top[j]], color);
+            self.add_shaded_triangle([bot_center, ring_bot[j], ring_bot[i]], color);
+        }
+    }
+
+    fn add_mesh(
+        &mut self,
+        tris: &[[Vec3; 3]],
+        fx: f32,
+        fy: f32,
+        rot_deg: f32,
+        scale: f32,
+        base: [u8; 3],
+    ) {
+        let xf = |p: Vec3| -> Vec3 {
+            let r = rotate_ccw(Point2::new((p.x * scale) as f64, (p.y * scale) as f64), rot_deg as f64);
+            Vec3 {
+                x: fx + r.x as f32,
+                y: fy + r.y as f32,
+                z: p.z * scale,
+            }
+        };
+        for t in tris {
+            self.add_shaded_triangle([xf(t[0]), xf(t[1]), xf(t[2])], base);
+        }
+    }
+
     fn project(&self, p: Vec3) -> (f32, f32, f32) {
         let x = p.x - self.center_x;
         let y = p.y - self.center_y;
@@ -520,7 +750,153 @@ fn circle_pts(cx: f64, cy: f64, r: f64, n: usize) -> Vec<Point2> {
         .collect()
 }
 
-fn build_scene(project: &Project, library: &Library) -> Scene {
+fn resolve_model_path(
+    model: &str,
+    base_dir: Option<&Path>,
+    library: &Library,
+    part_id: &str,
+) -> Option<PathBuf> {
+    let p = Path::new(model);
+    if p.is_absolute() {
+        return p.is_file().then(|| p.to_path_buf());
+    }
+    if let Some(d) = base_dir {
+        let cand = d.join(p);
+        if cand.is_file() {
+            return Some(cand);
+        }
+    }
+    if let Some(origin) = library.origin.get(part_id) {
+        if let Some(file) = origin.strip_prefix("library:") {
+            if let Some(dir) = Path::new(file).parent() {
+                let cand = dir.join(p);
+                if cand.is_file() {
+                    return Some(cand);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn render_component_body(scene: &mut Scene, fp: &seda_core::BoardFootprint, body: &Body3dDef) {
+    let w = body.size_mm[0].max(0.2) as f32;
+    let l = body.size_mm[1].max(0.2) as f32;
+    let h = body.size_mm[2].max(0.1) as f32;
+    let rot = fp.rotation as f32;
+    let off = rotate_ccw(Point2::new(body.offset_mm[0], body.offset_mm[1]), fp.rotation);
+    let cx = fp.x as f32 + off.x as f32;
+    let cy = fp.y as f32 + off.y as f32;
+    let silver = [190u8, 196, 204];
+    let gold = [212u8, 170, 60];
+    match body.kind {
+        BodyKind3d::Chip | BodyKind3d::Led => {
+            let default_color = if body.kind == BodyKind3d::Led { [240, 232, 170] } else { [48, 53, 63] };
+            let color = body.color.as_deref().map(|c| parse_hex_color(c, default_color)).unwrap_or(default_color);
+            let side = [(color[0] as f32 * 0.7) as u8, (color[1] as f32 * 0.7) as u8, (color[2] as f32 * 0.7) as u8];
+            scene.add_oriented_box(cx, cy, w, l, rot, 0.0, h, color, side);
+            // SMD end terminals (metallic caps), slightly proud of the body.
+            let cap_w = (w * 0.16).clamp(0.14, 0.45);
+            for sign in [-1.0f32, 1.0] {
+                let lx = body.offset_mm[0] as f32 + sign * (w / 2.0 - cap_w / 2.0);
+                let ly = body.offset_mm[1] as f32;
+                let wc = rotate_ccw(Point2::new(lx as f64, ly as f64), fp.rotation);
+                let tx = fp.x as f32 + wc.x as f32;
+                let ty = fp.y as f32 + wc.y as f32;
+                scene.add_oriented_box(tx, ty, cap_w + 0.05, l * 1.04, rot, 0.0, h * 0.94, silver, [140, 146, 154]);
+            }
+            if body.kind == BodyKind3d::Led {
+                // Raised lens dome approximation: a smaller bright top plate.
+                let lens = [(color[0] as f32 * 1.05).min(255.0) as u8, (color[1] as f32 * 1.05).min(255.0) as u8, (color[2] as f32 * 1.05).min(255.0) as u8];
+                scene.add_oriented_box(cx, cy, w * 0.62, l * 0.62, rot, h, h + 0.08, lens, lens);
+            }
+        }
+        BodyKind3d::Ic => {
+            let color = body.color.as_deref().map(|c| parse_hex_color(c, [35, 39, 45])).unwrap_or([35, 39, 45]);
+            let side = [24u8, 27, 32];
+            scene.add_oriented_box(cx, cy, w, l, rot, 0.0, h, color, side);
+            // Gull-wing / lead pads raised slightly as solder/lead metal.
+            for pad in &fp.pads {
+                if !pad.smd || !pad.layers.contains(&0) {
+                    continue;
+                }
+                let pc = fp.pad_world_center(pad);
+                scene.add_oriented_box(
+                    pc.x as f32,
+                    pc.y as f32,
+                    (pad.width + 0.04) as f32,
+                    (pad.height + 0.04) as f32,
+                    fp.rotation as f32 + pad.rotation as f32,
+                    0.04,
+                    0.30,
+                    silver,
+                    [140, 146, 154],
+                );
+            }
+            // Pin-1 dimple on top.
+            let p1 = fp.pads.first();
+            if let Some(pad) = p1 {
+                let pc = fp.pad_world_center(pad);
+                let dx = (pc.x as f32 - cx) * 0.72;
+                let dy = (pc.y as f32 - cy) * 0.72;
+                scene.add_cylinder(cx + dx, cy + dy, (w.min(l) * 0.055).max(0.08), h, h + 0.015, [22, 24, 28], 10);
+            }
+        }
+        BodyKind3d::Header => {
+            let color = body.color.as_deref().map(|c| parse_hex_color(c, [32, 35, 42])).unwrap_or([32, 35, 42]);
+            let side = [20u8, 22, 27];
+            scene.add_oriented_box(cx, cy, w, l, rot, 0.0, h, color, side);
+            for pad in &fp.pads {
+                if pad.smd {
+                    continue;
+                }
+                let pc = fp.pad_world_center(pad);
+                scene.add_oriented_box(
+                    pc.x as f32,
+                    pc.y as f32,
+                    0.64,
+                    0.64,
+                    fp.rotation as f32,
+                    0.0,
+                    h + 1.6,
+                    gold,
+                    [160, 126, 45],
+                );
+            }
+        }
+        BodyKind3d::Usbc => {
+            let color = body.color.as_deref().map(|c| parse_hex_color(c, [184, 188, 196])).unwrap_or([184, 188, 196]);
+            let side = [130u8, 134, 142];
+            scene.add_oriented_box(cx, cy, w, l, rot, 0.0, h, color, side);
+            // Dark connector opening slot on the top face.
+            let slot_y = body.offset_mm[1] as f32 + l * 0.08;
+            let sc = rotate_ccw(Point2::new(body.offset_mm[0] as f64, slot_y as f64), fp.rotation);
+            scene.add_oriented_box(
+                fp.x as f32 + sc.x as f32,
+                fp.y as f32 + sc.y as f32,
+                w * 0.82,
+                l * 0.16,
+                rot,
+                h,
+                h + 0.06,
+                [22, 25, 30],
+                [16, 18, 22],
+            );
+        }
+        BodyKind3d::Cylinder => {
+            let color = body.color.as_deref().map(|c| parse_hex_color(c, [70, 78, 90])).unwrap_or([70, 78, 90]);
+            scene.add_cylinder(cx, cy, w / 2.0, 0.0, h, color, 18);
+            scene.add_oriented_box(cx, cy, w * 0.35, l * 0.28, rot, h, h + 0.05, [200, 204, 210], [150, 154, 160]);
+        }
+        BodyKind3d::Box => {
+            let color = body.color.as_deref().map(|c| parse_hex_color(c, [92, 98, 110])).unwrap_or([92, 98, 110]);
+            let side = [(color[0] as f32 * 0.58) as u8, (color[1] as f32 * 0.58) as u8, (color[2] as f32 * 0.58) as u8];
+            scene.add_oriented_box(cx, cy, w, l, rot, 0.0, h, color, side);
+        }
+    }
+}
+
+fn build_scene(project: &Project, library: &Library, base_dir: Option<&Path>) -> Scene {
     let board = &project.board;
     let bb = board.bbox().unwrap_or([0.0, 0.0, 60.0, 40.0]);
     let (x0, y0, x1, y1) = (bb[0] as f32, bb[1] as f32, bb[2] as f32, bb[3] as f32);
@@ -533,6 +909,12 @@ fn build_scene(project: &Project, library: &Library) -> Scene {
     };
     let thickness = board.thickness_mm as f32;
     scene.add_box(x0, y0, x1, y1, -thickness, 0.0, [24, 92, 63], [15, 61, 42]);
+    // Cutouts shown as dark flat overlays on the board top.
+    for cut in &board.cutouts {
+        if cut.len() >= 3 {
+            scene.add_poly_extruded_flat(cut, 0.012, [9, 13, 17]);
+        }
+    }
 
     // Top copper pads
     for p in collect_pads(project, library) {
@@ -587,14 +969,28 @@ fn build_scene(project: &Project, library: &Library) -> Scene {
         let hole = circle_pts(v.x, v.y, v.drill / 2.0, 12);
         scene.add_poly_extruded_flat(&hole, 0.06, [10, 14, 18]);
     }
-    // Component bodies (courtyard boxes)
-    let mut boxes: Vec<(f32, f32, f32, f32, f32, [u8; 3], [u8; 3])> = Vec::new();
+    // Component bodies: external STL/OBJ mesh if available, else procedural
+    // body metadata from the library footprint, else pad-extent box fallback.
     for fp in &board.footprints {
         if fp.board_only {
             continue;
         }
-        // Component body ≈ pad footprint extent (slightly expanded), not the
-        // full courtyard, so copper around the part stays visible in 3D.
+        if let Some(model) = &fp.model {
+            if let Some(path) = resolve_model_path(model, base_dir, library, &fp.part_id) {
+                if let Ok(tris) = load_mesh_triangles(&path) {
+                    let scale = fp.model_scale.unwrap_or(1.0) as f32;
+                    scene.add_mesh(&tris, fp.x as f32, fp.y as f32, fp.rotation as f32, scale, [140, 150, 164]);
+                    continue;
+                }
+            }
+        }
+        let part_def = library.get(&fp.part_id);
+        let fp_def = part_def.and_then(|p| p.footprint(&fp.footprint_id));
+        if let Some(body) = fp_def.and_then(|f| f.body.as_ref()) {
+            render_component_body(&mut scene, fp, body);
+            continue;
+        }
+        // Fallback: pad-extent box.
         let mut bminx = f64::INFINITY;
         let mut bminy = f64::INFINITY;
         let mut bmaxx = f64::NEG_INFINITY;
@@ -627,10 +1023,7 @@ fn build_scene(project: &Project, library: &Library) -> Scene {
         };
         let h = if fp.height_mm > 0.15 { fp.height_mm as f32 } else { 1.2 };
         let top = if fp.side == Side::Top { [92, 98, 110] } else { [62, 68, 80] };
-        boxes.push((bx0, by0, bx1, by1, h, top, [46, 51, 61]));
-    }
-    for (bx0, by0, bx1, by1, h, top, side) in boxes {
-        scene.add_box(bx0, by0, bx1, by1, 0.0, h, top, side);
+        scene.add_box(bx0, by0, bx1, by1, 0.0, h, top, [46, 51, 61]);
     }
     scene
 }
@@ -728,10 +1121,13 @@ fn proj_screen(scene: &Scene, p: Vec3, scale: f32, ox: f32, oy: f32) -> ((f32, f
 }
 
 /// Isometric 3D PCB preview image (PNG): board substrate, top copper, pads,
-/// vias and extruded component bodies (courtyard boxes with footprint heights).
-pub fn board_png_3d(
+/// vias and component bodies. Component bodies use an external STL/OBJ mesh
+/// when the footprint's `model` file resolves, else procedural 3D body models
+/// (`body` metadata: chip/led/ic/header/usb-c/cylinder/box) or a pad-extent box.
+pub fn board_png_3d_with_base(
     project: &Project,
     library: &Library,
+    base_dir: Option<&Path>,
     width: u32,
     height: u32,
 ) -> Result<Vec<u8>, String> {
@@ -740,7 +1136,18 @@ pub fn board_png_3d(
     if (width as u64) * (height as u64) > 3_000_000 {
         return Err("image too large for 3D preview (max ~3 megapixels)".into());
     }
-    let scene = build_scene(project, library);
+    let scene = build_scene(project, library, base_dir);
     let rgb = render_scene(&scene, width, height);
     Ok(encode_png(width, height, &rgb))
+}
+
+/// Same as `board_png_3d_with_base` without a project base directory (absolute
+/// or library-relative external 3D model paths only).
+pub fn board_png_3d(
+    project: &Project,
+    library: &Library,
+    width: u32,
+    height: u32,
+) -> Result<Vec<u8>, String> {
+    board_png_3d_with_base(project, library, None, width, height)
 }

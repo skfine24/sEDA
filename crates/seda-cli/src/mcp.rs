@@ -18,7 +18,9 @@ use seda_cad::{
     sync_board,
 };
 use seda_core::Project;
-use seda_export::{board_png_2d, board_png_3d, bom_to_xlsx, placement_pdf, schematic_pdf};
+use seda_export::{
+    board_png_2d, board_png_3d_with_base, bom_to_xlsx, placement_pdf, schematic_pdf,
+};
 use seda_gerber::export_gerber;
 use seda_library::Library;
 use seda_schematic::{extract_netlist, render_schematic_svg, run_erc};
@@ -771,9 +773,10 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                     int_arg(args, "width").unwrap_or(1200) as u32,
                     int_arg(args, "height").unwrap_or(900) as u32,
                 )?,
-                "pcb_3d" => board_png_3d(
+                "pcb_3d" => board_png_3d_with_base(
                     &ctx.project,
                     &lib,
+                    Some(ctx.dir.as_path()),
                     int_arg(args, "width").unwrap_or(1200) as u32,
                     int_arg(args, "height").unwrap_or(900) as u32,
                 )?,

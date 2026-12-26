@@ -6,6 +6,6 @@ pub mod image;
 pub mod pdf;
 pub mod xlsx;
 
-pub use image::{board_png_2d, board_png_3d};
+pub use image::{board_png_2d, board_png_3d, board_png_3d_with_base};
 pub use pdf::{placement_pdf, schematic_pdf};
 pub use xlsx::bom_to_xlsx;

@@ -26,14 +26,51 @@ fn builtin_library_loads_and_lints_without_errors() {
     let errors: Vec<_> = issues.iter().filter(|i| i.severity == "error").collect();
     assert!(errors.is_empty(), "lint errors: {errors:?}");
     assert!(issues.iter().any(|i| i.severity == "warning" && i.message.contains("sourcing")));
+    // Basic catalog + imported project parts are all present (catalog >= 209 parts).
+    assert!(lib.parts.len() >= 200, "builtin parts: {}", lib.parts.len());
+    for id in [
+        "R_0402_10K", "R_1206_1M", "C_0805_22u_25V", "L_0603_1uH", "Diode_SS34",
+        "Transistor_2N7002", "Transistor_AO3400A", "XC6206P332MR", "LM7805_TO220",
+        "NE555DR", "ATmega328P-PU", "Conn_01x08", "Crystal_8MHz_3225", "TactileSwitch_6x6_THT",
+        // extracted from the drone_toy_fc project (46 BOM rows)
+        "DFC_GD32F303CCT6", "DFC_Si24R1", "DFC_TPS63031DSKR", "DFC_LSM6DS3TR-C",
+        "DFC_BMP580", "DFC_DRV8837DSGR", "DFC_AO4407A", "DFC_AO3400A", "DFC_XL-5050RGBW",
+        "DFC_A1251WR-S-2P", "DFC_A1251WR-S-4P-LCP", "DFC_PCB-PAD-BAT-P", "DFC_SMF5.0A",
+        // extracted from the drone-esp32-2e P3_1.0.1 project (62 BOM rows)
+        "DES_CL10A475KO8NNNC", "DES_U.FL-R-SMT-1_80", "DES_ESP32-S3FH4R2", "DES_BMI270",
+        "DES_BMP580", "DES_Si24R1", "DES_TPS63802DLAR", "DES_USBLC6-2SC6",
+        "DES_INA181A1IDBVR", "DES_TYPE-C-31-M-12", "DES_CL21A226MAQNNNE", "DES_PMEG3020ER-FS",
+    ] {
+        assert!(lib.get(id).is_some(), "missing builtin part {id}");
+    }
+    // Extracted complex parts keep real pin/pad counts and 3D bodies.
+    let mcu = lib.get("DFC_GD32F303CCT6").unwrap();
+    assert_eq!(mcu.symbol.pins.len(), 48);
+    assert_eq!(mcu.default_footprint().unwrap().pads.len(), 48);
+    assert!(mcu.default_footprint().unwrap().body.is_some());
+    let tps = lib.get("DFC_TPS63031DSKR").unwrap();
+    assert_eq!(tps.symbol.pins.len(), 11);
+    assert!(tps.default_footprint().unwrap().body.is_some());
+    let usb = lib.get("DFC_A1251WR-S-2P").unwrap();
+    assert_eq!(usb.symbol.pins.len(), 2);
+    assert_eq!(usb.default_footprint().unwrap().pads.len(), 4);
+    // Every non-mechanical footprint that represents a physical body carries procedural 3D metadata.
+    for p in lib.list() {
+        if let Some(fp) = p.default_footprint() {
+            let bare_pad = fp.id.contains("THTPad") || fp.id.contains("DebugPads") || fp.id.contains("MountingHole");
+            if p.on_board && !bare_pad && !p.id.contains("PCB-PAD-") && p.id != "PWR_FLAG" {
+                assert!(fp.body.is_some(), "{} footprint {} has no 3D body", p.id, fp.id);
+            }
+        }
+    }
 }
 
 #[test]
 fn search_and_pin_pad_mapping() {
     let lib = Library::builtin();
     let found = lib.search("attiny");
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].id, "ATtiny85-20SU");
+    assert!(found.iter().any(|p| p.id == "ATtiny85-20SU"), "{:?}", found.iter().map(|p| &p.id).collect::<Vec<_>>());
+    assert!(found.len() >= 2, "expected DIP and SOIC ATtiny85 variants");
     let passives: Vec<&str> = lib.search("0603").iter().map(|p| p.id.as_str()).collect();
     assert!(passives.contains(&"R_0603"));
     assert!(passives.contains(&"C_0603"));

@@ -11,13 +11,40 @@
   "ref_prefix": "C",
   "in_bom": true,
   "on_board": true,
-  "tags": ["capacitor", "0603", "smd", "passive", "decoupling"],
+  "tags": [
+    "capacitor",
+    "0603",
+    "smd",
+    "passive",
+    "decoupling"
+  ],
   "symbol": {
-    "body_rect": [-3.81, -1.27, 3.81, 1.27],
+    "body_rect": [
+      -3.81,
+      -1.27,
+      3.81,
+      1.27
+    ],
     "units": 1,
     "pins": [
-      {"number": "1", "name": "1", "electrical_type": "passive", "x": -6.35, "y": 0.0, "length": 2.54, "orientation": 0.0},
-      {"number": "2", "name": "2", "electrical_type": "passive", "x": 6.35, "y": 0.0, "length": 2.54, "orientation": 180.0}
+      {
+        "number": "1",
+        "name": "1",
+        "electrical_type": "passive",
+        "x": -6.35,
+        "y": 0.0,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "2",
+        "name": "2",
+        "electrical_type": "passive",
+        "x": 6.35,
+        "y": 0.0,
+        "length": 2.54,
+        "orientation": 180.0
+      }
     ]
   },
   "footprints": [
@@ -27,20 +54,72 @@
       "description": "Capacitor 0603 SMD",
       "default": true,
       "pads": [
-        {"number": "1", "name": "1", "x": -0.8, "y": 0.0, "width": 0.9, "height": 0.95, "shape": "rect", "smd": true, "drill_mm": 0.0, "layer": "top"},
-        {"number": "2", "name": "2", "x": 0.8, "y": 0.0, "width": 0.9, "height": 0.95, "shape": "rect", "smd": true, "drill_mm": 0.0, "layer": "top"}
+        {
+          "number": "1",
+          "name": "1",
+          "x": -0.8,
+          "y": 0.0,
+          "width": 0.9,
+          "height": 0.95,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "2",
+          "name": "2",
+          "x": 0.8,
+          "y": 0.0,
+          "width": 0.9,
+          "height": 0.95,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        }
       ],
       "courtyard": [
-        {"x": -2.05, "y": -1.1},
-        {"x": 2.05, "y": -1.1},
-        {"x": 2.05, "y": 1.1},
-        {"x": -2.05, "y": 1.1}
+        {
+          "x": -2.05,
+          "y": -1.1
+        },
+        {
+          "x": 2.05,
+          "y": -1.1
+        },
+        {
+          "x": 2.05,
+          "y": 1.1
+        },
+        {
+          "x": -2.05,
+          "y": 1.1
+        }
       ],
-      "height_mm": 0.5
+      "height_mm": 0.5,
+      "body": {
+        "kind": "chip",
+        "size_mm": [
+          1.6,
+          0.8,
+          0.8
+        ],
+        "offset_mm": [
+          0.0,
+          0.0
+        ]
+      }
     }
   ],
   "default_footprint": "C0603",
   "sourcing": [
-    {"distributor": "DigiKey", "sku": "", "url": "", "verified": false, "note": "built-in placeholder; verify stock/price before ordering"}
+    {
+      "distributor": "DigiKey",
+      "sku": "",
+      "url": "",
+      "verified": false,
+      "note": "built-in placeholder; verify stock/price before ordering"
+    }
   ]
 }

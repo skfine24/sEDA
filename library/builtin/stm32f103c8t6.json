@@ -1063,7 +1063,19 @@
           "y": 5.3
         }
       ],
-      "height_mm": 1.6
+      "height_mm": 1.6,
+      "body": {
+        "kind": "ic",
+        "size_mm": [
+          7.0,
+          7.0,
+          1.6
+        ],
+        "offset_mm": [
+          0.0,
+          0.0
+        ]
+      }
     }
   ],
   "default_footprint": "LQFP-48",
