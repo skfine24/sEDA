@@ -170,6 +170,7 @@ pub fn bom_to_xlsx(report: &BomReport) -> Result<Vec<u8>, String> {
         "References",
         "Value",
         "MPN",
+        "LCSC",
         "Manufacturer",
         "Package",
         "Footprint",
@@ -189,6 +190,7 @@ pub fn bom_to_xlsx(report: &BomReport) -> Result<Vec<u8>, String> {
             Cell::S(r.refs.join(" ")),
             Cell::S(r.value.clone()),
             Cell::S(r.mpn.clone()),
+            Cell::S(r.lcsc.clone()),
             Cell::S(r.manufacturer.clone()),
             Cell::S(r.package.clone()),
             Cell::S(r.footprint_id.clone()),
@@ -200,7 +202,7 @@ pub fn bom_to_xlsx(report: &BomReport) -> Result<Vec<u8>, String> {
             Cell::S(r.sourcing_note.clone()),
         ]);
     }
-    let widths = [6.0, 9.0, 22.0, 16.0, 22.0, 24.0, 16.0, 18.0, 40.0, 12.0, 16.0, 14.0, 18.0, 40.0];
+    let widths = [6.0, 9.0, 22.0, 16.0, 22.0, 14.0, 24.0, 16.0, 18.0, 40.0, 12.0, 16.0, 14.0, 18.0, 40.0];
     let last_col = col_name(headers.len());
     let filter = format!("A1:{}{}", last_col, rows.len().max(1));
     let bom_sheet = sheet_xml(&rows, &widths, Some(&filter));

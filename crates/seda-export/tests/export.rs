@@ -1,7 +1,8 @@
 use seda_cad::{add_track, add_via, move_footprint, set_outline_rect, sync_board};
 use seda_core::{LabelKind, NetLabel, Point2, Project, SchSymbol};
 use seda_export::{
-    board_png_2d, board_png_3d, board_png_3d_with_base, bom_to_xlsx, placement_pdf, schematic_pdf,
+    board_png_2d, board_png_3d, board_png_3d_with_base, bom_to_xlsx, placement_pdf, pos_to_csv,
+    schematic_pdf,
 };
 use seda_library::Library;
 use seda_bom::{build_bom, BomOptions};
@@ -132,6 +133,28 @@ fn pcb_png_2d_and_3d_are_valid_png_files() {
     assert_eq!(u32::from_be_bytes(png3[20..24].try_into().unwrap()), 240);
     assert!(png3.len() > 1000);
     assert_ne!(png2, png3);
+}
+
+#[test]
+fn pos_csv_detailed_and_jlc_formats() {
+    let (lib, mut project) = fixture();
+    let detailed = pos_to_csv(&project, &lib, false, false);
+    assert!(detailed.starts_with("Designator,Mid X,Mid Y,Layer,Rotation,Value,Package,Footprint,MPN,LCSC,DNP"));
+    assert!(detailed.contains("C1,25.000,10.000,Top,0.0,10k,0603,C0603,"));
+    assert!(detailed.contains("R1,10.000,10.000,Top,0.0,10k,0603,R0603,"));
+    assert_eq!(detailed.lines().count(), 3);
+    let jlc = pos_to_csv(&project, &lib, true, false);
+    assert!(jlc.starts_with("Designator,Mid X,Mid Y,Layer,Rotation\n"));
+    assert!(jlc.contains("R1,10.000,10.000,Top,0.0"));
+    // DNP part is omitted from JLC CPL.
+    if let Some(sym) = project.schematic.symbols.iter_mut().find(|s| s.reference == "R1") {
+        sym.dnp = true;
+    }
+    let jlc2 = pos_to_csv(&project, &lib, true, false);
+    assert_eq!(jlc2.lines().count(), 2);
+    assert!(!jlc2.contains("R1"));
+    // SMD-only filter keeps both fixture parts (both SMD).
+    assert_eq!(pos_to_csv(&project, &lib, true, true).lines().count(), 2);
 }
 
 #[test]

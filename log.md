@@ -291,3 +291,38 @@
   grid quantization at the chosen step, rectangular board-outline clipping (outline polygon
   edge distance checked; irregular outline fill follows polygon checks), and copper-zone fill
   is not audited by native DRC. Use KiCad refill for exact production pours if needed.
+
+## 2026-12-27 — Build 6 (v0.1.6): LCSC-aware BOM, JLCPCB BOM/CPL CSV, pick-and-place (POS) export
+
+- **Version:** `0.1.6` (build 6).
+- **Summary:**
+  - `seda-bom`: `BomRow.lcsc` carries the LCSC sourcing SKU from library parts (e.g. imported
+    drone_toy_fc / drone-esp32-2e parts); detailed CSV and Markdown gain an `LCSC` column;
+    new `bom_to_jlc_csv()` outputs `Comment,Designator,Footprint,LCSC Part #` with DNP refs
+    omitted and empty-reference rows skipped.
+  - `seda-export`: XLSX `BOM` sheet adds LCSC column/width; new `pos` module with `pos_to_csv`:
+    detailed CPL (Designator, Mid X, Mid Y, Layer, Rotation, Value, Package, Footprint, MPN,
+    LCSC, DNP) or JLCPCB 5-column CPL (DNP omitted), `smd_only` filter, board-only footprints
+    excluded, rotation normalized 0..360°, natural reference sort.
+  - CLI: new `seda pos [--out file] [--format detailed|jlc] [--smd-only]` (prints CSV without
+    --out); `seda bom --format jlc` supported; `seda save` now also writes `out/cpl.csv`.
+  - MCP: `seda_bom` format enum adds `jlc` (default path `out/bom_jlc.csv`);
+    `seda_render` target adds `pos_csv` with `format`/`smd_only`.
+  - README/log updated; version 0.1.6.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-bom/src/lib.rs`, `crates/seda-bom/tests/bom.rs`,
+  `crates/seda-export/src/lib.rs`, `crates/seda-export/src/pos.rs` (new),
+  `crates/seda-export/src/xlsx.rs`, `crates/seda-export/tests/export.rs`,
+  `crates/seda-cli/src/main.rs`, `crates/seda-cli/src/mcp.rs`,
+  `crates/seda-cli/src/project.rs`, `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 38 tests pass (bom 3, export 6, gerber 3, library 3, CLI/MCP/
+    serve 3, CAD 7, etc.).
+  - BOM test verifies LCSC extraction (DFC_0402WGF1003TCE -> C25741), detailed CSV/Markdown LCSC
+    column and JLC CSV header/row/DNP omission; export test verifies detailed + JLC POS rows,
+    DNP omission and SMD-only filter; CLI flow verifies save `out/cpl.csv`, `seda pos` and
+    `seda bom --format jlc`.
+- **Known limitations:** JLC BOM/CPL are CSV templates (LCSC column empty when a part has no
+  LCSC sourcing entry; verify first-article rotation/coordinates in the assembly house's CPL
+  convention); board-side and footprint-origin conventions follow sEDA CAD data; sourcing
+  entries remain DigiKey-unverified.

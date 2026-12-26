@@ -8,7 +8,7 @@ use seda_core::{
     now_unix, read_text_bom, sha256_hex, write_json_atomic, write_text_atomic, Project,
     SCHEMA_VERSION,
 };
-use seda_export::{bom_to_xlsx, placement_pdf, schematic_pdf};
+use seda_export::{bom_to_xlsx, placement_pdf, pos_to_csv, schematic_pdf};
 use seda_kicad::export_kicad;
 use seda_library::Library;
 use seda_schematic::{extract_netlist, run_erc};
@@ -192,6 +192,13 @@ pub fn save_project(ctx: &mut ProjectCtx) -> Result<SaveReport, String> {
     std::fs::write(&xlsx_path, &xlsx)
         .map_err(|e| format!("cannot write {}: {e}", xlsx_path.display()))?;
     report.files.push(xlsx_path.to_string_lossy().to_string());
+
+    // Pick-and-place / CPL CSV (detailed columns; excluded board-only holes).
+    let cpl_path = out_dir.join("cpl.csv");
+    let cpl = pos_to_csv(&ctx.project, &library, false, false);
+    std::fs::write(&cpl_path, &cpl)
+        .map_err(|e| format!("cannot write {}: {e}", cpl_path.display()))?;
+    report.files.push(cpl_path.to_string_lossy().to_string());
 
     // dedupe file list preserving order
     let mut seen = std::collections::BTreeSet::new();

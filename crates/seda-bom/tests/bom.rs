@@ -1,4 +1,4 @@
-use seda_bom::{bom_to_csv, bom_to_markdown, build_bom, BomOptions};
+use seda_bom::{bom_to_csv, bom_to_jlc_csv, bom_to_markdown, build_bom, BomOptions};
 use seda_core::{Project, SchSymbol};
 use seda_library::Library;
 
@@ -46,6 +46,31 @@ fn bom_groups_by_mpn_value_package_and_handles_dnp() {
     let md = bom_to_markdown(&report);
     assert!(md.contains("| Item | Qty | Refs |"));
     assert!(md.contains("CL10B104KB8NNNC"));
+}
+
+#[test]
+fn bom_carries_lcsc_and_exports_jlc_csv() {
+    let lib = Library::builtin();
+    let mut project = Project::new("bom_lcsc");
+    add(&mut project, &lib, "DFC_0402WGF1003TCE", "R1", "100k", false);
+    add(&mut project, &lib, "DFC_0402WGF1003TCE", "R2", "100k", true);
+    let report = build_bom(&project, &lib, &BomOptions::default());
+    assert_eq!(report.rows.len(), 1);
+    let row = &report.rows[0];
+    assert_eq!(row.lcsc, "C25741");
+    assert!(row.sourcing_verified == false, "LCSC entry alone does not count as DigiKey verification");
+    let csv = bom_to_csv(&report);
+    assert!(csv.starts_with("Item,Quantity,References,Value,MPN,LCSC,Manufacturer"));
+    assert!(csv.contains("C25741"));
+    let jlc = bom_to_jlc_csv(&report);
+    assert!(jlc.starts_with("Comment,Designator,Footprint,LCSC Part #"));
+    assert!(jlc.contains("100k,R1,"));
+    assert!(jlc.contains("C25741"));
+    assert!(!jlc.contains("R2"), "DNP refs must be omitted from JLC BOM");
+    // Markdown table includes the LCSC column.
+    let md = bom_to_markdown(&report);
+    assert!(md.contains("| MPN | LCSC |"));
+    assert!(md.contains("C25741"));
 }
 
 #[test]

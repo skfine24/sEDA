@@ -17,6 +17,8 @@ pub struct BomRow {
     pub value: String,
     pub part_id: String,
     pub mpn: String,
+    #[serde(default)]
+    pub lcsc: String,
     pub manufacturer: String,
     pub package: String,
     pub footprint_id: String,
@@ -74,6 +76,7 @@ pub fn build_bom(project: &Project, library: &Library, opts: &BomOptions) -> Bom
         value: String,
         part_id: String,
         mpn: String,
+        lcsc: String,
         manufacturer: String,
         package: String,
         footprint_id: String,
@@ -126,11 +129,18 @@ pub fn build_bom(project: &Project, library: &Library, opts: &BomOptions) -> Bom
             sym.value.clone()
         };
         let verified = part.sourcing_verified();
+        let lcsc = part
+            .sourcing
+            .iter()
+            .find(|s| s.distributor.eq_ignore_ascii_case("LCSC"))
+            .map(|s| s.sku.clone())
+            .unwrap_or_default();
         let key = (part.mpn.clone(), value.clone(), package.clone(), footprint_id.clone());
         let acc = groups.entry(key).or_insert_with(|| Acc {
             value: value.clone(),
             part_id: part.id.clone(),
             mpn: part.mpn.clone(),
+            lcsc: lcsc.clone(),
             manufacturer: part.manufacturer.clone(),
             package: package.clone(),
             footprint_id: footprint_id.clone(),
@@ -182,6 +192,7 @@ pub fn build_bom(project: &Project, library: &Library, opts: &BomOptions) -> Bom
                 value: a.value,
                 part_id: a.part_id,
                 mpn: a.mpn,
+                lcsc: a.lcsc,
                 manufacturer: a.manufacturer,
                 package: a.package,
                 footprint_id: a.footprint_id,
@@ -260,7 +271,7 @@ fn csv_escape(s: &str) -> String {
 
 pub fn bom_to_csv(report: &BomReport) -> String {
     let mut out = String::from(
-        "Item,Quantity,References,Value,MPN,Manufacturer,Package,Footprint,Description,Lifecycle,SourcingVerified,DNP,Alternates,SourcingNote\n",
+        "Item,Quantity,References,Value,MPN,LCSC,Manufacturer,Package,Footprint,Description,Lifecycle,SourcingVerified,DNP,Alternates,SourcingNote\n",
     );
     for r in &report.rows {
         let cols = [
@@ -269,6 +280,7 @@ pub fn bom_to_csv(report: &BomReport) -> String {
             r.refs.join(" "),
             r.value.clone(),
             r.mpn.clone(),
+            r.lcsc.clone(),
             r.manufacturer.clone(),
             r.package.clone(),
             r.footprint_id.clone(),
@@ -285,18 +297,41 @@ pub fn bom_to_csv(report: &BomReport) -> String {
     out
 }
 
+/// JLCPCB-style BOM CSV: `Comment,Designator,Footprint,LCSC Part #`.
+/// DNP references are omitted; rows with no remaining references are skipped.
+pub fn bom_to_jlc_csv(report: &BomReport) -> String {
+    let mut out = String::from("Comment,Designator,Footprint,LCSC Part #\n");
+    for r in &report.rows {
+        if r.refs.is_empty() {
+            continue;
+        }
+        let comment = if r.value.is_empty() { r.mpn.clone() } else { r.value.clone() };
+        let footprint = if r.footprint_id.is_empty() { r.package.clone() } else { r.footprint_id.clone() };
+        let cols = [
+            comment,
+            r.refs.join(","),
+            footprint,
+            r.lcsc.clone(),
+        ];
+        out.push_str(&cols.iter().map(|c| csv_escape(c)).collect::<Vec<_>>().join(","));
+        out.push('\n');
+    }
+    out
+}
+
 pub fn bom_to_markdown(report: &BomReport) -> String {
     let mut out = String::new();
     out.push_str("# BOM\n\n");
-    out.push_str("| Item | Qty | Refs | Value | MPN | Manufacturer | Package | Verified |\n|---|---:|---|---|---|---|---|---|\n");
+    out.push_str("| Item | Qty | Refs | Value | MPN | LCSC | Manufacturer | Package | Verified |\n|---|---:|---|---|---|---|---|---|---|\n");
     for r in &report.rows {
         out.push_str(&format!(
-            "| {} | {} | {} | {} | {} | {} | {} | {} |\n",
+            "| {} | {} | {} | {} | {} | {} | {} | {} | {} |\n",
             r.item,
             r.quantity,
             r.refs.join(" "),
             r.value.replace('|', "/"),
             r.mpn.replace('|', "/"),
+            r.lcsc.replace('|', "/"),
             r.manufacturer.replace('|', "/"),
             r.package.replace('|', "/"),
             if r.sourcing_verified { "yes" } else { "no" }

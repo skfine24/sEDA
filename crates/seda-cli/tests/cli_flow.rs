@@ -132,6 +132,7 @@ fn full_headless_workflow_from_schematic_to_gerber() {
         "out/schematic.pdf",
         "out/placement.pdf",
         "out/bom.xlsx",
+        "out/cpl.csv",
     ] {
         assert!(project.join(f).is_file(), "missing {f}");
     }
@@ -171,6 +172,27 @@ fn full_headless_workflow_from_schematic_to_gerber() {
     let (code, r, _) = run(Some(&project), &["bom", "--format", "xlsx"]);
     assert_eq!(code, 0, "{r}");
     assert!(project.join("out").join("bom.xlsx").is_file());
+
+    // Pick-and-place / CPL CSV (detailed + JLCPCB 5-column format)
+    let cpl = project.join("out").join("cpl_cmd.csv");
+    let (code, r, _) = run(Some(&project), &["pos", "--out", cpl.to_str().unwrap()]);
+    assert_eq!(code, 0, "{r}");
+    let cpl_text = std::fs::read_to_string(&cpl).unwrap();
+    assert!(cpl_text.starts_with("Designator,Mid X,Mid Y,Layer,Rotation,Value,Package,Footprint,MPN,LCSC,DNP"));
+    assert!(cpl_text.contains("R1,"));
+    assert!(cpl_text.contains("D1,"));
+    let jlc_cpl = project.join("out").join("cpl_jlc.csv");
+    let (code, r, _) = run(Some(&project), &["pos", "--format", "jlc", "--out", jlc_cpl.to_str().unwrap()]);
+    assert_eq!(code, 0, "{r}");
+    let jlc_text = std::fs::read_to_string(&jlc_cpl).unwrap();
+    assert!(jlc_text.starts_with("Designator,Mid X,Mid Y,Layer,Rotation\n"));
+    assert_eq!(jlc_text.lines().count(), 3);
+    let jlc_bom = project.join("out").join("bom_jlc.csv");
+    let (code, r, _) = run(Some(&project), &["bom", "--format", "jlc", "--out", jlc_bom.to_str().unwrap()]);
+    assert_eq!(code, 0, "{r}");
+    let jlc_bom_text = std::fs::read_to_string(&jlc_bom).unwrap();
+    assert!(jlc_bom_text.starts_with("Comment,Designator,Footprint,LCSC Part #"));
+    assert!(jlc_bom_text.lines().count() == 3);
     let native: Value = serde_json::from_str(&std::fs::read_to_string(project.join("flow.seda.json")).unwrap()).unwrap();
     assert_eq!(native["schema"], "seda/1");
     assert_eq!(native["board"]["footprints"][1]["locked"], true);

@@ -15,19 +15,21 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   plan import/Gerber export. KiCad is optional for cross-validation (`kicad-cli pcb drc`).
 - **Two save formats**: the sEDA-native project (`<name>.seda.json`, schema `seda/1`) is the
   source of truth; every save also writes KiCad-compatible mirrors (`<name>.kicad_sch`,
-  `<name>.kicad_pcb`, `<name>.kicad_pro`) plus derived `out/netlist.json`, `out/erc.json` and
-  `out/bom.csv`.
+  `<name>.kicad_pcb`, `<name>.kicad_pro`) plus derived `out/netlist.json`, `out/erc.json`,
+  `out/bom.csv`, `out/bom.xlsx`, `out/cpl.csv` and the two A4 landscape PDFs.
 - **Independent component library** (`library/builtin/*.json` embedded in the binary, plus
   project/external JSON overlays) and **design skills** (`skills/*.json`, schema
   `seda-skill/1`).
 - **Native Gerber RS-274X + Excellon drill export** (`seda gerber`).
 - **Human/manufacturing outputs** (pure Rust, no external tools): A4 landscape schematic PDF
   (`seda sch pdf`), A4 landscape component placement drawing + coordinate table PDF
-  (`seda board placement-pdf`), Excel BOM `.xlsx` (`seda bom --format xlsx`), 2D top-view PNG
-  and isometric 3D PCB PNG (`seda board image --view 2d|3d`). `seda save` additionally writes
-  `out/schematic.pdf`, `out/placement.pdf` and `out/bom.xlsx` automatically.
+  (`seda board placement-pdf`), Excel BOM `.xlsx` (`seda bom --format xlsx`), JLCPCB-style
+  BOM/CPL CSV (`seda bom --format jlc`, `seda pos --format jlc`), pick-and-place CPL CSV
+  (`seda pos`), 2D top-view PNG and isometric 3D PCB PNG (`seda board image --view 2d|3d`).
+  `seda save` additionally writes `out/schematic.pdf`, `out/placement.pdf`, `out/bom.xlsx` and
+  `out/cpl.csv` automatically.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.4`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.6`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -51,6 +53,9 @@ seda --project ./blinky netlist
 seda --project ./blinky bom
 seda --project ./blinky bom --format csv --out ./blinky/out/bom.csv
 seda --project ./blinky bom --format xlsx --out ./blinky/out/bom.xlsx
+seda --project ./blinky bom --format jlc --out ./blinky/out/bom_jlc.csv
+seda --project ./blinky pos --out ./blinky/out/cpl.csv                    # detailed CPL/POS
+seda --project ./blinky pos --format jlc --smd-only --out ./blinky/out/cpl_jlc.csv
 
 # 4. PCB CAD (native document synchronized from the schematic)
 seda --project ./blinky board sync
@@ -105,7 +110,8 @@ blinky/
     skills/<id>.json
   library/                # optional project-local part overrides (JSON)
   out/
-    netlist.json, erc.json, bom.csv, bom.xlsx
+    netlist.json, erc.json, bom.csv, bom.xlsx, cpl.csv
+    bom_jlc.csv, cpl_jlc.csv          # optional JLCPCB-style exports (commands)
     schematic.pdf, placement.pdf      # A4 landscape PDFs (written on save)
     board.svg, schematic.svg          # SVG renders (via render commands)
     board_2d.png, board_3d.png        # PNG images (via `board image`)
@@ -121,7 +127,7 @@ blinky/
 | Project | `doctor`, `new`, `info`, `save` |
 | Library | `lib list [--query]`, `lib search <q>`, `lib show <id>`, `lib lint [--part id]`, `lib add <part.json>` |
 | Schematic | `sch describe`, `sch pins [--ref R]`, `sch add-part`, `sch connect --from A.1 --to B.2`, `sch wire --points "x,y;..."`, `sch add-label --name N --at x,y \| --at-pin R.1 --kind local\|global\|power`, `sch add-junction`, `sch add-nc`, `sch move`, `sch set`, `sch render --out file.svg`, `sch pdf --out file.pdf` (A4 landscape) |
-| Checks/derived | `erc`, `netlist`, `bom [--format json\|csv\|md\|xlsx] [--out file] [--require-verified]` (xlsx defaults to `out/bom.xlsx`) |
+| Checks/derived | `erc`, `netlist`, `bom [--format json\|csv\|md\|xlsx\|jlc] [--out file] [--require-verified]` (xlsx defaults to `out/bom.xlsx`; jlc to `out/bom_jlc.csv` in MCP), `pos [--out file] [--format detailed\|jlc] [--smd-only]` (omitting `--out` prints CSV) |
 | PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf` |
 | Skills | `skill list`, `skill show <id>`, `skill add <file>`, `skill apply <id>`, `skill disable <id>`, `skill remove <id>`, `skill check` |
 | Routing | `route [--optimize] [--place] [--grid] [--passes] [--attempts] [--seed] [--via-cost] [--via-costs] [--net-weight NET=W] [--neck-down-width] [--auto-neck-down] [--objective] [--neck-caps] [--spcb PATH] [--drc]` |
@@ -332,10 +338,27 @@ and are cross-platform.
   box. Bottom-side footprints render in darker colours; silkscreen text is not rendered in 3D.
 - **Excel BOM — `seda bom --format xlsx [--out bom.xlsx]`** (also `out/bom.xlsx` on save):
   real `.xlsx` workbook (stored-entry ZIP + SpreadsheetML, no external dependency) with
-  **BOM** sheet (Item, Quantity, References, Value, MPN, Manufacturer, Package, Footprint,
-  Description, Lifecycle, SourcingVerified, DNP, Alternates, SourcingNote; bold frozen header,
-  auto-filter, column widths) and **Issues** sheet (Severity, Code, Message). Validated with
-  openpyxl and Python zip/XML parsing.
+  **BOM** sheet (Item, Quantity, References, Value, MPN, LCSC, Manufacturer, Package,
+  Footprint, Description, Lifecycle, SourcingVerified, DNP, Alternates, SourcingNote; bold
+  frozen header, auto-filter, column widths) and **Issues** sheet (Severity, Code, Message).
+  Validated with openpyxl and Python zip/XML parsing. Detailed CSV (`--format csv`) and
+  Markdown (`--format md`) also carry the LCSC column (first LCSC sourcing entry, e.g. imported
+  `drone_toy_fc` / `drone-esp32-2e` parts).
+- **JLCPCB-style BOM — `seda bom --format jlc --out bom_jlc.csv`**: columns
+  `Comment,Designator,Footprint,LCSC Part #`; DNP references are omitted and rows with no
+  remaining references are skipped. LCSC numbers come from library sourcing entries; unmatched
+  rows have an empty LCSC column and still need manual part selection in JLCPCB.
+- **Pick-and-place / CPL (POS) — `seda pos [--out cpl.csv] [--format detailed|jlc] [--smd-only]`**
+  (also `out/cpl.csv` on save): footprint-origin coordinates in mm from the board origin,
+  normalized rotation 0..360°, layer `Top`/`Bottom`; board-only footprints (mounting holes,
+  debug pads) are excluded. `detailed` columns: Designator, Mid X, Mid Y, Layer, Rotation,
+  Value, Package, Footprint, MPN, LCSC, DNP (DNP from the schematic symbol). `jlc` outputs the
+  5 JLCPCB CPL columns (Designator, Mid X, Mid Y, Layer, Rotation), omits DNP parts and is
+  intended to be paired with `--smd-only` for SMT assembly. Coordinates/rotation follow sEDA's
+  footprint origin/rotation; verify first-article placement and CPL rotation conventions for the
+  chosen assembly house.
+- MCP: `seda_bom` accepts `format: "jlc"`; `seda_render` target `pos_csv` writes a CPL CSV with
+  optional `format` (`detailed`/`jlc`) and `smd_only`.
 - PNG files use stored (uncompressed) zlib/deflate blocks for dependency-free output, so they
   are larger on disk (~3 MB for 1200×900 RGB); PDFs are compact vector files.
 
@@ -350,8 +373,9 @@ and are cross-platform.
   subprocess and reloads the routed board. All changes go through the same typed commands and
   autosave.
 - `seda_render` supports targets `pcb`/`schematic` (SVG), `pcb_2d`/`pcb_3d` (PNG, optional
-  `width`/`height`), `schematic_pdf` and `placement_pdf`; `seda_bom` accepts `format: "xlsx"`
-  (defaults to `out/bom.xlsx` when `out` is omitted).
+  `width`/`height`), `schematic_pdf`, `placement_pdf` and `pos_csv` (CPL CSV with optional
+  `format`/`smd_only`); `seda_bom` accepts `format: "xlsx"` (defaults to `out/bom.xlsx`) and
+  `"jlc"` (defaults to `out/bom_jlc.csv`) when `out` is omitted.
 - MCP tools (37): `seda_project_new`, `seda_project_info`, `seda_save`,
   `seda_library_search`, `seda_library_get`, `seda_schematic_describe`,
   `seda_schematic_add_part`, `seda_schematic_connect`, `seda_schematic_wire`,
@@ -369,12 +393,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.5, build 5)
-cargo test --workspace       # 36 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.6, build 6)
+cargo test --workspace       # 38 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 5 = `0.1.5`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 6 = `0.1.6`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -406,6 +430,12 @@ cargo test --workspace       # 36 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.6 (build 6) manufacturing output validation:** `cargo test` 38 tests pass. New BOM
+  tests check LCSC extraction (`DFC_0402WGF1003TCE` -> `C25741`), detailed CSV/Markdown LCSC
+  column, JLC BOM header/row and DNP omission. Export tests check detailed POS header/rows,
+  JLC 5-column CPL, DNP omission and SMD-only filter. CLI flow test checks `out/cpl.csv` on
+  save, `seda pos` (detailed + JLC) and `seda bom --format jlc`. `seda save` writes BOM/XLSX/
+  CPL/PDF artifacts; `seda_render pos_csv` and `seda_bom jlc` exposed via MCP.
 - **v0.1.5 (build 5) Gerber zone-fill validation:** `seda-gerber` unit tests cover 4-layer zone
   fills (F.Cu + B.Cu: 2 fills, >20 scanline strokes, `%ADD` aperture emitted), step sensitivity
   (0.5 mm produces fewer strokes than 0.25 mm), full-zone keepout suppression (fill drops to 0)

@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use crate::ops;
 use crate::project::{load_library, load_project, safe_stem, save_project, ProjectCtx};
-use seda_bom::{bom_to_csv, build_bom, BomOptions};
+use seda_bom::{bom_to_csv, bom_to_jlc_csv, build_bom, BomOptions};
 use seda_cad::{
     add_board_footprint, add_board_text, add_track, add_via, add_zone, move_footprint,
     render_board_svg, remove_track, remove_via, run_drc, set_copper_layers, set_outline_rect,
@@ -19,7 +19,7 @@ use seda_cad::{
 };
 use seda_core::Project;
 use seda_export::{
-    board_png_2d, board_png_3d_with_base, bom_to_xlsx, placement_pdf, schematic_pdf,
+    board_png_2d, board_png_3d_with_base, bom_to_xlsx, placement_pdf, pos_to_csv, schematic_pdf,
 };
 use seda_gerber::{export_gerber_with_options, GerberOptions};
 use seda_library::Library;
@@ -159,8 +159,8 @@ fn tools() -> Value {
             "description": "Generate a BOM from the schematic and library. Optional out path writes CSV/JSON/Markdown; returns rows and sourcing verification issues.",
             "inputSchema": schema(json!({
                 "project": project,
-                "format": {"type": "string", "enum": ["json", "csv", "md", "xlsx"]},
-                "out": {"type": "string", "description": "Output path (for xlsx defaults to out/bom.xlsx)"},
+                "format": {"type": "string", "enum": ["json", "csv", "md", "xlsx", "jlc"]},
+                "out": {"type": "string", "description": "Output path (for xlsx/jlc defaults to out/bom.xlsx / out/bom_jlc.csv)"},
                 "require_verified": {"type": "boolean"}
             }), &[])
         },
@@ -275,13 +275,15 @@ fn tools() -> Value {
         },
         {
             "name": "seda_render",
-            "description": "Render/export drawings and images: pcb (SVG), schematic (SVG), pcb_2d (top-view PNG), pcb_3d (isometric 3D PNG), schematic_pdf (A4 landscape PDF), placement_pdf (A4 landscape component placement drawing + coordinate table PDF).",
+            "description": "Render/export drawings, images and placement: pcb (SVG), schematic (SVG), pcb_2d (top-view PNG), pcb_3d (isometric 3D PNG), schematic_pdf (A4 landscape PDF), placement_pdf (A4 landscape component placement drawing + coordinate table PDF), pos_csv (pick-and-place/CPL CSV; format detailed|jlc, smd_only).",
             "inputSchema": schema(json!({
                 "project": project,
-                "target": {"type": "string", "enum": ["pcb", "schematic", "pcb_2d", "pcb_3d", "schematic_pdf", "placement_pdf"]},
+                "target": {"type": "string", "enum": ["pcb", "schematic", "pcb_2d", "pcb_3d", "schematic_pdf", "placement_pdf", "pos_csv"]},
                 "out": {"type": "string"},
                 "width": {"type": "integer", "description": "PNG width for pcb_2d/pcb_3d (default 1200)"},
-                "height": {"type": "integer", "description": "PNG height for pcb_2d/pcb_3d (default 900)"}
+                "height": {"type": "integer", "description": "PNG height for pcb_2d/pcb_3d (default 900)"},
+                "format": {"type": "string", "enum": ["detailed", "jlc"], "description": "POS CSV format for pos_csv target (default detailed)"},
+                "smd_only": {"type": "boolean", "description": "POS CSV: only footprints with SMD pads"}
             }), &[])
         },
         {
@@ -596,6 +598,17 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                 std::fs::write(&path, &bytes)
                     .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
                 out_path = Some(path);
+            } else if fmt == "jlc" {
+                let path = out_path
+                    .clone()
+                    .unwrap_or_else(|| ctx.dir.join("out").join("bom_jlc.csv"));
+                let text = bom_to_jlc_csv(&report);
+                if let Some(parent) = path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                std::fs::write(&path, text.as_bytes())
+                    .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+                out_path = Some(path);
             } else if let Some(path) = &out_path {
                 let text = match fmt.as_str() {
                     "csv" => bom_to_csv(&report),
@@ -760,6 +773,7 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
             let ext = match target.as_str() {
                 "schematic_pdf" | "placement_pdf" => "pdf",
                 "pcb_2d" | "pcb_3d" => "png",
+                "pos_csv" => "csv",
                 _ => "svg",
             };
             let out = str_arg(args, "out")
@@ -786,17 +800,21 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                 )?,
                 "schematic_pdf" => schematic_pdf(&ctx.project, &lib)?,
                 "placement_pdf" => placement_pdf(&ctx.project, &lib)?,
+                "pos_csv" => {
+                    let jlc = matches!(
+                        str_arg(args, "format").unwrap_or_else(|| "detailed".into()).to_lowercase().as_str(),
+                        "jlc" | "jlcpcb"
+                    );
+                    let smd_only = bool_arg(args, "smd_only").unwrap_or(false);
+                    pos_to_csv(&ctx.project, &lib, jlc, smd_only).into_bytes()
+                }
                 other => {
                     return Err(format!(
-                        "unknown render target '{other}' (pcb, schematic, pcb_2d, pcb_3d, schematic_pdf, placement_pdf)"
+                        "unknown render target '{other}' (pcb, schematic, pcb_2d, pcb_3d, schematic_pdf, placement_pdf, pos_csv)"
                     ))
                 }
             };
-            if matches!(target.as_str(), "pcb" | "schematic") {
-                std::fs::write(&out, &bytes).map_err(|e| format!("cannot write {}: {e}", out.display()))?;
-            } else {
-                std::fs::write(&out, &bytes).map_err(|e| format!("cannot write {}: {e}", out.display()))?;
-            }
+            std::fs::write(&out, &bytes).map_err(|e| format!("cannot write {}: {e}", out.display()))?;
             Ok(ok_result(json!({"ok": true, "target": target, "out": out, "bytes": bytes.len()})))
         }
         "seda_skill_list" => {

@@ -4,8 +4,10 @@
 
 pub mod image;
 pub mod pdf;
+pub mod pos;
 pub mod xlsx;
 
 pub use image::{board_png_2d, board_png_3d, board_png_3d_with_base};
 pub use pdf::{placement_pdf, schematic_pdf};
+pub use pos::pos_to_csv;
 pub use xlsx::bom_to_xlsx;

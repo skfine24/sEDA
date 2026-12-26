@@ -13,7 +13,7 @@ use std::process::{Command, ExitCode};
 
 use clap::{Args, Parser, Subcommand};
 use serde_json::{json, Value};
-use seda_bom::{bom_to_csv, bom_to_markdown, build_bom, BomOptions};
+use seda_bom::{bom_to_csv, bom_to_jlc_csv, bom_to_markdown, build_bom, BomOptions};
 use seda_cad::{
     add_board_footprint, add_board_text, add_track, add_via, add_zone, board_summary,
     import_spcb_plans, move_footprint, render_board_svg, run_drc, set_copper_layers,
@@ -21,7 +21,7 @@ use seda_cad::{
 };
 use seda_core::{PartDef, Project};
 use seda_export::{
-    board_png_2d, board_png_3d_with_base, bom_to_xlsx, placement_pdf, schematic_pdf,
+    board_png_2d, board_png_3d_with_base, bom_to_xlsx, placement_pdf, pos_to_csv, schematic_pdf,
 };
 use seda_gerber::{export_gerber_with_options, GerberOptions};
 use seda_kicad::{write_kicad_pcb, write_kicad_pro};
@@ -71,6 +71,8 @@ enum Commands {
     Netlist,
     /// Generate bill of materials.
     Bom(BomArgs),
+    /// Export pick-and-place / CPL (POS) CSV.
+    Pos(PosArgs),
     /// PCB CAD commands.
     Board(BoardArgs),
     /// Design skill library commands.
@@ -223,6 +225,19 @@ struct BomArgs {
     out: Option<PathBuf>,
     #[arg(long)]
     require_verified: bool,
+}
+
+#[derive(Args)]
+struct PosArgs {
+    /// Output CSV path (omit to print CSV to stdout).
+    #[arg(long)]
+    out: Option<PathBuf>,
+    /// `detailed` (all columns incl. value/package/MPN/LCSC/DNP) or `jlc` (JLCPCB 5-column CPL).
+    #[arg(long, default_value = "detailed")]
+    format: String,
+    /// Only include footprints with at least one SMD pad.
+    #[arg(long)]
+    smd_only: bool,
 }
 
 #[derive(Args)]
@@ -478,6 +493,7 @@ fn dispatch(cli: Cli) -> Result<i32, String> {
         Commands::Erc => cmd_erc(&cli.project),
         Commands::Netlist => cmd_netlist(&cli.project),
         Commands::Bom(a) => cmd_bom(&cli.project, a),
+        Commands::Pos(a) => cmd_pos(&cli.project, a),
         Commands::Board(a) => cmd_board(&cli.project, a, cli.no_save),
         Commands::Skill(a) => cmd_skill(&cli.project, a),
         Commands::Route(a) => cmd_route(&cli.project, a),
@@ -1000,6 +1016,22 @@ fn cmd_bom(project_path: &Path, args: BomArgs) -> Result<i32, String> {
             "warnings": report.warnings,
             "issues": report.issues,
         }))?;
+    } else if fmt == "jlc" {
+        let text = bom_to_jlc_csv(&report);
+        if let Some(out) = &args.out {
+            seda_core::write_text_atomic(out, &text)?;
+            print_json(&json!({
+                "ok": report.ok,
+                "out": out,
+                "format": "jlc",
+                "rows": text.lines().count().saturating_sub(1),
+                "bytes": text.len(),
+                "errors": report.errors,
+                "warnings": report.warnings,
+            }))?;
+        } else {
+            print!("{text}");
+        }
     } else if let Some(out) = &args.out {
         let text = match fmt.as_str() {
             "csv" => bom_to_csv(&report),
@@ -1009,7 +1041,7 @@ fn cmd_bom(project_path: &Path, args: BomArgs) -> Result<i32, String> {
                 t.push('\n');
                 t
             }
-            other => return Err(format!("unknown BOM format '{other}' (csv, json, md, xlsx)")),
+            other => return Err(format!("unknown BOM format '{other}' (csv, json, md, xlsx, jlc)")),
         };
         seda_core::write_text_atomic(out, &text)?;
         print_json(&json!({
@@ -1030,6 +1062,31 @@ fn cmd_bom(project_path: &Path, args: BomArgs) -> Result<i32, String> {
         print_json(&report)?;
     }
     Ok(if report.ok { 0 } else { 2 })
+}
+
+fn cmd_pos(project_path: &Path, args: PosArgs) -> Result<i32, String> {
+    let ctx = load_project(project_path)?;
+    let library = load_library(&ctx)?;
+    let jlc = match args.format.to_ascii_lowercase().as_str() {
+        "jlc" | "jlcpcb" => true,
+        "detailed" | "detail" | "cpl" | "pos" => false,
+        other => return Err(format!("unknown POS format '{other}' (detailed, jlc)")),
+    };
+    let csv = pos_to_csv(&ctx.project, &library, jlc, args.smd_only);
+    if let Some(out) = &args.out {
+        write_bytes_file(out, csv.as_bytes())?;
+        print_json(&json!({
+            "ok": true,
+            "out": out,
+            "format": if jlc { "jlc" } else { "detailed" },
+            "smd_only": args.smd_only,
+            "rows": csv.lines().count().saturating_sub(1),
+            "bytes": csv.len(),
+        }))?;
+    } else {
+        print!("{csv}");
+    }
+    Ok(0)
 }
 
 // ---------------------------------------------------------------------------
