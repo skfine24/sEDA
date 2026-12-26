@@ -1,0 +1,255 @@
+# sEDA
+
+**AI-first electronic design automation for Windows, macOS and Linux**: schematic capture +
+ERC, BOM, PCB CAD with native DRC, design skills, an independent component library, native
+Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
+
+- **Primary user: LLM / AI agents.** Every operation is available headlessly through typed CLI
+  commands and a dedicated MCP stdio server (`seda mcp`); the Web editor uses the same command
+  API.
+- **Secondary user: humans.** `seda serve` starts an embedded offline Web CAD viewer/editor
+  for schematic and PCB with layer display, drag-to-move footprints/symbols, wire/track/via
+  tools, DRC/ERC checks and Save.
+- **Single self-contained executable** (`seda.exe` on Windows, `seda` on macOS/Linux). No
+  Python, Node or KiCad installation is required for schematic/BOM/PCB CAD/native DRC/routing
+  plan import/Gerber export. KiCad is optional for cross-validation (`kicad-cli pcb drc`).
+- **Two save formats**: the sEDA-native project (`<name>.seda.json`, schema `seda/1`) is the
+  source of truth; every save also writes KiCad-compatible mirrors (`<name>.kicad_sch`,
+  `<name>.kicad_pcb`, `<name>.kicad_pro`) plus derived `out/netlist.json`, `out/erc.json` and
+  `out/bom.csv`.
+- **Independent component library** (`library/builtin/*.json` embedded in the binary, plus
+  project/external JSON overlays) and **design skills** (`skills/*.json`, schema
+  `seda-skill/1`).
+- **Native Gerber RS-274X + Excellon drill export** (`seda gerber`).
+
+## Quick start
+
+```bash
+# 1. Project + component library
+seda new ./blinky --name blinky --layers 2 --width 60 --height 40
+seda --project ./blinky lib list
+seda --project ./blinky lib show AMS1117-3.3
+
+# 2. Schematic (AI/CLI; also available in `seda serve` UI)
+seda --project ./blinky sch add-part --part AMS1117-3.3 --ref U1 --value 3.3V --x 60 --y 40
+seda --project ./blinky sch add-part --part ATtiny85-20SU --ref U2 --x 115 --y 45
+seda --project ./blinky sch add-label --name VCC --at-pin U1.2 --kind power
+seda --project ./blinky sch add-label --name VCC --at-pin U2.8 --kind power
+seda --project ./blinky sch connect --from R1.2 --to D1.2      # or wire/connect via labels
+seda --project ./blinky sch add-nc --at U2.1
+seda --project ./blinky erc
+seda --project ./blinky netlist
+
+# 3. BOM
+seda --project ./blinky bom
+seda --project ./blinky bom --format csv --out ./blinky/out/bom.csv
+
+# 4. PCB CAD (native document synchronized from the schematic)
+seda --project ./blinky board sync
+seda --project ./blinky board move J1 --x 12 --y 12 --lock
+seda --project ./blinky board add-track --net VCC --layer F.Cu --width 0.25 --points "10,10;20,10"
+seda --project ./blinky board add-via --net VCC --x 15 --y 12
+seda --project ./blinky board check
+
+# 5. Save native + KiCad-compatible files
+seda --project ./blinky save
+
+# 6. Route with sPCB-Routing (clean work board exported, plans imported back)
+seda --project ./blinky route --place --seed 1 --grid 0.25 --passes 10
+seda --project ./blinky route --optimize --grid 0.25 --via-costs 12,30 --drc
+seda --project ./blinky route --place --drc        # includes kicad-cli DRC when installed
+
+# 7. Design skills
+seda --project ./blinky skill list
+seda --project ./blinky skill apply blinky-basics
+seda --project ./blinky skill check
+
+# 8. Manufacturing export
+seda --project ./blinky gerber --out ./blinky/out/gerbers
+
+# 9. Human UI / AI MCP server
+seda --project ./blinky serve --port 8765
+seda mcp
+```
+
+`seda --help` lists every subcommand. Global flags: `--project <DIR|FILE>` (default `.`),
+`--no-save` (batch edits without autosave; use `seda save` afterwards). Mutating commands
+autosave by default.
+
+## Project layout
+
+```
+blinky/
+  blinky.seda.json        # sEDA native project (schematic + board + rules + skills), schema seda/1
+  blinky.kicad_sch        # KiCad-compatible mirror
+  blinky.kicad_pcb        # KiCad-compatible mirror (imported by sPCB for routing)
+  blinky.kicad_pro        # KiCad-compatible netclasses/design rules
+  .seda/
+    skills/index.json     # enabled skills + version + sha256
+    skills/<id>.json
+  library/                # optional project-local part overrides (JSON)
+  out/
+    netlist.json, erc.json, bom.csv, board.svg, schematic.svg
+    spcb-work/            # clean work .kicad_pcb/.kicad_pro sent to sPCB
+    plans/                # sPCB placement/route/validation plans
+    gerbers/              # Gerber/Excellon output
+```
+
+## CLI overview
+
+| Area | Commands |
+|---|---|
+| Project | `doctor`, `new`, `info`, `save` |
+| Library | `lib list [--query]`, `lib search <q>`, `lib show <id>`, `lib lint [--part id]`, `lib add <part.json>` |
+| Schematic | `sch describe`, `sch pins [--ref R]`, `sch add-part`, `sch connect --from A.1 --to B.2`, `sch wire --points "x,y;..."`, `sch add-label --name N --at x,y \| --at-pin R.1 --kind local\|global\|power`, `sch add-junction`, `sch add-nc`, `sch move`, `sch set`, `sch render --out file.svg` |
+| Checks/derived | `erc`, `netlist`, `bom [--format json\|csv\|md] [--out file] [--require-verified]` |
+| PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board move REF --x --y --rotation --side --lock/--unlock`, `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg` |
+| Skills | `skill list`, `skill show <id>`, `skill add <file>`, `skill apply <id>`, `skill disable <id>`, `skill remove <id>`, `skill check` |
+| Routing | `route [--optimize] [--place] [--grid] [--passes] [--attempts] [--seed] [--via-cost] [--via-costs] [--net-weight NET=W] [--neck-down-width] [--auto-neck-down] [--objective] [--neck-caps] [--spcb PATH] [--drc]` |
+| Export | `gerber [--out DIR]` (Gerber + Excellon), `sch render`, `board render` (SVG) |
+| Interfaces | `serve [--host 127.0.0.1] [--port 8765] [--no-open]`, `mcp` |
+
+Exit codes: `0` success, `2` design/check failure (ERC error, DRC violation, BOM `--require-verified`
+failure, skill check failure, routing incomplete), `1` usage/IO/runtime error. JSON is printed to
+stdout; diagnostics go to stderr.
+
+## Schematic, ERC and netlist
+
+- Schematic model: symbols (`part_id`, reference, value, footprint variant, position, rotation,
+  unit, DNP, lock), wire polylines, junctions, labels (`local`/`global`/`power`), no-connect
+  flags, texts.
+- Symbols use KiCad library convention (Y up in symbol definitions; flipped to sheet Y down on
+  placement), so exported `.kicad_sch` connectivity matches sEDA netlist and pins.
+- Connectivity: points coincident with wire segments/pins/labels/junctions are joined; same-name
+  labels join through a hub; crossing wires connect only where a junction/label/wire endpoint
+  exists.
+- Net names: power > global > local label priority, otherwise deterministic
+  `Net-(<REF>-<pin name/number>)`.
+- ERC: `unknown_part`, `duplicate_reference`, `unannotated_reference`, `missing_footprint`,
+  `pin_pad_mismatch`, `unconnected_pin`, `single_pin_net`, `output_conflict` (signal and power
+  outputs), `power_not_driven`, `floating_label`, `multiple_net_names`, `nc_pin_connected`.
+  `erc` prints a structured JSON report and exits 2 on errors.
+
+## Independent component library
+
+- Built-in parts (embedded from `library/builtin/*.json`): `R_0603`, `C_0603`, `LED_0603`,
+  `Conn_01x02`, `Conn_01x04`, `AMS1117-3.3`, `ATtiny85-20SU`, `PWR_FLAG` (virtual ERC flag).
+- Part schema `seda-part/1`: identity/MPN/manufacturer/lifecycle/ref prefix/BOM+board flags,
+  `symbol` (Y-up body rect + pins with electrical type/orientation), `footprints` (package,
+  SMD/THT pads with drill/plated, courtyard, pin→pad map, height), sourcing info, alternates.
+- Lookup order: built-in → `<project>/library/*.json` → `<project>/.seda/library/*.json` →
+  `project.library_paths`; later entries override by `id` with a warning.
+- `lib lint` checks schema, unique pin numbers, pad coverage for every pin, pin_map integrity,
+  pad sizes/drills, default footprint, missing MPN and unverified sourcing.
+- **Sourcing honesty:** built-in parts carry real MPNs but their DigiKey stock/price
+  verification entries are deliberately marked `verified: false`. `seda bom` reports them as
+  warnings; `seda bom --require-verified` fails (exit 2) until verified sourcing entries are
+  added. Per workspace rules, never claim a part is orderable without DigiKey confirmation.
+
+## Design skills
+
+Skill packs live in `C:\MCP\sEDA\skills` (embedded) and `<project>/.seda/skills` (enabled via
+`skill add`/`skill apply`). Built-in skills:
+
+| Skill | Purpose |
+|---|---|
+| `blinky-basics` | MCU + 3.3V LDO + LED: required parts/nets, VCC placement weight 2.0 |
+| `usb-c-5v-sink` | USB-C 5V sink: regulator/decoupling requirements, VBUS/VCC weights, via cost 24 |
+| `rf-short` | RF/clock focal routing: RF/ANT weight 4.0, CLK 3.0, via cost 30 |
+
+A skill pack declares `parts.required/preferred/forbidden`, `checks`
+(`min_part_count`, `required_net`), `bom` rules (`require_verified`, `forbidden_mpns`) and
+`pcb` constraints (`fixed`, `net_weights`, `via_cost`, `grid_mm`, `route_passes`,
+`plane_layers`). `skill apply` copies the pack to the project, records its SHA-256 in
+`.seda/skills/index.json` and `project.applied_skills`, and `skill check` evaluates enabled
+skills against the current schematic. `seda route` merges skill `pcb` constraints into sPCB
+arguments (project defaults → skill → CLI overrides).
+
+## sPCB routing bridge
+
+1. `seda route` writes a clean work board (no tracks/vias) to
+   `out/spcb-work/<name>.kicad_pcb` + `.kicad_pro` (with netclasses/rules from the project).
+2. Locates `spcb` via `--spcb`, `SPCB_BIN`, same directory, PATH, or the sibling
+   `../sPCB-Routing/target/{release,debug}/spcb(.exe)` workspace.
+3. Runs:
+   - `spcb plan --stage all` when `--place` is given, else `spcb plan --stage route`
+     (adds `--auto-neck-down` when requested);
+   - or `spcb optimize` (multi-strategy width/grid/seed/via-cost sweep) with `--optimize`.
+   Net weights from `--net-weight`, project placement and skills are passed to `spcb plan`;
+   `--fixed` receives skill-fixed references (locked footprints are also read from the board).
+4. Imports `<name>.placement.json` and `<name>.route.json` from `out/plans` into the native
+   board, saves native + KiCad files, runs native DRC and optionally `kicad-cli pcb drc`
+   (`--drc`), and returns a structured report. Non-zero exit (2) if routing or any requested
+   check is incomplete.
+
+## Gerber / Excellon export
+
+`seda gerber [--out DIR]` writes into `<project>/out/gerbers` by default:
+
+- Copper: `F_Cu.gtl`, `In1_Cu.g1`…, `B_Cu.gbl` (RS-274X, `%FSLAX46Y46*%`, `%MOMM*%`, apertures
+  for pads/vias/tracks, flashes `D03`, draws `D01`).
+- `Edge_Cuts.gm1` (outline + cutouts), `F_Mask.gts`/`B_Mask.gbs` (0.05 mm expansion, vias tented),
+  `F_Paste.gtp`/`B_Paste.gbp` (SMD pads), `F_Silkscreen.gto`/`B_Silkscreen.gbo` (reference +
+  board text rendered as 5×7 dot-matrix flashes), `PTH.drl`/`NPTH.drl` (Excellon, `METRIC`
+  decimal, `FMAT,2`).
+- All layers share one coordinate frame shifted so every coordinate is non-negative
+  (Y flipped to Gerber Y-up); the report records `coordinate_offset_mm`.
+- All copper layers are written even when empty. Zones are **not** filled/exported; if the
+  board contains zones the report includes a warning. Pad rotations are handled for 0/90/180/270°
+  footprints (width/height swap); arbitrary-angle pad apertures are not rotated.
+
+## Web editor (`seda serve`) and MCP (`seda mcp`)
+
+- `seda serve` binds loopback `127.0.0.1:8765` by default, serves the embedded single-file
+  editor and `/api/state`, `/api/command`, `/api/health`. There is no authentication: do not
+  bind to a non-loopback host on an untrusted network.
+- The editor supports schematic select/move, wire and label tools; PCB select/move footprint,
+  track and via tools; Save, Sync Board, Fit, DRC/ERC check. All changes go through the same
+  typed commands and autosave.
+- MCP tools (30): `seda_project_new`, `seda_project_info`, `seda_save`,
+  `seda_library_search`, `seda_library_get`, `seda_schematic_describe`,
+  `seda_schematic_add_part`, `seda_schematic_connect`, `seda_schematic_wire`,
+  `seda_schematic_label`, `seda_schematic_add_junction`, `seda_schematic_add_nc`, `seda_erc`,
+  `seda_netlist`, `seda_bom`, `seda_board_sync`, `seda_board_describe`, `seda_board_setup`,
+  `seda_board_move`, `seda_board_add_track`, `seda_board_add_via`, `seda_board_check`,
+  `seda_render`, `seda_skill_list`, `seda_skill_show`, `seda_skill_apply`, `seda_skill_add`,
+  `seda_skill_check`, `seda_route`, `seda_export_gerber`.
+  Responses include `content` text and `structuredContent: {ok, output}`; tool errors set
+  `isError: true` with structured `{ok:false, error}`.
+
+## Build, test and cross-platform notes
+
+```bash
+cargo build --release        # target/release/seda(.exe)
+cargo test --workspace       # 26 tests
+```
+
+- Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
+  HTML/JS editor assets; std-only HTTP server; atomic file writes; path handling via
+  `PathBuf`/`Path`; no hardcoded user/machine paths. Windows static CRT via `.cargo/config.toml`.
+- Targets: Windows x64, macOS arm64/x64, Linux x64. CI matrix
+  (`.github/workflows/ci.yml`) runs `cargo test --workspace` and `cargo build --release` on
+  `windows-latest`, `macos-latest`, `ubuntu-latest`.
+- Environment overrides: `SEDA_HOME` (reported by `doctor`), `SPCB_BIN`, `KICAD_CLI`, `PATH`.
+- **Verified locally on Windows (KiCad 10.0.9):** `examples/blinky` workflow (7 footprints,
+  4 nets, 22 pads, 1 track via `sPCB plan --stage all` + 1 via) →
+  `kicad-cli sch export netlist` nets match sEDA netlist (4 nets, same pins) →
+  `kicad-cli pcb drc`: 0 errors, 0 unconnected items, 0 schematic parity items (only 2
+  silkscreen-over-copper warnings + 7 footprint-library-not-found warnings) →
+  `seda gerber` emits 11 files (2 copper, masks, paste, silk, outline, PTH/NPTH drills).
+  Native DRC, ERC and BOM pass. `seda route --optimize --via-costs 12,30 --drc` also succeeds
+  (candidate selection, native DRC pass, KiCad DRC 0 errors / 0 unconnected).
+
+## Current limitations (honest scope)
+
+- Single-sheet schematic (hierarchical sheets, buses and multi-unit symbol UI are future work).
+- No KiCad schematic import; `.kicad_sch`/`.kicad_pcb` are write mirrors. Bottom-side footprints
+  are stored supported but KiCad mirror geometry for bottom footprints has not been validated.
+- Native DRC/Gerber do not fill copper zones; zone outlines are kept in the native project and
+  warned about. Use KiCad for zone fill and final sign-off.
+- KiCad footprint library entries are not installed, so `kicad-cli drc` reports
+  `lib_footprint_issues` warnings (no errors).
+- Built-in library sourcing entries are unverified placeholders until DigiKey validation is
+  performed.
+- Web editor is a lightweight secondary client (select/move, wire/label, track/via); advanced
+  schematic editing, interactive push-and-shove routing and 3D WebGL preview are future work.

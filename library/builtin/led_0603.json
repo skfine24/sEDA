@@ -1,0 +1,46 @@
+{
+  "schema": "seda-part/1",
+  "id": "LED_0603",
+  "name": "LED 0603 Green",
+  "category": "LED",
+  "description": "Green LED 0603 SMD",
+  "mpn": "LTST-C191KGKT",
+  "manufacturer": "Lite-On",
+  "datasheet": "",
+  "lifecycle": "active",
+  "ref_prefix": "D",
+  "in_bom": true,
+  "on_board": true,
+  "tags": ["led", "0603", "smd", "indicator"],
+  "symbol": {
+    "body_rect": [-3.81, -1.9, 3.81, 1.9],
+    "units": 1,
+    "pins": [
+      {"number": "1", "name": "K", "electrical_type": "passive", "x": -6.35, "y": 0.0, "length": 2.54, "orientation": 0.0},
+      {"number": "2", "name": "A", "electrical_type": "passive", "x": 6.35, "y": 0.0, "length": 2.54, "orientation": 180.0}
+    ]
+  },
+  "footprints": [
+    {
+      "id": "LED0603",
+      "package": "0603",
+      "description": "LED 0603 SMD",
+      "default": true,
+      "pads": [
+        {"number": "1", "name": "K", "x": -0.8, "y": 0.0, "width": 0.9, "height": 0.95, "shape": "rect", "smd": true, "drill_mm": 0.0, "layer": "top"},
+        {"number": "2", "name": "A", "x": 0.8, "y": 0.0, "width": 0.9, "height": 0.95, "shape": "rect", "smd": true, "drill_mm": 0.0, "layer": "top"}
+      ],
+      "courtyard": [
+        {"x": -2.05, "y": -1.1},
+        {"x": 2.05, "y": -1.1},
+        {"x": 2.05, "y": 1.1},
+        {"x": -2.05, "y": 1.1}
+      ],
+      "height_mm": 0.6
+    }
+  ],
+  "default_footprint": "LED0603",
+  "sourcing": [
+    {"distributor": "DigiKey", "sku": "", "url": "", "verified": false, "note": "built-in placeholder; verify stock/price before ordering"}
+  ]
+}

@@ -1,0 +1,15 @@
+//! Built-in component library embedded into the binary at build time.
+//!
+//! The same JSON files live in `library/builtin/` so users can inspect, copy
+//! and extend them as external library parts.
+
+pub const BUILTIN_FILES: &[(&str, &str)] = &[
+    ("r_0603.json", include_str!("../../../library/builtin/r_0603.json")),
+    ("c_0603.json", include_str!("../../../library/builtin/c_0603.json")),
+    ("led_0603.json", include_str!("../../../library/builtin/led_0603.json")),
+    ("conn_01x02.json", include_str!("../../../library/builtin/conn_01x02.json")),
+    ("conn_01x04.json", include_str!("../../../library/builtin/conn_01x04.json")),
+    ("ams1117_33.json", include_str!("../../../library/builtin/ams1117_33.json")),
+    ("attiny85.json", include_str!("../../../library/builtin/attiny85.json")),
+    ("pwr_flag.json", include_str!("../../../library/builtin/pwr_flag.json")),
+];

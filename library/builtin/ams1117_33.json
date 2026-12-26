@@ -1,0 +1,50 @@
+{
+  "schema": "seda-part/1",
+  "id": "AMS1117-3.3",
+  "name": "AMS1117-3.3 LDO 3.3V",
+  "category": "Power",
+  "description": "1 A low dropout linear regulator, 3.3 V fixed output, SOT-223",
+  "mpn": "AMS1117-3.3",
+  "manufacturer": "Advanced Monolithic Systems",
+  "datasheet": "",
+  "lifecycle": "active",
+  "ref_prefix": "U",
+  "in_bom": true,
+  "on_board": true,
+  "tags": ["ldo", "regulator", "3.3v", "power", "sot-223"],
+  "symbol": {
+    "body_rect": [-5.08, -5.08, 5.08, 5.08],
+    "units": 1,
+    "pins": [
+      {"number": "1", "name": "GND", "electrical_type": "power_in", "x": -8.89, "y": 2.54, "length": 2.54, "orientation": 0.0},
+      {"number": "3", "name": "VIN", "electrical_type": "power_in", "x": -8.89, "y": -2.54, "length": 2.54, "orientation": 0.0},
+      {"number": "2", "name": "VOUT", "electrical_type": "power_out", "x": 8.89, "y": 0.0, "length": 2.54, "orientation": 180.0}
+    ]
+  },
+  "footprints": [
+    {
+      "id": "SOT-223",
+      "package": "SOT-223",
+      "description": "SOT-223-4 (tab = VOUT)",
+      "default": true,
+      "pads": [
+        {"number": "1", "name": "GND", "x": -2.85, "y": 2.3, "width": 0.9, "height": 1.6, "shape": "rect", "smd": true, "drill_mm": 0.0, "layer": "top"},
+        {"number": "2", "name": "VOUT", "x": -2.85, "y": 0.0, "width": 0.9, "height": 1.6, "shape": "rect", "smd": true, "drill_mm": 0.0, "layer": "top"},
+        {"number": "3", "name": "VIN", "x": -2.85, "y": -2.3, "width": 0.9, "height": 1.6, "shape": "rect", "smd": true, "drill_mm": 0.0, "layer": "top"},
+        {"number": "4", "name": "VOUT", "x": 2.9, "y": 0.0, "width": 3.4, "height": 2.2, "shape": "rect", "smd": true, "drill_mm": 0.0, "layer": "top"}
+      ],
+      "pin_map": {"2": ["2", "4"]},
+      "courtyard": [
+        {"x": -4.4, "y": -4.0},
+        {"x": 5.4, "y": -4.0},
+        {"x": 5.4, "y": 4.0},
+        {"x": -4.4, "y": 4.0}
+      ],
+      "height_mm": 1.8
+    }
+  ],
+  "default_footprint": "SOT-223",
+  "sourcing": [
+    {"distributor": "DigiKey", "sku": "", "url": "", "verified": false, "note": "built-in placeholder; verify stock/price before ordering"}
+  ]
+}

@@ -1,0 +1,78 @@
+use seda_core::{
+    default_copper_layers, rotate_ccw, stable_id, symbol_local_to_sheet, Point2, Project, Side,
+    SymbolDef, PinDef, PinType, SchSymbol,
+};
+
+#[test]
+fn stable_ids_are_deterministic_uuids() {
+    let a = stable_id("seda:test");
+    let b = stable_id("seda:test");
+    let c = stable_id("seda:other");
+    assert_eq!(a, b);
+    assert_ne!(a, c);
+    assert_eq!(a.len(), 36);
+    assert_eq!(a.chars().filter(|c| *c == '-').count(), 4);
+}
+
+#[test]
+fn rotation_matches_kicad_screen_convention() {
+    let p = rotate_ccw(Point2::new(1.0, 0.0), 90.0);
+    assert!(p.x.abs() < 1e-9 && (p.y + 1.0).abs() < 1e-9);
+    let p2 = rotate_ccw(Point2::new(0.0, 1.0), 90.0);
+    assert!((p2.x - 1.0).abs() < 1e-9 && p2.y.abs() < 1e-9);
+}
+
+#[test]
+fn symbol_library_coordinates_are_y_up_and_flip_to_sheet() {
+    // A library pin above the symbol origin (library +Y) appears above it on
+    // the sheet (sheet -Y), matching KiCad schematic connectivity.
+    let s = symbol_local_to_sheet(2.0, 3.0, 0.0);
+    assert!((s.x - 2.0).abs() < 1e-9 && (s.y + 3.0).abs() < 1e-9);
+    let sym_def = SymbolDef {
+        body_rect: [-1.0, -1.0, 1.0, 1.0],
+        units: 1,
+        pins: vec![PinDef {
+            number: "1".into(),
+            name: "A".into(),
+            electrical_type: PinType::Passive,
+            x: 5.0,
+            y: 2.5,
+            length: 2.0,
+            orientation: 180.0,
+        }],
+    };
+    let sym = SchSymbol {
+        id: "s".into(),
+        part_id: "P".into(),
+        reference: "U1".into(),
+        value: "X".into(),
+        footprint_id: String::new(),
+        x: 10.0,
+        y: 20.0,
+        rotation: 0.0,
+        unit: 1,
+        dnp: false,
+        locked: false,
+    };
+    let pins = sym_def.pin_world(&sym);
+    assert_eq!(pins.len(), 1);
+    assert!((pins[0].x - 15.0).abs() < 1e-9);
+    assert!((pins[0].y - 17.5).abs() < 1e-9);
+}
+
+#[test]
+fn project_defaults_and_layer_stack() {
+    let p = Project::new("demo");
+    assert_eq!(p.schema, "seda/1");
+    assert_eq!(p.board.copper_count(), 2);
+    assert_eq!(p.board.copper_names(), vec!["F.Cu", "B.Cu"]);
+    assert_eq!(p.board.outline.len(), 4);
+    let mut p4 = p.clone();
+    p4.board.set_copper_count(4).unwrap();
+    assert_eq!(p4.board.copper_names(), vec!["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"]);
+    assert_eq!(p4.board.layer_index("In2.Cu"), Some(2));
+    assert_eq!(p4.board.layer_index("B.Cu"), Some(3));
+    assert!(p4.board.set_copper_count(3).is_err());
+    assert_eq!(default_copper_layers(6).len(), 6);
+    let _ = Side::Top;
+}

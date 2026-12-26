@@ -1,0 +1,23 @@
+{
+  "schema": "seda-part/1",
+  "id": "PWR_FLAG",
+  "name": "Power Flag",
+  "category": "Virtual",
+  "description": "ERC power-source flag (not placed on the board, not in BOM)",
+  "mpn": "",
+  "manufacturer": "",
+  "datasheet": "",
+  "lifecycle": "",
+  "ref_prefix": "#FLG",
+  "in_bom": false,
+  "on_board": false,
+  "tags": ["virtual", "erc", "power"],
+  "symbol": {
+    "body_rect": [0.0, -5.08, 2.54, -2.54],
+    "units": 1,
+    "pins": [
+      {"number": "1", "name": "pwr", "electrical_type": "power_out", "x": 0.0, "y": 0.0, "length": 2.54, "orientation": 270.0}
+    ]
+  },
+  "footprints": []
+}

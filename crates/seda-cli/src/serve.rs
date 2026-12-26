@@ -1,0 +1,330 @@
+//! Embedded Web editor server (`seda serve`): a small std-only HTTP server
+//! that serves the single-file UI and the shared typed command API.
+
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+use crate::ops;
+use crate::project::{load_library, load_project, save_project};
+
+const EDITOR_HTML: &str = include_str!("../assets/editor.html");
+
+fn load_state(project_dir: &Path) -> Result<Value, String> {
+    let ctx = load_project(project_dir)?;
+    let lib = load_library(&ctx)?;
+    let schematic = ops::schematic_describe(&ctx.project, &lib);
+    let board = ops::board_describe(&ctx.project, &lib);
+    Ok(json!({
+        "ok": true,
+        "name": ctx.project.name,
+        "revision": ctx.project.revision,
+        "native_file": ctx.native_path,
+        "schematic": schematic,
+        "board": board,
+        "applied_skills": ctx.project.applied_skills,
+        "library_warnings": lib.warnings,
+    }))
+}
+
+fn points_from_json(v: &Value) -> Result<Vec<seda_core::Point2>, String> {
+    if let Some(s) = v.as_str() {
+        return ops::parse_points(s);
+    }
+    let arr = v.as_array().ok_or("points must be an array or string")?;
+    let mut out = Vec::new();
+    for item in arr {
+        if let Some(a) = item.as_array() {
+            if a.len() >= 2 {
+                let x = a[0].as_f64().ok_or("invalid x")?;
+                let y = a[1].as_f64().ok_or("invalid y")?;
+                out.push(seda_core::Point2::new(x, y));
+                continue;
+            }
+        }
+        if let (Some(x), Some(y)) = (item.get("x").and_then(|x| x.as_f64()), item.get("y").and_then(|y| y.as_f64())) {
+            out.push(seda_core::Point2::new(x, y));
+            continue;
+        }
+        return Err("each point must be [x,y] or {x,y}".into());
+    }
+    if out.is_empty() {
+        return Err("no points supplied".into());
+    }
+    Ok(out)
+}
+
+fn handle_command(project_dir: &Path, req: &Value) -> Value {
+    let cmd = req.get("cmd").and_then(|v| v.as_str()).unwrap_or("");
+    let result = (|| -> Result<Value, String> {
+        let mut ctx = load_project(project_dir)?;
+        let lib = load_library(&ctx)?;
+        let mut res = match cmd {
+            "save" => json!({"ok": true}),
+            "move_symbol" => {
+                let reference = req.get("reference").and_then(|v| v.as_str()).ok_or("missing reference")?;
+                ops::move_symbol(
+                    &mut ctx.project,
+                    reference,
+                    req.get("x").and_then(|v| v.as_f64()),
+                    req.get("y").and_then(|v| v.as_f64()),
+                    req.get("rotation").and_then(|v| v.as_f64()),
+                )?
+            }
+            "move_footprint" => {
+                let reference = req.get("reference").and_then(|v| v.as_str()).ok_or("missing reference")?;
+                let locked = req.get("locked").and_then(|v| v.as_bool());
+                let side = match req.get("side").and_then(|v| v.as_str()) {
+                    Some("bottom") => Some(seda_core::Side::Bottom),
+                    Some("top") => Some(seda_core::Side::Top),
+                    _ => None,
+                };
+                seda_cad::move_footprint(
+                    &mut ctx.project,
+                    reference,
+                    req.get("x").and_then(|v| v.as_f64()),
+                    req.get("y").and_then(|v| v.as_f64()),
+                    req.get("rotation").and_then(|v| v.as_f64()),
+                    side,
+                    locked,
+                )?;
+                json!({"ok": true, "reference": reference})
+            }
+            "add_track" => {
+                let net = req.get("net").and_then(|v| v.as_str()).ok_or("missing net")?;
+                let layer = req.get("layer").and_then(|v| v.as_str()).ok_or("missing layer")?;
+                let pts = points_from_json(req.get("points").unwrap_or(&Value::Null))?;
+                let width = req.get("width").and_then(|v| v.as_f64());
+                let id = seda_cad::add_track(&mut ctx.project, net, layer, width, pts)?;
+                json!({"ok": true, "id": id})
+            }
+            "add_via" => {
+                let net = req.get("net").and_then(|v| v.as_str()).ok_or("missing net")?;
+                let x = req.get("x").and_then(|v| v.as_f64()).ok_or("missing x")?;
+                let y = req.get("y").and_then(|v| v.as_f64()).ok_or("missing y")?;
+                let id = seda_cad::add_via(
+                    &mut ctx.project,
+                    net,
+                    x,
+                    y,
+                    req.get("diameter").and_then(|v| v.as_f64()),
+                    req.get("drill").and_then(|v| v.as_f64()),
+                )?;
+                json!({"ok": true, "id": id})
+            }
+            "add_wire" => {
+                let pts = points_from_json(req.get("points").unwrap_or(&Value::Null))?;
+                ops::add_wire(&mut ctx.project, pts)?
+            }
+            "add_label" => {
+                let name = req.get("name").and_then(|v| v.as_str()).ok_or("missing name")?;
+                let at = if let (Some(x), Some(y)) = (
+                    req.get("x").and_then(|v| v.as_f64()),
+                    req.get("y").and_then(|v| v.as_f64()),
+                ) {
+                    seda_core::Point2::new(x, y)
+                } else if let Some(s) = req.get("at").and_then(|v| v.as_str()) {
+                    ops::parse_at(s, &ctx.project, &lib)?
+                } else {
+                    return Err("missing x,y".into());
+                };
+                let kind = ops::parse_label_kind(req.get("kind").and_then(|v| v.as_str()).unwrap_or("local"))?;
+                ops::add_label(&mut ctx.project, name, at, kind)?
+            }
+            "add_junction" => {
+                let pts = points_from_json(req.get("points").unwrap_or(&Value::Null))?;
+                ops::add_junction(&mut ctx.project, pts[0])?
+            }
+            "add_nc" => {
+                let pts = points_from_json(req.get("points").unwrap_or(&Value::Null))?;
+                ops::add_no_connect(&mut ctx.project, pts[0])?
+            }
+            "sync_board" => {
+                let rep = seda_cad::sync_board(&mut ctx.project, &lib);
+                json!({"ok": true, "sync": rep})
+            }
+            "set_outline" => {
+                let x0 = req.get("x0").and_then(|v| v.as_f64()).ok_or("missing x0")?;
+                let y0 = req.get("y0").and_then(|v| v.as_f64()).ok_or("missing y0")?;
+                let x1 = req.get("x1").and_then(|v| v.as_f64()).ok_or("missing x1")?;
+                let y1 = req.get("y1").and_then(|v| v.as_f64()).ok_or("missing y1")?;
+                seda_cad::set_outline_rect(&mut ctx.project, x0, y0, x1, y1)?;
+                json!({"ok": true})
+            }
+            "set_layers" => {
+                let n = req.get("layers").and_then(|v| v.as_u64()).ok_or("missing layers")? as usize;
+                seda_cad::set_copper_layers(&mut ctx.project, n)?;
+                json!({"ok": true})
+            }
+            "check" => {
+                let d = seda_cad::run_drc(&ctx.project, &lib);
+                json!({"ok": d.ok, "drc": d})
+            }
+            "drc" => {
+                let d = seda_cad::run_drc(&ctx.project, &lib);
+                json!({"ok": d.ok, "drc": d})
+            }
+            other => return Err(format!("unknown command '{other}'")),
+        };
+        if cmd != "check" && cmd != "drc" {
+            let save = save_project(&mut ctx)?;
+            if let Some(obj) = res.as_object_mut() {
+                obj.insert("saved".into(), json!(save.revision));
+            }
+        }
+        Ok(res)
+    })();
+    match result {
+        Ok(v) => v,
+        Err(e) => json!({"ok": false, "error": e}),
+    }
+}
+
+fn read_http_request(stream: &mut TcpStream) -> Result<(String, String, Vec<u8>), String> {
+    let mut buf: Vec<u8> = Vec::new();
+    let mut tmp = [0u8; 4096];
+    let header_end;
+    loop {
+        let n = stream.read(&mut tmp).map_err(|e| e.to_string())?;
+        if n == 0 {
+            return Err("connection closed".into());
+        }
+        buf.extend_from_slice(&tmp[..n]);
+        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            header_end = pos + 4;
+            break;
+        }
+        if buf.len() > 128 * 1024 {
+            return Err("request header too large".into());
+        }
+    }
+    let header_text = String::from_utf8_lossy(&buf[..header_end]).to_string();
+    let mut lines = header_text.split("\r\n");
+    let request_line = lines.next().unwrap_or("");
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("").to_string();
+    let path = parts.next().unwrap_or("/").to_string();
+    let mut content_length = 0usize;
+    for line in lines {
+        if let Some((k, v)) = line.split_once(':') {
+            if k.trim().eq_ignore_ascii_case("content-length") {
+                content_length = v.trim().parse::<usize>().unwrap_or(0);
+            }
+        }
+    }
+    if content_length > 4 * 1024 * 1024 {
+        return Err("request body too large".into());
+    }
+    while buf.len() < header_end + content_length {
+        let n = stream.read(&mut tmp).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&tmp[..n]);
+    }
+    let body = buf[header_end..(header_end + content_length).min(buf.len())].to_vec();
+    Ok((method, path, body))
+}
+
+fn respond(stream: &mut TcpStream, status: u16, content_type: &str, body: &[u8]) {
+    let reason = match status {
+        200 => "OK",
+        204 => "No Content",
+        400 => "Bad Request",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        500 => "Internal Server Error",
+        _ => "OK",
+    };
+    let head = format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = stream.write_all(head.as_bytes());
+    let _ = stream.write_all(body);
+    let _ = stream.flush();
+}
+
+fn handle_client(mut stream: TcpStream, project_dir: &Path) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+    let (method, path, body) = match read_http_request(&mut stream) {
+        Ok(v) => v,
+        Err(_) => return,
+    };
+    let path_only = path.split('?').next().unwrap_or("/");
+    if method == "GET" && (path_only == "/" || path_only == "/index.html") {
+        respond(&mut stream, 200, "text/html; charset=utf-8", EDITOR_HTML.as_bytes());
+    } else if method == "GET" && path_only == "/api/health" {
+        let text = json!({"ok": true, "name": "sEDA", "version": env!("CARGO_PKG_VERSION")}).to_string();
+        respond(&mut stream, 200, "application/json; charset=utf-8", text.as_bytes());
+    } else if method == "GET" && path_only == "/api/state" {
+        match load_state(project_dir) {
+            Ok(v) => {
+                let text = v.to_string();
+                respond(&mut stream, 200, "application/json; charset=utf-8", text.as_bytes());
+            }
+            Err(e) => {
+                let text = json!({"ok": false, "error": e}).to_string();
+                respond(&mut stream, 200, "application/json; charset=utf-8", text.as_bytes());
+            }
+        }
+    } else if method == "POST" && path_only == "/api/command" {
+        match serde_json::from_slice::<Value>(&body) {
+            Ok(req) => {
+                let res = handle_command(project_dir, &req);
+                let text = res.to_string();
+                respond(&mut stream, 200, "application/json; charset=utf-8", text.as_bytes());
+            }
+            Err(e) => {
+                let text = json!({"ok": false, "error": format!("invalid JSON: {e}")}).to_string();
+                respond(&mut stream, 400, "application/json; charset=utf-8", text.as_bytes());
+            }
+        }
+    } else if method == "GET" && path_only == "/favicon.ico" {
+        respond(&mut stream, 204, "image/x-icon", &[]);
+    } else {
+        let text = json!({"ok": false, "error": "not found"}).to_string();
+        respond(&mut stream, 404, "application/json; charset=utf-8", text.as_bytes());
+    }
+}
+
+fn open_browser(url: &str) {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("cmd").args(["/C", "start", "", url]).spawn();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open").arg(url).spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    }
+}
+
+pub fn cmd_serve(project_dir: PathBuf, host: String, port: u16, no_open: bool) -> Result<i32, String> {
+    // Validate project before binding.
+    let _ = load_project(&project_dir)?;
+    let addr = format!("{host}:{port}");
+    let listener = TcpListener::bind(&addr).map_err(|e| format!("cannot bind {addr}: {e}"))?;
+    let url = format!("http://{host}:{port}/");
+    eprintln!("sEDA editor: {url} (project: {})", project_dir.display());
+    if !matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1") {
+        eprintln!("warning: binding to {host} exposes the editor beyond localhost; there is no authentication");
+    }
+    if !no_open {
+        open_browser(&url);
+    }
+    println!("{}", json!({"ok": true, "url": url, "project": project_dir, "host": host, "port": port}));
+    for incoming in listener.incoming() {
+        match incoming {
+            Ok(stream) => handle_client(stream, &project_dir),
+            Err(e) => eprintln!("warning: connection failed: {e}"),
+        }
+    }
+    Ok(0)
+}

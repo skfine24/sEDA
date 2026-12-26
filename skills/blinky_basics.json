@@ -1,0 +1,33 @@
+{
+  "schema": "seda-skill/1",
+  "id": "blinky-basics",
+  "version": "1.0.0",
+  "name": "MCU blinky basics",
+  "description": "Minimal 3.3V MCU + LED design: requires input header, LDO, decoupling/current-limit passives and an LED; keeps VCC short.",
+  "tags": ["mcu", "led", "power", "basic"],
+  "parts": {
+    "required": [
+      {"part_id": "Conn_01x02", "min_qty": 1, "role": "power input header"},
+      {"part_id": "AMS1117-3.3", "min_qty": 1, "role": "3.3V LDO"},
+      {"part_id": "C_0603", "min_qty": 2, "role": "input/output decoupling"},
+      {"part_id": "R_0603", "min_qty": 1, "role": "LED current limit"},
+      {"part_id": "LED_0603", "min_qty": 1, "role": "status LED"}
+    ]
+  },
+  "checks": [
+    {"type": "required_net", "net": "VCC"},
+    {"type": "required_net", "net": "GND"}
+  ],
+  "pcb": {
+    "net_weights": {"VCC": 2.0}
+  },
+  "notes": [
+    "Verify all built-in library MPNs and sourcing status before ordering.",
+    "Keep the LDO input/output capacitors close to the regulator."
+  ],
+  "checklist": [
+    "Decoupling capacitors placed near VCC/GND pins",
+    "LED series resistor matches desired current",
+    "Power input polarity marked on silkscreen"
+  ]
+}

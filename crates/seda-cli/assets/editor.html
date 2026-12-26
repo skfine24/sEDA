@@ -1,0 +1,552 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sEDA Editor</title>
+<style>
+  :root { color-scheme: dark; --bg:#0d1117; --panel:#161b22; --border:#30363d; --text:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --ok:#3fb950; --err:#f85149; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:13px; overflow:hidden; }
+  #app { display:flex; flex-direction:column; height:100%; }
+  header { display:flex; align-items:center; gap:8px; padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--border); flex-wrap:wrap; }
+  .brand { font-weight:700; color:var(--accent); margin-right:8px; }
+  .tabs { display:flex; gap:4px; }
+  button, select, input { background:#21262d; color:var(--text); border:1px solid var(--border); border-radius:5px; padding:4px 8px; font:inherit; }
+  button { cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.active { background:#1f6feb; border-color:#1f6feb; color:#fff; }
+  button.primary { background:#238636; border-color:#238636; }
+  .spacer { flex:1; }
+  main { display:flex; flex:1; min-height:0; }
+  #stage { position:relative; flex:1; min-width:0; background:#0b0f14; }
+  canvas { width:100%; height:100%; display:block; cursor:crosshair; }
+  aside { width:290px; background:var(--panel); border-left:1px solid var(--border); padding:10px; overflow:auto; display:flex; flex-direction:column; gap:10px; }
+  aside h3 { margin:4px 0; font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:0.04em; }
+  .row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .row label { color:var(--muted); min-width:54px; }
+  .grow { flex:1; min-width:0; }
+  #status { padding:5px 12px; background:var(--panel); border-top:1px solid var(--border); color:var(--muted); min-height:26px; white-space:pre-wrap; }
+  pre { margin:0; background:#0d1117; border:1px solid var(--border); border-radius:5px; padding:8px; overflow:auto; max-height:220px; font-size:11px; white-space:pre-wrap; word-break:break-word; }
+  .pill { padding:1px 6px; border-radius:10px; background:#21262d; color:var(--muted); font-size:11px; }
+  .pill.ok { color:var(--ok); } .pill.err { color:var(--err); }
+  .layer-dot { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:4px; vertical-align:middle; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <span class="brand">sEDA</span>
+    <div class="tabs">
+      <button id="tab-pcb" class="active" onclick="setTab('pcb')">PCB CAD</button>
+      <button id="tab-sch" onclick="setTab('sch')">Schematic</button>
+    </div>
+    <span class="pill" id="rev">rev -</span>
+    <span class="pill" id="counts"></span>
+    <span class="spacer"></span>
+    <button onclick="fitView()">Fit</button>
+    <button onclick="syncBoard()">Sync Board</button>
+    <button onclick="saveNow()" class="primary">Save</button>
+    <button onclick="checkDrc()">DRC / ERC</button>
+    <button onclick="refresh()">Reload</button>
+  </header>
+  <main>
+    <div id="stage">
+      <canvas id="canvas"></canvas>
+    </div>
+    <aside>
+      <div id="pcb-controls">
+        <h3>PCB Tool</h3>
+        <div class="row">
+          <button id="tool-select" class="active" onclick="setTool('select')">Select/Move</button>
+          <button id="tool-track" onclick="setTool('track')">Track</button>
+          <button id="tool-via" onclick="setTool('via')">Via</button>
+        </div>
+        <h3>Net / Layer</h3>
+        <div class="row"><label>Net</label><select id="net-select" class="grow"></select></div>
+        <div class="row"><label>Layer</label><select id="layer-select" class="grow"></select></div>
+        <div class="row"><label>Width</label><input id="track-width" class="grow" type="number" step="0.05" value="0.25"></div>
+        <div class="row"><button onclick="finishTrack()">Finish Track</button><button onclick="cancelDraw()">Cancel</button></div>
+        <div style="color:var(--muted);font-size:11px">Track: click points, double-click or right-click to finish. Via: click to place. Select: drag a footprint.</div>
+      </div>
+      <div id="sch-controls" style="display:none">
+        <h3>Schematic Tool</h3>
+        <div class="row">
+          <button id="schtool-select" class="active" onclick="setSchTool('select')">Select/Move</button>
+          <button id="schtool-wire" onclick="setSchTool('wire')">Wire</button>
+          <button id="schtool-label" onclick="setSchTool('label')">Label</button>
+        </div>
+        <div class="row"><label>Label</label><input id="label-name" class="grow" value="VCC"></div>
+        <div class="row"><label>Kind</label><select id="label-kind" class="grow"><option value="power">power</option><option value="local">local</option><option value="global">global</option></select></div>
+        <div class="row"><button onclick="finishWire()">Finish Wire</button><button onclick="cancelDraw()">Cancel</button></div>
+        <div style="color:var(--muted);font-size:11px">Wire: click points, double-click or right-click to finish. Label: click placement point. Select: drag a symbol.</div>
+      </div>
+      <h3>Inspect</h3>
+      <pre id="info">loading...</pre>
+      <h3>Check Result</h3>
+      <pre id="check-result">not run</pre>
+    </aside>
+  </main>
+  <div id="status">ready</div>
+</div>
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let state = null;
+let tab = 'pcb';
+let tool = 'select';
+let schTool = 'select';
+let view = { pcb: { scale: 12, tx: 40, ty: 40 }, sch: { scale: 4, tx: 40, ty: 40 } };
+let drag = null;
+let pendingTrack = [];
+let pendingWire = [];
+let mouseWorld = { x: 0, y: 0 };
+let dpr = window.devicePixelRatio || 1;
+
+const LAYER_COLORS = ['#e05252', '#4caf50', '#ff9800', '#ab47bc', '#26c6da', '#d4e157', '#ff7043', '#8d6e63'];
+function layerColor(name) {
+  if (name === 'F.Cu') return '#e05252';
+  if (name === 'B.Cu') return '#4d8bff';
+  const m = /^In(\d+)\.Cu$/.exec(name || '');
+  if (m) return LAYER_COLORS[(parseInt(m[1], 10) + 1) % LAYER_COLORS.length];
+  return '#aaa';
+}
+function setStatus(msg) { document.getElementById('status').textContent = msg; }
+function setTool(t) {
+  tool = t; pendingTrack = [];
+  for (const id of ['select', 'track', 'via']) document.getElementById('tool-' + id).classList.toggle('active', id === t);
+  setStatus('PCB tool: ' + t);
+}
+function setSchTool(t) {
+  schTool = t; pendingWire = [];
+  for (const id of ['select', 'wire', 'label']) document.getElementById('schtool-' + id).classList.toggle('active', id === t);
+  setStatus('Schematic tool: ' + t);
+}
+function setTab(t) {
+  tab = t;
+  document.getElementById('tab-pcb').classList.toggle('active', t === 'pcb');
+  document.getElementById('tab-sch').classList.toggle('active', t === 'sch');
+  document.getElementById('pcb-controls').style.display = t === 'pcb' ? '' : 'none';
+  document.getElementById('sch-controls').style.display = t === 'sch' ? '' : 'none';
+  cancelDraw();
+  fitView();
+}
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  const r = canvas.getBoundingClientRect();
+  canvas.width = Math.max(1, Math.round(r.width * dpr));
+  canvas.height = Math.max(1, Math.round(r.height * dpr));
+  draw();
+}
+window.addEventListener('resize', resize);
+
+function v() { return view[tab]; }
+function w2s(p) { const t = v(); return { x: p.x * t.scale + t.tx, y: p.y * t.scale + t.ty }; }
+function s2w(x, y) { const t = v(); return { x: (x - t.tx) / t.scale, y: (y - t.ty) / t.scale }; }
+function snap(p, step) { return { x: Math.round(p.x / step) * step, y: Math.round(p.y / step) * step }; }
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  return await r.json();
+}
+async function refresh() {
+  const res = await api('/api/state');
+  if (!res.ok) { setStatus('load failed: ' + res.error); return; }
+  state = res;
+  document.getElementById('rev').textContent = 'rev ' + (state.revision || '-').slice(0, 8);
+  const sb = state.schematic.stats, bb = state.board.summary;
+  document.getElementById('counts').textContent = `${sb.symbols} symbols · ${sb.nets} nets · ${bb.footprints} fps · ${bb.tracks} tracks · ${bb.vias} vias`;
+  populateControls();
+  updateInfo();
+  draw();
+  setStatus('loaded ' + state.name + ' (' + state.board.summary.layers + ' layers, ' + state.board.summary.layer_names.join(', ') + ')');
+}
+function populateControls() {
+  if (!state) return;
+  const nets = new Set();
+  for (const p of state.board.pad_copper || []) if (p.net) nets.add(p.net);
+  for (const t of state.board.tracks || []) if (t.net) nets.add(t.net);
+  for (const v of state.board.vias || []) if (v.net) nets.add(v.net);
+  const netSel = document.getElementById('net-select');
+  const curNet = netSel.value;
+  netSel.innerHTML = '';
+  for (const n of Array.from(nets).sort()) {
+    const o = document.createElement('option'); o.value = n; o.textContent = n; netSel.appendChild(o);
+  }
+  if (curNet && nets.has(curNet)) netSel.value = curNet;
+  const layerSel = document.getElementById('layer-select');
+  const curLayer = layerSel.value;
+  layerSel.innerHTML = '';
+  for (const l of state.board.layers || []) {
+    const o = document.createElement('option'); o.value = l.name; o.textContent = l.name; layerSel.appendChild(o);
+  }
+  if (curLayer) layerSel.value = curLayer;
+}
+function updateInfo() {
+  if (!state) return;
+  const s = state.schematic, b = state.board;
+  const info = {
+    project: state.name, revision: state.revision,
+    layers: b.summary.layers, layer_names: b.summary.layer_names,
+    outline_points: b.summary.outline_points,
+    footprints: b.summary.footprints, tracks: b.summary.tracks, vias: b.summary.vias,
+    schematic: s.stats,
+    erc: { ok: s.erc.ok, errors: s.erc.errors, warnings: s.erc.warnings, violations: s.erc.violations.slice(0, 8) },
+    applied_skills: (state.applied_skills || []).map(x => x.id + '@' + x.version)
+  };
+  document.getElementById('info').textContent = JSON.stringify(info, null, 2);
+}
+
+// ---------------- drawing ----------------
+function clearBg() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#0b0f14';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+function drawGrid(step, color) {
+  if (!state) return;
+  const r = canvas.getBoundingClientRect();
+  const tl = s2w(0, 0), br = s2w(r.width, r.height);
+  ctx.strokeStyle = color; ctx.lineWidth = 1;
+  const startX = Math.floor(tl.x / step) * step, startY = Math.floor(tl.y / step) * step;
+  if ((br.x - tl.x) / step > 300 || (br.y - tl.y) / step > 300) return;
+  ctx.beginPath();
+  for (let x = startX; x <= br.x; x += step) { const p = w2s({ x, y: 0 }); ctx.moveTo(p.x, 0); ctx.lineTo(p.x, r.height); }
+  for (let y = startY; y <= br.y; y += step) { const p = w2s({ x: 0, y }); ctx.moveTo(0, p.y); ctx.lineTo(r.width, p.y); }
+  ctx.stroke();
+}
+function poly(pts, close) {
+  if (!pts || !pts.length) return;
+  ctx.beginPath();
+  const p0 = w2s(pts[0]); ctx.moveTo(p0.x, p0.y);
+  for (let i = 1; i < pts.length; i++) { const p = w2s(pts[i]); ctx.lineTo(p.x, p.y); }
+  if (close) ctx.closePath();
+}
+function drawPcb() {
+  if (!state) return;
+  const b = state.board;
+  drawGrid(5, '#151c25');
+  const t = v();
+  // outline
+  if (b.outline && b.outline.length >= 3) {
+    poly(b.outline, true); ctx.fillStyle = '#0f2a22'; ctx.fill(); ctx.strokeStyle = '#f4c542'; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  for (const cut of b.cutouts || []) { if (cut.length >= 3) { poly(cut, true); ctx.fillStyle = '#0b0f14'; ctx.fill(); ctx.strokeStyle = '#f4c542'; ctx.lineWidth = 1; ctx.stroke(); } }
+  // courtyards + refs
+  for (const fp of b.footprints || []) {
+    if (fp.courtyard_world && fp.courtyard_world.length >= 3) {
+      poly(fp.courtyard_world, true); ctx.strokeStyle = '#6e7681'; ctx.lineWidth = 1; ctx.setLineDash([4, 3]); ctx.stroke(); ctx.setLineDash([]);
+    }
+    const s = w2s({ x: fp.x, y: fp.y });
+    ctx.fillStyle = '#e6edf3'; ctx.font = '11px monospace'; ctx.textAlign = 'center';
+    ctx.fillText(fp.reference + (fp.locked ? ' 🔒' : ''), s.x, s.y - 4);
+  }
+  // pads
+  for (const p of b.pad_copper || []) {
+    let color = '#d4a017';
+    if (p.smd) {
+      const lname = (b.layers.find(l => l.stack_index === (p.layers || [0])[0]) || {}).name || 'F.Cu';
+      color = layerColor(lname);
+    }
+    const c = w2s(p.center);
+    ctx.fillStyle = color; ctx.globalAlpha = 0.85;
+    if (p.is_circle) {
+      ctx.beginPath(); ctx.arc(c.x, c.y, Math.max(1, p.radius * t.scale), 0, Math.PI * 2); ctx.fill();
+    } else if (p.polygon && p.polygon.length >= 3) {
+      poly(p.polygon, true); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = '#ffffff55'; ctx.lineWidth = 0.6; if (!p.is_circle && p.polygon && p.polygon.length >= 3) ctx.stroke();
+    if (!p.smd && p.drill_mm > 0) { ctx.beginPath(); ctx.arc(c.x, c.y, Math.max(0.5, p.drill_mm / 2 * t.scale), 0, Math.PI * 2); ctx.fillStyle = '#0b0f14'; ctx.fill(); }
+  }
+  // tracks
+  for (const tr of b.tracks || []) {
+    if (!tr.points || tr.points.length < 2) continue;
+    const lname = (b.layers.find(l => l.stack_index === tr.layer) || {}).name || 'F.Cu';
+    poly(tr.points, false); ctx.strokeStyle = layerColor(lname); ctx.lineWidth = Math.max(1, tr.width * t.scale); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke();
+  }
+  // vias
+  for (const via of b.vias || []) {
+    const c = w2s({ x: via.x, y: via.y });
+    ctx.beginPath(); ctx.arc(c.x, c.y, Math.max(1.5, via.diameter / 2 * t.scale), 0, Math.PI * 2);
+    ctx.fillStyle = '#c0c6d0'; ctx.fill(); ctx.strokeStyle = '#0b0f14'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(c.x, c.y, Math.max(0.5, via.drill / 2 * t.scale), 0, Math.PI * 2); ctx.fillStyle = '#0b0f14'; ctx.fill();
+  }
+  // zones (outline)
+  for (const z of b.zones || []) {
+    if (z.polygon && z.polygon.length >= 3) { poly(z.polygon, true); ctx.strokeStyle = '#f4c54266'; ctx.setLineDash([6, 4]); ctx.stroke(); ctx.setLineDash([]); }
+  }
+  // pending track
+  if (pendingTrack.length) {
+    const pts = pendingTrack.concat([mouseWorld]);
+    poly(pts, false); ctx.strokeStyle = '#ffffffaa'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 3]); ctx.stroke(); ctx.setLineDash([]);
+    for (const p of pendingTrack) { const s = w2s(p); ctx.beginPath(); ctx.arc(s.x, s.y, 3, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); }
+  }
+  if (drag && drag.kind === 'footprint' && drag.moved && drag.dx !== undefined) {
+    const fp = drag.fp;
+    const s = w2s({ x: fp.x + drag.dx, y: fp.y + drag.dy });
+    ctx.strokeStyle = '#58a6ff'; ctx.lineWidth = 2; ctx.strokeRect(s.x - 15, s.y - 10, 30, 20);
+  }
+}
+function drawSch() {
+  if (!state) return;
+  const s = state.schematic;
+  drawGrid(5, '#151c25');
+  for (const w of s.wires || []) {
+    if (!w.points || w.points.length < 2) continue;
+    poly(w.points, false); ctx.strokeStyle = '#2ecc71'; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.stroke();
+  }
+  for (const j of s.junctions || []) {
+    const p = w2s(j); ctx.beginPath(); ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2); ctx.fillStyle = '#2ecc71'; ctx.fill();
+  }
+  for (const nc of s.no_connects || []) {
+    const p = w2s(nc); ctx.strokeStyle = '#4d8bff'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(p.x - 4, p.y - 4); ctx.lineTo(p.x + 4, p.y + 4); ctx.moveTo(p.x + 4, p.y - 4); ctx.lineTo(p.x - 4, p.y + 4); ctx.stroke();
+  }
+  for (const sym of s.symbols || []) {
+    const bw = sym.body_world;
+    if (!bw) continue;
+    const p0 = w2s({ x: bw[0], y: bw[1] }), p1 = w2s({ x: bw[2], y: bw[3] });
+    ctx.fillStyle = sym.dnp ? '#3a2323' : '#2a2113'; ctx.strokeStyle = '#d1873a'; ctx.lineWidth = 2;
+    ctx.fillRect(p0.x, p0.y, p1.x - p0.x, p1.y - p0.y);
+    ctx.strokeRect(p0.x, p0.y, p1.x - p0.x, p1.y - p0.y);
+    for (const pin of sym.pins || []) {
+      const p = w2s(pin);
+      ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, Math.PI * 2); ctx.fillStyle = '#d1873a'; ctx.fill();
+      ctx.fillStyle = '#c9d1d9'; ctx.font = '9px monospace'; ctx.textAlign = 'left';
+      ctx.fillText(pin.number, p.x + 4, p.y - 3);
+      if (pin.name && pin.name !== '~' && pin.name !== pin.number) ctx.fillText(pin.name, p.x + 4, p.y + 9);
+    }
+    ctx.fillStyle = '#e6edf3'; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center';
+    ctx.fillText(sym.reference, (p0.x + p1.x) / 2, p0.y - 6);
+    ctx.font = '11px monospace'; ctx.fillStyle = '#b6c2cf';
+    ctx.fillText(sym.value || '', (p0.x + p1.x) / 2, (p0.y + p1.y) / 2 + 4);
+  }
+  for (const l of s.labels || []) {
+    const p = w2s(l);
+    ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+    ctx.fillStyle = l.kind === 'power' ? '#ff5c7a' : (l.kind === 'global' ? '#b07cff' : '#58a6ff'); ctx.fill();
+    ctx.font = '11px monospace'; ctx.textAlign = 'left'; ctx.fillText(l.name, p.x + 6, p.y - 4);
+  }
+  if (pendingWire.length) {
+    const pts = pendingWire.concat([mouseWorld]);
+    poly(pts, false); ctx.strokeStyle = '#ffffffaa'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 3]); ctx.stroke(); ctx.setLineDash([]);
+  }
+}
+function draw() {
+  clearBg();
+  if (tab === 'pcb') drawPcb(); else drawSch();
+}
+function boardBBox() {
+  const b = state.board;
+  if (b.outline && b.outline.length) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of b.outline) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+    return [x0, y0, x1, y1];
+  }
+  const bb = b.summary.bbox;
+  return bb || [0, 0, 60, 40];
+}
+function schBBox() {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const add = (x, y) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
+  for (const s of state.schematic.symbols || []) {
+    if (s.body_world) { add(s.body_world[0], s.body_world[1]); add(s.body_world[2], s.body_world[3]); }
+    else add(s.x - 10, s.y - 10);
+  }
+  for (const w of state.schematic.wires || []) for (const p of w.points || []) add(p.x, p.y);
+  for (const l of state.schematic.labels || []) add(l.x, l.y);
+  if (!isFinite(x0)) return [0, 0, 160, 100];
+  return [x0, y0, x1, y1];
+}
+function fitView() {
+  const r = canvas.getBoundingClientRect();
+  const bb = tab === 'pcb' ? boardBBox() : schBBox();
+  const w = Math.max(1, bb[2] - bb[0]), h = Math.max(1, bb[3] - bb[1]);
+  const pad = 40;
+  const scale = Math.max(0.5, Math.min((r.width - pad * 2) / w, (r.height - pad * 2) / h));
+  view[tab] = { scale, tx: pad - bb[0] * scale + (r.width - pad * 2 - w * scale) / 2, ty: pad - bb[1] * scale + (r.height - pad * 2 - h * scale) / 2 };
+  draw();
+}
+
+// ---------------- interaction ----------------
+function evPos(e) {
+  const r = canvas.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+function pointInPoly(pt, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j];
+    if (((a.y > pt.y) !== (b.y > pt.y)) && (pt.x < (b.x - a.x) * (pt.y - a.y) / ((b.y - a.y) || 1e-30) + a.x)) inside = !inside;
+  }
+  return inside;
+}
+function hitFootprint(w) {
+  if (!state) return null;
+  for (const fp of (state.board.footprints || []).slice().reverse()) {
+    if (fp.courtyard_world && fp.courtyard_world.length >= 3 && pointInPoly(w, fp.courtyard_world)) return fp;
+    if (Math.hypot(w.x - fp.x, w.y - fp.y) < 2.5) return fp;
+  }
+  return null;
+}
+function hitSymbol(w) {
+  if (!state) return null;
+  for (const sym of (state.schematic.symbols || []).slice().reverse()) {
+    const bw = sym.body_world;
+    if (bw && w.x >= bw[0] - 0.5 && w.x <= bw[2] + 0.5 && w.y >= bw[1] - 0.5 && w.y <= bw[3] + 0.5) return sym;
+    if (Math.hypot(w.x - sym.x, w.y - sym.y) < 4) return sym;
+  }
+  return null;
+}
+async function command(payload, okMsg) {
+  setStatus('sending ' + payload.cmd + '...');
+  const res = await api('/api/command', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  if (!res.ok) { setStatus('error: ' + (res.error || 'command failed')); document.getElementById('check-result').textContent = JSON.stringify(res, null, 2); return false; }
+  setStatus(okMsg || (payload.cmd + ' ok' + (res.saved ? ' (rev ' + res.saved.slice(0, 8) + ')' : '')));
+  await refresh();
+  return true;
+}
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const p = evPos(e); const t = v();
+  const before = s2w(p.x, p.y);
+  const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+  t.scale = Math.max(0.5, Math.min(400, t.scale * factor));
+  t.tx = p.x - before.x * t.scale; t.ty = p.y - before.y * t.scale;
+  draw();
+}, { passive: false });
+canvas.addEventListener('mousemove', (e) => {
+  const p = evPos(e);
+  mouseWorld = s2w(p.x, p.y);
+  if (drag) {
+    if (drag.kind === 'pan') {
+      const t = v(); t.tx += e.movementX; t.ty += e.movementY; draw(); return;
+    }
+    const w = mouseWorld;
+    const dx = w.x - drag.startW.x, dy = w.y - drag.startW.y;
+    if (Math.abs(dx) + Math.abs(dy) > 0.2) drag.moved = true;
+    drag.dx = dx; drag.dy = dy;
+    if (drag.kind === 'symbol') {
+      drag.sym.x = drag.sym.ox + dx; drag.sym.y = drag.sym.oy + dy;
+      const bw = drag.sym.body_world;
+      if (bw) { for (let i = 0; i < 4; i++) { drag.sym.body_world[i] = drag.sym.origBw[i] + (i % 2 === 0 ? dx : dy); } }
+      for (let i = 0; i < (drag.sym.pins || []).length; i++) { drag.sym.pins[i].x = drag.origPins[i].x + dx; drag.sym.pins[i].y = drag.origPins[i].y + dy; }
+    }
+    draw();
+    return;
+  }
+  if ((tab === 'pcb' && tool === 'track' && pendingTrack.length) || (tab === 'sch' && schTool === 'wire' && pendingWire.length)) draw();
+});
+canvas.addEventListener('mousedown', (e) => {
+  if (e.button === 1 || (e.button === 0 && e.shiftKey)) {
+    drag = { kind: 'pan' }; e.preventDefault(); return;
+  }
+  const p = evPos(e);
+  let w = s2w(p.x, p.y);
+  if (tab === 'pcb') {
+    if (tool === 'select') {
+      const fp = hitFootprint(w);
+      if (fp) { drag = { kind: 'footprint', fp, startW: w, dx: 0, dy: 0, moved: false }; }
+    } else if (tool === 'track') {
+      w = snap(w, 0.25);
+      if (e.detail >= 2) { finishTrack(); return; }
+      pendingTrack.push(w); draw(); setStatus('track point ' + pendingTrack.length + ' at ' + w.x + ',' + w.y);
+    } else if (tool === 'via') {
+      w = snap(w, 0.25);
+      placeVia(w);
+    }
+  } else {
+    if (schTool === 'select') {
+      const sym = hitSymbol(w);
+      if (sym) {
+        drag = { kind: 'symbol', sym, startW: w, ox: sym.x, oy: sym.y, origBw: (sym.body_world || []).slice(), origPins: (sym.pins || []).map(q => ({ x: q.x, y: q.y })), dx: 0, dy: 0, moved: false };
+      }
+    } else if (schTool === 'wire') {
+      if (e.detail >= 2) { finishWire(); return; }
+      pendingWire.push(w); draw(); setStatus('wire point ' + pendingWire.length);
+    } else if (schTool === 'label') {
+      const name = document.getElementById('label-name').value.trim();
+      const kind = document.getElementById('label-kind').value;
+      if (!name) { setStatus('label name is empty'); return; }
+      w = snap(w, 1.0);
+      command({ cmd: 'add_label', name, x: w.x, y: w.y, kind }, 'label ' + name + ' added');
+    }
+  }
+});
+canvas.addEventListener('mouseup', async (e) => {
+  if (!drag) return;
+  const d = drag;
+  if (d.kind === 'footprint') {
+    drag = null;
+    if (d.moved) {
+      const nx = Math.round((d.fp.x + d.dx) * 1000) / 1000, ny = Math.round((d.fp.y + d.dy) * 1000) / 1000;
+      await command({ cmd: 'move_footprint', reference: d.fp.reference, x: nx, y: ny }, 'moved ' + d.fp.reference + ' to ' + nx + ',' + ny);
+    } else draw();
+  } else if (d.kind === 'symbol') {
+    drag = null;
+    if (d.moved) {
+      const nx = Math.round((d.ox + d.dx) * 1000) / 1000, ny = Math.round((d.oy + d.dy) * 1000) / 1000;
+      await command({ cmd: 'move_symbol', reference: d.sym.reference, x: nx, y: ny }, 'moved ' + d.sym.reference);
+    } else draw();
+  } else if (d.kind === 'pan') {
+    drag = null;
+  }
+});
+canvas.addEventListener('dblclick', (e) => { e.preventDefault(); if (tab === 'pcb') finishTrack(); else finishWire(); });
+canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); if (tab === 'pcb') finishTrack(); else finishWire(); });
+
+async function finishTrack() {
+  if (pendingTrack.length < 2) { pendingTrack = []; draw(); return; }
+  const net = document.getElementById('net-select').value;
+  const layer = document.getElementById('layer-select').value;
+  const width = parseFloat(document.getElementById('track-width').value);
+  if (!net) { setStatus('select a net first'); return; }
+  const pts = pendingTrack.slice();
+  pendingTrack = [];
+  await command({ cmd: 'add_track', net, layer, width: isFinite(width) ? width : undefined, points: pts.map(p => [p.x, p.y]) }, 'track added on ' + layer + ' (' + net + ')');
+}
+async function finishWire() {
+  if (pendingWire.length < 2) { pendingWire = []; draw(); return; }
+  const pts = pendingWire.slice(); pendingWire = [];
+  await command({ cmd: 'add_wire', points: pts.map(p => [p.x, p.y]) }, 'wire added');
+}
+async function placeVia(w) {
+  const net = document.getElementById('net-select').value;
+  if (!net) { setStatus('select a net first'); return; }
+  await command({ cmd: 'add_via', net, x: w.x, y: w.y }, 'via added (' + net + ')');
+}
+function cancelDraw() { pendingTrack = []; pendingWire = []; drag = null; draw(); }
+async function syncBoard() {
+  await command({ cmd: 'sync_board' }, 'board synced from schematic');
+}
+async function saveNow() {
+  await command({ cmd: 'save' }, 'saved native + KiCad files');
+}
+async function checkDrc() {
+  setStatus('running DRC...');
+  if (tab === 'pcb') {
+    const res = await api('/api/command', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cmd: 'check' }) });
+    document.getElementById('check-result').textContent = JSON.stringify(res, null, 2);
+    setStatus(res.ok ? 'native PCB DRC passed' : 'native PCB DRC reported errors');
+    updateInfo();
+  } else {
+    await refresh();
+    const erc = state ? state.schematic.erc : null;
+    document.getElementById('check-result').textContent = JSON.stringify(erc, null, 2);
+    setStatus(erc && erc.ok ? 'ERC passed' : 'ERC reported errors');
+  }
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && tab === 'pcb') finishTrack();
+  if (e.key === 'Enter' && tab === 'sch') finishWire();
+  if (e.key === 'Escape') cancelDraw();
+});
+resize();
+refresh().then(() => fitView());
+</script>
+</body>
+</html>

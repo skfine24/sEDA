@@ -1,0 +1,1536 @@
+//! `seda` CLI: AI-first schematic, BOM, PCB CAD, sPCB routing bridge,
+//! native Gerber export, embedded Web editor and MCP server.
+#![recursion_limit = "512"]
+
+mod mcp;
+mod ops;
+mod project;
+mod serve;
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+use clap::{Args, Parser, Subcommand};
+use serde_json::{json, Value};
+use seda_bom::{bom_to_csv, bom_to_markdown, build_bom, BomOptions};
+use seda_cad::{
+    add_board_text, add_track, add_via, add_zone, board_summary, import_spcb_plans,
+    move_footprint, render_board_svg, run_drc, set_copper_layers, set_outline_rect, sync_board,
+};
+use seda_core::{PartDef, Project};
+use seda_gerber::export_gerber;
+use seda_kicad::{write_kicad_pcb, write_kicad_pro};
+use seda_library::Library;
+use seda_schematic::{extract_netlist, placed_pins, render_schematic_svg, run_erc};
+use seda_skills::{
+    add_skill_file, apply_skill, builtin_skills, check_skills, disable_skill, load_enabled_skills,
+    load_index, load_skill_file, merged_pcb, remove_skill,
+};
+
+use project::{load_library, load_project, safe_stem, save_if_enabled, save_project, ProjectCtx};
+
+#[derive(Parser)]
+#[command(
+    name = "seda",
+    version,
+    about = "sEDA: AI-first schematic, BOM, PCB CAD editor with KiCad-compatible output, Gerber export and sPCB routing"
+)]
+struct Cli {
+    /// Project directory or `<name>.seda.json` file.
+    #[arg(long, global = true, default_value = ".")]
+    project: PathBuf,
+    /// Mutating commands do not auto-save when set (use `seda save` later).
+    #[arg(long, global = true)]
+    no_save: bool,
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Subcommand)]
+enum Commands {
+    /// Report environment, tool paths and capabilities.
+    Doctor,
+    /// Create a new sEDA project directory.
+    New(NewArgs),
+    /// Show project summary.
+    Info,
+    /// Save native project + KiCad-compatible mirror + derived reports.
+    Save,
+    /// Component library commands.
+    Lib(LibArgs),
+    /// Schematic capture commands.
+    Sch(SchArgs),
+    /// Run electrical rule checks.
+    Erc,
+    /// Print the extracted netlist.
+    Netlist,
+    /// Generate bill of materials.
+    Bom(BomArgs),
+    /// PCB CAD commands.
+    Board(BoardArgs),
+    /// Design skill library commands.
+    Skill(SkillArgs),
+    /// Route the board through the sPCB-Routing engine.
+    Route(RouteArgs),
+    /// Export Gerber and Excellon files natively.
+    Gerber(GerberArgs),
+    /// Serve the embedded Web schematic/PCB editor.
+    Serve(ServeArgs),
+    /// Run the dedicated MCP stdio server.
+    Mcp,
+}
+
+#[derive(Args)]
+struct NewArgs {
+    dir: PathBuf,
+    #[arg(long)]
+    name: Option<String>,
+    #[arg(long, default_value_t = 2)]
+    layers: usize,
+    #[arg(long, default_value_t = 60.0)]
+    width: f64,
+    #[arg(long, default_value_t = 40.0)]
+    height: f64,
+}
+
+#[derive(Args)]
+struct LibArgs {
+    #[command(subcommand)]
+    cmd: LibCmd,
+}
+
+#[derive(Subcommand)]
+enum LibCmd {
+    List {
+        #[arg(long)]
+        query: Option<String>,
+    },
+    Search {
+        query: String,
+    },
+    Show {
+        id: String,
+    },
+    Lint {
+        #[arg(long)]
+        part: Option<String>,
+    },
+    Add {
+        file: PathBuf,
+    },
+}
+
+#[derive(Args)]
+struct SchArgs {
+    #[command(subcommand)]
+    cmd: SchCmd,
+}
+
+#[derive(Subcommand)]
+enum SchCmd {
+    Describe,
+    Pins {
+        #[arg(long = "ref")]
+        reference: Option<String>,
+    },
+    AddPart {
+        #[arg(long)]
+        part: String,
+        #[arg(long = "ref")]
+        reference: Option<String>,
+        #[arg(long)]
+        value: Option<String>,
+        #[arg(long)]
+        footprint: Option<String>,
+        #[arg(long)]
+        x: Option<f64>,
+        #[arg(long)]
+        y: Option<f64>,
+        #[arg(long, default_value_t = 0.0)]
+        rotation: f64,
+    },
+    Connect {
+        #[arg(long = "from")]
+        from: String,
+        #[arg(long = "to")]
+        to: String,
+    },
+    Wire {
+        #[arg(long)]
+        points: String,
+    },
+    AddLabel {
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        at: Option<String>,
+        #[arg(long = "at-pin")]
+        at_pin: Option<String>,
+        #[arg(long, default_value = "local")]
+        kind: String,
+    },
+    AddJunction {
+        #[arg(long)]
+        at: String,
+    },
+    AddNc {
+        #[arg(long)]
+        at: String,
+    },
+    Move {
+        #[arg(long = "ref")]
+        reference: String,
+        #[arg(long)]
+        x: Option<f64>,
+        #[arg(long)]
+        y: Option<f64>,
+        #[arg(long)]
+        rotation: Option<f64>,
+    },
+    Set {
+        #[arg(long = "ref")]
+        reference: String,
+        #[arg(long)]
+        value: Option<String>,
+        #[arg(long)]
+        footprint: Option<String>,
+        #[arg(long)]
+        dnp: Option<bool>,
+        #[arg(long)]
+        locked: Option<bool>,
+    },
+    Render {
+        #[arg(long)]
+        out: PathBuf,
+    },
+}
+
+#[derive(Args)]
+struct BomArgs {
+    #[arg(long)]
+    format: Option<String>,
+    #[arg(long)]
+    out: Option<PathBuf>,
+    #[arg(long)]
+    require_verified: bool,
+}
+
+#[derive(Args)]
+struct BoardArgs {
+    #[command(subcommand)]
+    cmd: BoardCmd,
+}
+
+#[derive(Subcommand)]
+enum BoardCmd {
+    Sync,
+    Describe,
+    Setup {
+        /// Outline rectangle as `x0,y0,x1,y1` mm.
+        #[arg(long)]
+        outline: Option<String>,
+        #[arg(long)]
+        layers: Option<usize>,
+        #[arg(long)]
+        thickness: Option<f64>,
+    },
+    Move {
+        reference: String,
+        #[arg(long)]
+        x: Option<f64>,
+        #[arg(long)]
+        y: Option<f64>,
+        #[arg(long)]
+        rotation: Option<f64>,
+        #[arg(long)]
+        side: Option<String>,
+        #[arg(long)]
+        lock: bool,
+        #[arg(long)]
+        unlock: bool,
+    },
+    AddTrack {
+        #[arg(long)]
+        net: String,
+        #[arg(long)]
+        layer: String,
+        #[arg(long)]
+        width: Option<f64>,
+        #[arg(long)]
+        points: String,
+    },
+    AddVia {
+        #[arg(long)]
+        net: String,
+        #[arg(long)]
+        x: f64,
+        #[arg(long)]
+        y: f64,
+        #[arg(long)]
+        diameter: Option<f64>,
+        #[arg(long)]
+        drill: Option<f64>,
+    },
+    RemoveTrack {
+        id: String,
+    },
+    RemoveVia {
+        id: String,
+    },
+    AddZone {
+        #[arg(long)]
+        net: String,
+        #[arg(long)]
+        layers: String,
+        #[arg(long)]
+        polygon: String,
+        #[arg(long)]
+        keepout: bool,
+        #[arg(long)]
+        clearance: Option<f64>,
+    },
+    AddText {
+        #[arg(long)]
+        text: String,
+        #[arg(long)]
+        x: f64,
+        #[arg(long)]
+        y: f64,
+        #[arg(long)]
+        layer: Option<String>,
+        #[arg(long)]
+        size: Option<f64>,
+    },
+    ImportPlan {
+        #[arg(long)]
+        placement: Option<PathBuf>,
+        #[arg(long)]
+        route: Option<PathBuf>,
+    },
+    Check {
+        #[arg(long)]
+        strict: bool,
+    },
+    Render {
+        #[arg(long)]
+        out: PathBuf,
+    },
+}
+
+#[derive(Args)]
+struct SkillArgs {
+    #[command(subcommand)]
+    cmd: SkillCmd,
+}
+
+#[derive(Subcommand)]
+enum SkillCmd {
+    List,
+    Show { id: String },
+    Add { file: PathBuf },
+    Apply { id: String },
+    Disable { id: String },
+    Remove { id: String },
+    Check,
+}
+
+#[derive(Args)]
+struct RouteArgs {
+    /// Use `spcb optimize` (multi-strategy) instead of `spcb plan`.
+    #[arg(long)]
+    optimize: bool,
+    /// Let sPCB run placement before routing (`spcb plan --stage all`).
+    #[arg(long)]
+    place: bool,
+    #[arg(long)]
+    seed: Option<u64>,
+    #[arg(long)]
+    grid: Option<f64>,
+    #[arg(long)]
+    passes: Option<usize>,
+    #[arg(long)]
+    attempts: Option<usize>,
+    #[arg(long)]
+    via_cost: Option<f64>,
+    #[arg(long)]
+    via_costs: Option<String>,
+    /// Per-net placement/routing weight, repeatable: `--net-weight RF=4.0`.
+    #[arg(long = "net-weight", value_name = "NET=WEIGHT")]
+    net_weights: Vec<String>,
+    #[arg(long)]
+    neck_down_width: Option<f64>,
+    #[arg(long)]
+    auto_neck_down: bool,
+    #[arg(long, default_value = "completion")]
+    objective: String,
+    #[arg(long)]
+    neck_caps: Option<String>,
+    /// Explicit path to the spcb executable (default: SPCB_BIN / PATH / sibling workspace).
+    #[arg(long)]
+    spcb: Option<PathBuf>,
+    /// Also run kicad-cli DRC on the saved `.kicad_pcb` when KiCad is installed.
+    #[arg(long)]
+    drc: bool,
+}
+
+#[derive(Args)]
+struct GerberArgs {
+    #[arg(long)]
+    out: Option<PathBuf>,
+}
+
+#[derive(Args)]
+struct ServeArgs {
+    #[arg(long, default_value_t = 8765)]
+    port: u16,
+    #[arg(long, default_value = "127.0.0.1")]
+    host: String,
+    #[arg(long)]
+    no_open: bool,
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match dispatch(cli) {
+        Ok(code) => ExitCode::from(code.clamp(0, 255) as u8),
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn print_json<T: serde::Serialize>(value: &T) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
+    println!("{text}");
+    Ok(())
+}
+
+fn dispatch(cli: Cli) -> Result<i32, String> {
+    match cli.command {
+        Commands::Doctor => cmd_doctor(&cli.project),
+        Commands::New(a) => cmd_new(a),
+        Commands::Info => cmd_info(&cli.project),
+        Commands::Save => {
+            let mut ctx = load_project(&cli.project)?;
+            let report = save_project(&mut ctx)?;
+            print_json(&report)?;
+            Ok(0)
+        }
+        Commands::Lib(a) => cmd_lib(&cli.project, a),
+        Commands::Sch(a) => cmd_sch(&cli.project, a, cli.no_save),
+        Commands::Erc => cmd_erc(&cli.project),
+        Commands::Netlist => cmd_netlist(&cli.project),
+        Commands::Bom(a) => cmd_bom(&cli.project, a),
+        Commands::Board(a) => cmd_board(&cli.project, a, cli.no_save),
+        Commands::Skill(a) => cmd_skill(&cli.project, a),
+        Commands::Route(a) => cmd_route(&cli.project, a),
+        Commands::Gerber(a) => cmd_gerber(&cli.project, a),
+        Commands::Serve(a) => {
+            let ctx = load_project(&cli.project)?;
+            serve::cmd_serve(ctx.dir, a.host, a.port, a.no_open)
+        }
+        Commands::Mcp => Ok(mcp::cmd_mcp()),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Doctor / info / new
+// ---------------------------------------------------------------------------
+
+fn find_spcb(override_path: Option<&Path>) -> Option<PathBuf> {
+    if let Some(p) = override_path {
+        if p.is_file() {
+            return Some(p.to_path_buf());
+        }
+    }
+    if let Ok(v) = std::env::var("SPCB_BIN") {
+        let p = PathBuf::from(v.trim());
+        if !v.trim().is_empty() && p.is_file() {
+            return Some(p);
+        }
+    }
+    let exe_name = if cfg!(windows) { "spcb.exe" } else { "spcb" };
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            // Same directory next to seda
+            let sibling = dir.join(exe_name);
+            if sibling.is_file() {
+                return Some(sibling);
+            }
+            // Sibling workspace (C:\MCP\sEDA + C:\MCP\sPCB-Routing, generic relative)
+            let ws = dir.join("..").join("..").join("..").join("sPCB-Routing");
+            for rel in [
+                PathBuf::from("target").join("release").join(exe_name),
+                PathBuf::from("target").join("debug").join(exe_name),
+            ] {
+                let p = ws.join(&rel);
+                if p.is_file() {
+                    return Some(p);
+                }
+            }
+        }
+    }
+    if let Ok(cur) = std::env::current_dir() {
+        for base in [cur.join("sPCB-Routing"), cur.join("..").join("sPCB-Routing")] {
+            for rel in [
+                PathBuf::from("target").join("release").join(exe_name),
+                PathBuf::from("target").join("debug").join(exe_name),
+            ] {
+                let p = base.join(&rel);
+                if p.is_file() {
+                    return Some(p);
+                }
+            }
+        }
+    }
+    if let Ok(path_var) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let p = dir.join(exe_name);
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+fn find_kicad_cli() -> Option<PathBuf> {
+    let exe = if cfg!(windows) { "kicad-cli.exe" } else { "kicad-cli" };
+    let mut candidates = Vec::new();
+    if let Ok(v) = std::env::var("KICAD_CLI") {
+        if !v.trim().is_empty() {
+            candidates.push(PathBuf::from(v.trim()));
+        }
+    }
+    if let Ok(path_var) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            candidates.push(dir.join(exe));
+        }
+    }
+    if cfg!(windows) {
+        let pf = std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into());
+        let root = Path::new(&pf).join("KiCad");
+        if let Ok(entries) = std::fs::read_dir(&root) {
+            let mut dirs: Vec<PathBuf> = entries
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.is_dir())
+                .collect();
+            let version_key = |p: &Path| -> (u64, u64) {
+                let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+                let mut it = name.split(|c: char| !c.is_ascii_digit());
+                let a = it.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+                let b = it.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+                (a, b)
+            };
+            dirs.sort_by(|a, b| version_key(b).cmp(&version_key(a)));
+            for d in dirs {
+                candidates.push(d.join("bin").join(exe));
+            }
+        }
+    }
+    for p in [
+        "/usr/bin/kicad-cli",
+        "/usr/local/bin/kicad-cli",
+        "/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli",
+    ] {
+        candidates.push(PathBuf::from(p));
+    }
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+fn cmd_doctor(project: &Path) -> Result<i32, String> {
+    let spcb = find_spcb(None);
+    let kicad = find_kicad_cli();
+    let project_info = match load_project(project) {
+        Ok(ctx) => json!({
+            "loaded": true,
+            "dir": ctx.dir,
+            "native": ctx.native_path,
+            "name": ctx.project.name,
+            "revision": ctx.project.revision,
+        }),
+        Err(e) => json!({"loaded": false, "error": e}),
+    };
+    let value = json!({
+        "ok": true,
+        "name": "sEDA",
+        "version": env!("CARGO_PKG_VERSION"),
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "native_schema": seda_core::SCHEMA_VERSION,
+        "project": project_info,
+        "spcb": spcb.as_ref().map(|p| p.to_string_lossy().to_string()),
+        "kicad_cli": kicad.as_ref().map(|p| p.to_string_lossy().to_string()),
+        "kicad_optional": true,
+        "capabilities": {
+            "schematic": true,
+            "erc": true,
+            "bom": true,
+            "pcb_cad": true,
+            "native_project": true,
+            "kicad_compatible_export": ["kicad_pcb", "kicad_sch", "kicad_pro"],
+            "gerber": true,
+            "excellon": true,
+            "spcb_route": spcb.is_some(),
+            "mcp": true,
+            "web_editor": true,
+            "skills": true,
+            "cross_platform": ["windows", "macos", "linux"]
+        },
+        "env": {
+            "SEDA_HOME": std::env::var("SEDA_HOME").ok(),
+            "SPCB_BIN": std::env::var("SPCB_BIN").ok(),
+            "KICAD_CLI": std::env::var("KICAD_CLI").ok(),
+        }
+    });
+    print_json(&value)?;
+    Ok(0)
+}
+
+fn cmd_new(args: NewArgs) -> Result<i32, String> {
+    let dir = &args.dir;
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    // reject if a project already exists
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for e in entries.flatten() {
+            if e.path()
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(|n| n.ends_with(".seda.json"))
+                .unwrap_or(false)
+            {
+                return Err(format!("project already exists in {}", dir.display()));
+            }
+        }
+    }
+    let name = args.name.unwrap_or_else(|| {
+        dir.file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("project")
+            .to_string()
+    });
+    if name.trim().is_empty() {
+        return Err("project name must not be empty".into());
+    }
+    let mut project = Project::new(&name);
+    project.board.set_copper_count(args.layers)?;
+    set_outline_rect(&mut project, 0.0, 0.0, args.width, args.height)?;
+    project.notes.push("Created by sEDA".into());
+    let stem = safe_stem(&name);
+    let native_path = dir.join(format!("{stem}.seda.json"));
+    std::fs::create_dir_all(dir.join(".seda").join("skills"))
+        .map_err(|e| format!("cannot create .seda/skills: {e}"))?;
+    let mut ctx = ProjectCtx {
+        dir: dir.to_path_buf(),
+        native_path,
+        project,
+    };
+    let report = save_project(&mut ctx)?;
+    print_json(&json!({
+        "ok": true,
+        "dir": ctx.dir,
+        "name": ctx.project.name,
+        "layers": ctx.project.board.copper_count(),
+        "outline": ctx.project.board.outline,
+        "save": report,
+    }))?;
+    Ok(0)
+}
+
+fn cmd_info(project_path: &Path) -> Result<i32, String> {
+    let ctx = load_project(project_path)?;
+    let library = load_library(&ctx)?;
+    let netlist = extract_netlist(&ctx.project, &library);
+    let erc = run_erc(&ctx.project, &library);
+    let bom = build_bom(&ctx.project, &library, &BomOptions::default());
+    let stem = safe_stem(&ctx.project.name);
+    let value = json!({
+        "ok": true,
+        "name": ctx.project.name,
+        "revision": ctx.project.revision,
+        "dir": ctx.dir,
+        "native_file": ctx.native_path,
+        "kicad_files": {
+            "pcb": ctx.dir.join(format!("{stem}.kicad_pcb")),
+            "sch": ctx.dir.join(format!("{stem}.kicad_sch")),
+            "pro": ctx.dir.join(format!("{stem}.kicad_pro")),
+        },
+        "board": board_summary(&ctx.project),
+        "schematic": {
+            "symbols": ctx.project.schematic.symbols.len(),
+            "wires": ctx.project.schematic.wires.len(),
+            "labels": ctx.project.schematic.labels.len(),
+            "junctions": ctx.project.schematic.junctions.len(),
+            "nets": netlist.nets.len(),
+        },
+        "erc": {"ok": erc.ok, "errors": erc.errors, "warnings": erc.warnings},
+        "bom": {"rows": bom.rows.len(), "issues": bom.issues.len(), "errors": bom.errors},
+        "applied_skills": ctx.project.applied_skills,
+        "library_warnings": library.warnings,
+    });
+    print_json(&value)?;
+    Ok(0)
+}
+
+// ---------------------------------------------------------------------------
+// Library
+// ---------------------------------------------------------------------------
+
+fn library_for(project_path: &Path) -> Library {
+    match load_project(project_path) {
+        Ok(ctx) => Library::load_for_project(&ctx.dir, &ctx.project).unwrap_or_else(|e| {
+            let mut lib = Library::builtin();
+            lib.warnings.push(e);
+            lib
+        }),
+        Err(_) => Library::builtin(),
+    }
+}
+
+fn cmd_lib(project_path: &Path, args: LibArgs) -> Result<i32, String> {
+    let library = library_for(project_path);
+    match args.cmd {
+        LibCmd::List { query } => {
+            let parts: Vec<Value> = if let Some(q) = &query {
+                library.search(q).into_iter().map(seda_library::part_summary).collect()
+            } else {
+                library.list().into_iter().map(seda_library::part_summary).collect()
+            };
+            print_json(&json!({"ok": true, "count": parts.len(), "parts": parts, "warnings": library.warnings}))?;
+            Ok(0)
+        }
+        LibCmd::Search { query } => {
+            let parts: Vec<Value> = library.search(&query).into_iter().map(seda_library::part_summary).collect();
+            print_json(&json!({"ok": true, "query": query, "count": parts.len(), "parts": parts}))?;
+            Ok(0)
+        }
+        LibCmd::Show { id } => {
+            let part = library.get(&id).ok_or_else(|| format!("part '{id}' not found"))?;
+            let origin = library.origin.get(&id).cloned().unwrap_or_default();
+            let issues = seda_library::lint_part(part);
+            print_json(&json!({"ok": true, "origin": origin, "part": part, "lint": issues}))?;
+            Ok(0)
+        }
+        LibCmd::Lint { part } => {
+            let issues: Vec<_> = if let Some(id) = &part {
+                match library.get(id) {
+                    Some(p) => seda_library::lint_part(p),
+                    None => return Err(format!("part '{id}' not found")),
+                }
+            } else {
+                library.lint()
+            };
+            let errors = issues.iter().filter(|i| i.severity == "error").count();
+            print_json(&json!({
+                "ok": errors == 0,
+                "errors": errors,
+                "warnings": issues.len() - errors,
+                "issues": issues,
+            }))?;
+            Ok(if errors == 0 { 0 } else { 2 })
+        }
+        LibCmd::Add { file } => {
+            let ctx = load_project(project_path)?;
+            let text = seda_core::read_text_bom(&file)?;
+            let part: PartDef = serde_json::from_str(&text)
+                .map_err(|e| format!("invalid part file {}: {e}", file.display()))?;
+            let issues = seda_library::lint_part(&part);
+            let errors = issues.iter().filter(|i| i.severity == "error").count();
+            if errors > 0 {
+                let messages: Vec<&str> = issues
+                    .iter()
+                    .filter(|i| i.severity == "error")
+                    .map(|i| i.message.as_str())
+                    .collect();
+                return Err(format!("part failed lint: {}", messages.join("; ")));
+            }
+            let dir = ctx.dir.join("library");
+            std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+            let file_name = format!("{}.json", safe_stem(&part.id));
+            let dest = dir.join(&file_name);
+            let mut pretty = serde_json::to_string_pretty(&part).map_err(|e| e.to_string())?;
+            pretty.push('\n');
+            seda_core::write_text_atomic(&dest, &pretty)?;
+            print_json(&json!({
+                "ok": true,
+                "part": seda_library::part_summary(&part),
+                "file": dest,
+                "lint": issues,
+            }))?;
+            Ok(0)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Schematic
+// ---------------------------------------------------------------------------
+
+fn cmd_sch(project_path: &Path, args: SchArgs, no_save: bool) -> Result<i32, String> {
+    let mut ctx = load_project(project_path)?;
+    let library = load_library(&ctx)?;
+    let mut result: Value;
+    match args.cmd {
+        SchCmd::Describe => {
+            result = ops::schematic_describe(&ctx.project, &library);
+            print_json(&result)?;
+            return Ok(0);
+        }
+        SchCmd::Pins { reference } => {
+            let pins: Vec<Value> = placed_pins(&ctx.project, &library)
+                .into_iter()
+                .filter(|p| reference.as_ref().map(|r| r == &p.reference).unwrap_or(true))
+                .map(|p| {
+                    json!({
+                        "key": format!("{}.{}", p.reference, p.pin.number),
+                        "reference": p.reference, "part_id": p.part_id,
+                        "pin": p.pin.number, "name": p.pin.name,
+                        "electrical_type": p.pin.electrical_type,
+                        "x": p.pin.x, "y": p.pin.y,
+                    })
+                })
+                .collect();
+            print_json(&json!({"ok": true, "pins": pins}))?;
+            return Ok(0);
+        }
+        SchCmd::AddPart {
+            part,
+            reference,
+            value,
+            footprint,
+            x,
+            y,
+            rotation,
+        } => {
+            result = ops::add_part(
+                &mut ctx.project,
+                &library,
+                &part,
+                reference,
+                value,
+                footprint,
+                x,
+                y,
+                rotation,
+            )?;
+        }
+        SchCmd::Connect { from, to } => {
+            result = ops::connect_pins(&mut ctx.project, &library, &from, &to)?;
+        }
+        SchCmd::Wire { points } => {
+            let pts = ops::parse_points(&points)?;
+            result = ops::add_wire(&mut ctx.project, pts)?;
+        }
+        SchCmd::AddLabel {
+            name,
+            at,
+            at_pin,
+            kind,
+        } => {
+            let spec = at_pin
+                .or(at)
+                .ok_or_else(|| "provide --at x,y or --at-pin REF.PIN".to_string())?;
+            let point = ops::parse_at(&spec, &ctx.project, &library)?;
+            let kind = ops::parse_label_kind(&kind)?;
+            result = ops::add_label(&mut ctx.project, &name, point, kind)?;
+        }
+        SchCmd::AddJunction { at } => {
+            let point = ops::parse_at(&at, &ctx.project, &library)?;
+            result = ops::add_junction(&mut ctx.project, point)?;
+        }
+        SchCmd::AddNc { at } => {
+            let point = ops::parse_at(&at, &ctx.project, &library)?;
+            result = ops::add_no_connect(&mut ctx.project, point)?;
+        }
+        SchCmd::Move {
+            reference,
+            x,
+            y,
+            rotation,
+        } => {
+            result = ops::move_symbol(&mut ctx.project, &reference, x, y, rotation)?;
+        }
+        SchCmd::Set {
+            reference,
+            value,
+            footprint,
+            dnp,
+            locked,
+        } => {
+            result = ops::set_symbol_field(
+                &mut ctx.project,
+                &library,
+                &reference,
+                value,
+                footprint,
+                dnp,
+                locked,
+            )?;
+        }
+        SchCmd::Render { out } => {
+            let svg = render_schematic_svg(&ctx.project, &library);
+            seda_core::write_text_atomic(&out, &svg)?;
+            print_json(&json!({"ok": true, "out": out, "bytes": svg.len()}))?;
+            return Ok(0);
+        }
+    }
+    if let Some(save) = save_if_enabled(&mut ctx, no_save)? {
+        if let Some(obj) = result.as_object_mut() {
+            obj.insert("saved".into(), json!(save.revision));
+            obj.insert("files".into(), json!(save.files));
+        }
+    }
+    print_json(&result)?;
+    Ok(0)
+}
+
+fn cmd_erc(project_path: &Path) -> Result<i32, String> {
+    let ctx = load_project(project_path)?;
+    let library = load_library(&ctx)?;
+    let report = run_erc(&ctx.project, &library);
+    print_json(&report)?;
+    Ok(if report.ok { 0 } else { 2 })
+}
+
+fn cmd_netlist(project_path: &Path) -> Result<i32, String> {
+    let ctx = load_project(project_path)?;
+    let library = load_library(&ctx)?;
+    print_json(&extract_netlist(&ctx.project, &library))?;
+    Ok(0)
+}
+
+fn cmd_bom(project_path: &Path, args: BomArgs) -> Result<i32, String> {
+    let ctx = load_project(project_path)?;
+    let library = load_library(&ctx)?;
+    let report = build_bom(
+        &ctx.project,
+        &library,
+        &BomOptions {
+            require_verified: args.require_verified,
+        },
+    );
+    let fmt = match &args.format {
+        Some(f) => f.to_lowercase(),
+        None => {
+            if let Some(out) = &args.out {
+                out.extension()
+                    .and_then(|s| s.to_str())
+                    .map(|s| s.to_lowercase())
+                    .unwrap_or_else(|| "json".into())
+            } else {
+                "json".into()
+            }
+        }
+    };
+    if let Some(out) = &args.out {
+        let text = match fmt.as_str() {
+            "csv" => bom_to_csv(&report),
+            "md" | "markdown" => bom_to_markdown(&report),
+            "json" => {
+                let mut t = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
+                t.push('\n');
+                t
+            }
+            other => return Err(format!("unknown BOM format '{other}' (csv, json, md)")),
+        };
+        seda_core::write_text_atomic(out, &text)?;
+        print_json(&json!({
+            "ok": report.ok,
+            "out": out,
+            "format": fmt,
+            "rows": report.rows.len(),
+            "total_components": report.total_components,
+            "errors": report.errors,
+            "warnings": report.warnings,
+            "issues": report.issues,
+        }))?;
+    } else if fmt == "csv" {
+        print!("{}", bom_to_csv(&report));
+    } else if fmt == "md" || fmt == "markdown" {
+        print!("{}", bom_to_markdown(&report));
+    } else {
+        print_json(&report)?;
+    }
+    Ok(if report.ok { 0 } else { 2 })
+}
+
+// ---------------------------------------------------------------------------
+// Board
+// ---------------------------------------------------------------------------
+
+fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32, String> {
+    let mut ctx = load_project(project_path)?;
+    let library = load_library(&ctx)?;
+    let mut result: Value;
+    match args.cmd {
+        BoardCmd::Sync => {
+            let mut report = sync_board(&mut ctx.project, &library);
+            if !library.warnings.is_empty() {
+                report.warnings.extend(library.warnings.clone());
+            }
+            mutation_save(&mut ctx, no_save)?;
+            print_json(&json!({"ok": true, "sync": report, "saved": !no_save}))?;
+            return Ok(0);
+        }
+        BoardCmd::Describe => {
+            result = ops::board_describe(&ctx.project, &library);
+            print_json(&result)?;
+            return Ok(0);
+        }
+        BoardCmd::Setup {
+            outline,
+            layers,
+            thickness,
+        } => {
+            if let Some(spec) = &outline {
+                let vals: Vec<f64> = spec
+                    .split(',')
+                    .map(|s| s.trim().parse::<f64>())
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|_| "outline expects x0,y0,x1,y1".to_string())?;
+                if vals.len() != 4 {
+                    return Err("outline expects x0,y0,x1,y1".into());
+                }
+                set_outline_rect(&mut ctx.project, vals[0], vals[1], vals[2], vals[3])?;
+            }
+            if let Some(n) = layers {
+                set_copper_layers(&mut ctx.project, n)?;
+            }
+            if let Some(t) = thickness {
+                if !(t.is_finite() && t > 0.0) {
+                    return Err("thickness must be > 0".into());
+                }
+                ctx.project.board.thickness_mm = t;
+            }
+            result = json!({"ok": true, "outline": ctx.project.board.outline, "layers": ctx.project.board.copper_count(), "thickness_mm": ctx.project.board.thickness_mm});
+        }
+        BoardCmd::Move {
+            reference,
+            x,
+            y,
+            rotation,
+            side,
+            lock,
+            unlock,
+        } => {
+            if lock && unlock {
+                return Err("--lock and --unlock are mutually exclusive".into());
+            }
+            let side_enum = match side.as_deref() {
+                Some(s) if s.eq_ignore_ascii_case("top") => Some(seda_core::Side::Top),
+                Some(s) if s.eq_ignore_ascii_case("bottom") || s.eq_ignore_ascii_case("back") => {
+                    Some(seda_core::Side::Bottom)
+                }
+                Some(other) => return Err(format!("unknown side '{other}' (top, bottom)")),
+                None => None,
+            };
+            let locked = if lock { Some(true) } else if unlock { Some(false) } else { None };
+            move_footprint(&mut ctx.project, &reference, x, y, rotation, side_enum, locked)?;
+            result = json!({"ok": true, "reference": reference});
+        }
+        BoardCmd::AddTrack {
+            net,
+            layer,
+            width,
+            points,
+        } => {
+            let pts = ops::parse_points(&points)?;
+            let id = add_track(&mut ctx.project, &net, &layer, width, pts)?;
+            result = json!({"ok": true, "id": id, "net": net, "layer": layer});
+        }
+        BoardCmd::AddVia {
+            net,
+            x,
+            y,
+            diameter,
+            drill,
+        } => {
+            let id = add_via(&mut ctx.project, &net, x, y, diameter, drill)?;
+            result = json!({"ok": true, "id": id, "net": net});
+        }
+        BoardCmd::RemoveTrack { id } => {
+            let removed = seda_cad::remove_track(&mut ctx.project, &id);
+            if !removed {
+                return Err(format!("track '{id}' not found"));
+            }
+            result = json!({"ok": true, "removed": id});
+        }
+        BoardCmd::RemoveVia { id } => {
+            let removed = seda_cad::remove_via(&mut ctx.project, &id);
+            if !removed {
+                return Err(format!("via '{id}' not found"));
+            }
+            result = json!({"ok": true, "removed": id});
+        }
+        BoardCmd::AddZone {
+            net,
+            layers,
+            polygon,
+            keepout,
+            clearance,
+        } => {
+            let layer_list: Vec<String> = layers
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            if layer_list.is_empty() {
+                return Err("--layers must list at least one copper layer".into());
+            }
+            let poly = ops::parse_points(&polygon)?;
+            let id = add_zone(&mut ctx.project, &net, layer_list, keepout, clearance, poly)?;
+            result = json!({"ok": true, "id": id});
+        }
+        BoardCmd::AddText {
+            text,
+            x,
+            y,
+            layer,
+            size,
+        } => {
+            let id = add_board_text(&mut ctx.project, &text, x, y, layer.as_deref(), size)?;
+            result = json!({"ok": true, "id": id});
+        }
+        BoardCmd::ImportPlan { placement, route } => {
+            if placement.is_none() && route.is_none() {
+                return Err("provide --placement and/or --route".into());
+            }
+            let report = import_spcb_plans(
+                &mut ctx.project,
+                placement.as_deref(),
+                route.as_deref(),
+            )?;
+            result = json!({"ok": true, "import": report});
+        }
+        BoardCmd::Check { strict } => {
+            let report = run_drc(&ctx.project, &library);
+            let fail = !report.ok || (strict && !report.warnings.is_empty());
+            print_json(&report)?;
+            return Ok(if fail { 2 } else { 0 });
+        }
+        BoardCmd::Render { out } => {
+            let svg = render_board_svg(&ctx.project, &library);
+            seda_core::write_text_atomic(&out, &svg)?;
+            print_json(&json!({"ok": true, "out": out, "bytes": svg.len()}))?;
+            return Ok(0);
+        }
+    }
+    if let Some(save) = save_if_enabled(&mut ctx, no_save)? {
+        if let Some(obj) = result.as_object_mut() {
+            obj.insert("saved".into(), json!(save.revision));
+            obj.insert("files".into(), json!(save.files));
+        }
+    }
+    print_json(&result)?;
+    Ok(0)
+}
+
+fn mutation_save(ctx: &mut ProjectCtx, no_save: bool) -> Result<Option<project::SaveReport>, String> {
+    save_if_enabled(ctx, no_save)
+}
+
+// ---------------------------------------------------------------------------
+// Skills
+// ---------------------------------------------------------------------------
+
+fn skill_summary(s: &seda_skills::SkillPack) -> Value {
+    json!({
+        "id": s.id,
+        "version": s.version,
+        "name": s.name,
+        "description": s.description,
+        "tags": s.tags,
+        "applies_to": s.applies_to,
+        "required_parts": s.parts.required.len(),
+        "checks": s.checks.len(),
+        "pcb": s.pcb,
+    })
+}
+
+fn cmd_skill(project_path: &Path, args: SkillArgs) -> Result<i32, String> {
+    let mut ctx = load_project(project_path)?;
+    let library = load_library(&ctx)?;
+    match args.cmd {
+        SkillCmd::List => {
+            let builtin: Vec<Value> = builtin_skills().iter().map(skill_summary).collect();
+            let idx = load_index(&ctx.dir)?;
+            print_json(&json!({
+                "ok": true,
+                "builtin": builtin,
+                "project_index": idx,
+                "applied_skills": ctx.project.applied_skills,
+            }))?;
+            Ok(0)
+        }
+        SkillCmd::Show { id } => {
+            let skill = if let Ok(local) = load_skill_file(&ctx.dir, &format!("{id}.json")) {
+                local
+            } else {
+                builtin_skills()
+                    .into_iter()
+                    .find(|s| s.id == id)
+                    .ok_or_else(|| format!("skill '{id}' not found"))?
+            };
+            let errs = seda_skills::validate_skill(&skill);
+            print_json(&json!({"ok": true, "skill": skill, "validation_errors": errs}))?;
+            Ok(0)
+        }
+        SkillCmd::Add { file } => {
+            let skill = add_skill_file(&ctx.dir, &mut ctx.project, &file)?;
+            let save = save_project(&mut ctx)?;
+            print_json(&json!({"ok": true, "skill": skill_summary(&skill), "saved": save.revision, "applied_skills": ctx.project.applied_skills}))?;
+            Ok(0)
+        }
+        SkillCmd::Apply { id } => {
+            let skill = apply_skill(&ctx.dir, &mut ctx.project, &id)?;
+            let save = save_project(&mut ctx)?;
+            print_json(&json!({"ok": true, "skill": skill_summary(&skill), "saved": save.revision, "applied_skills": ctx.project.applied_skills}))?;
+            Ok(0)
+        }
+        SkillCmd::Disable { id } => {
+            let found = disable_skill(&ctx.dir, &mut ctx.project, &id)?;
+            let save = save_project(&mut ctx)?;
+            print_json(&json!({"ok": true, "id": id, "found": found, "saved": save.revision}))?;
+            Ok(0)
+        }
+        SkillCmd::Remove { id } => {
+            let removed = remove_skill(&ctx.dir, &mut ctx.project, &id)?;
+            let save = save_project(&mut ctx)?;
+            print_json(&json!({"ok": true, "id": id, "removed": removed, "saved": save.revision}))?;
+            Ok(0)
+        }
+        SkillCmd::Check => {
+            let (skills, warnings) = load_enabled_skills(&ctx.dir, &ctx.project)?;
+            let report = check_skills(&ctx.project, &library, &skills);
+            print_json(&json!({
+                "ok": report.ok,
+                "errors": report.errors,
+                "warnings": report.warnings,
+                "results": report.results,
+                "load_warnings": warnings,
+                "enabled_skills": skills.iter().map(|s| format!("{}@{}", s.id, s.version)).collect::<Vec<_>>(),
+            }))?;
+            Ok(if report.ok { 0 } else { 2 })
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Routing via sPCB
+// ---------------------------------------------------------------------------
+
+fn parse_net_weight_args(entries: &[String]) -> Result<BTreeMap<String, f64>, String> {
+    let mut map = BTreeMap::new();
+    for entry in entries {
+        let Some((net, weight)) = entry.rsplit_once('=') else {
+            return Err(format!("invalid --net-weight '{entry}' (expected NET=WEIGHT)"));
+        };
+        let net = net.trim();
+        if net.is_empty() {
+            return Err(format!("invalid --net-weight '{entry}' (empty net name)"));
+        }
+        let weight: f64 = weight
+            .trim()
+            .parse()
+            .map_err(|_| format!("invalid --net-weight '{entry}' (bad weight)"))?;
+        if !(weight.is_finite() && weight > 0.0) {
+            return Err(format!("invalid --net-weight '{entry}' (weight must be > 0)"));
+        }
+        map.insert(net.to_string(), weight);
+    }
+    Ok(map)
+}
+
+fn run_kicad_drc(kicad_cli: &Path, pcb: &Path) -> Result<Value, String> {
+    let out_json = std::env::temp_dir().join(format!(
+        "seda-drc-{}-{}.json",
+        std::process::id(),
+        seda_core::now_unix()
+    ));
+    let _ = std::fs::remove_file(&out_json);
+    let output = Command::new(kicad_cli)
+        .args(["pcb", "drc", "--format", "json", "-o"])
+        .arg(&out_json)
+        .arg(pcb)
+        .output()
+        .map_err(|e| format!("failed to run kicad-cli: {e}"))?;
+    if !out_json.is_file() {
+        return Err(format!(
+            "kicad-cli pcb drc produced no JSON (exit {:?}): {}",
+            output.status.code(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    let text = std::fs::read_to_string(&out_json).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&out_json);
+    let root: Value = serde_json::from_str(&text).map_err(|e| format!("invalid kicad DRC JSON: {e}"))?;
+    let violations = root.get("violations").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let mut errors = 0usize;
+    let mut warnings = 0usize;
+    let mut error_items = Vec::new();
+    for v in &violations {
+        let sev = v.get("severity").and_then(|s| s.as_str()).unwrap_or("");
+        let desc = v.get("description").and_then(|s| s.as_str()).unwrap_or("");
+        if sev.eq_ignore_ascii_case("error") {
+            errors += 1;
+        } else if sev.eq_ignore_ascii_case("warning") {
+            warnings += 1;
+        }
+        if error_items.len() < 20 && sev.eq_ignore_ascii_case("error") {
+            error_items.push(desc.to_string());
+        }
+    }
+    let unconnected = root
+        .get("unconnected_items")
+        .and_then(|v| v.as_array())
+        .map(|a| a.len())
+        .unwrap_or(0);
+    let parity = root
+        .get("schematic_parity")
+        .and_then(|v| v.as_array())
+        .map(|a| a.len())
+        .unwrap_or(0);
+    Ok(json!({
+        "tool": "kicad-cli",
+        "ok": errors == 0 && unconnected == 0 && parity == 0,
+        "errors": errors,
+        "warnings": warnings,
+        "unconnected_items": unconnected,
+        "schematic_parity_items": parity,
+        "error_items": error_items,
+    }))
+}
+
+fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
+    let mut ctx = load_project(project_path)?;
+    let library = load_library(&ctx)?;
+    if args.optimize && args.place {
+        return Err("--optimize (routing only) cannot be combined with --place; use `seda route --place` without --optimize".into());
+    }
+    let spcb = find_spcb(args.spcb.as_deref())
+        .ok_or_else(|| "spcb executable not found (set SPCB_BIN, --spcb, or build C:\\MCP\\sPCB-Routing)".to_string())?;
+    let (skills, skill_warnings) = load_enabled_skills(&ctx.dir, &ctx.project)?;
+    let merged = merged_pcb(&skills);
+
+    let stem = safe_stem(&ctx.project.name);
+    let work_dir = ctx.dir.join("out").join("spcb-work");
+    let plans_dir = ctx.dir.join("out").join("plans");
+    std::fs::create_dir_all(&work_dir).map_err(|e| format!("cannot create {}: {e}", work_dir.display()))?;
+    std::fs::create_dir_all(&plans_dir).map_err(|e| format!("cannot create {}: {e}", plans_dir.display()))?;
+    let work_pcb = work_dir.join(format!("{stem}.kicad_pcb"));
+    let work_pro = work_dir.join(format!("{stem}.kicad_pro"));
+    let mut warnings: Vec<String> = Vec::new();
+    warnings.extend(skill_warnings);
+    warnings.extend(write_kicad_pcb(&ctx.project, &library, &work_pcb, false)?);
+    write_kicad_pro(&ctx.project, &work_pro, &stem)?;
+
+    // Remove stale plan files so a failed routing run cannot import old data.
+    for kind in ["route", "placement", "validation"] {
+        let p = plans_dir.join(format!("{stem}.{kind}.json"));
+        if p.is_file() {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+
+    // Merge net weights: project defaults -> enabled skills -> CLI overrides.
+    let cli_weights = parse_net_weight_args(&args.net_weights)?;
+    let mut net_weights = ctx.project.placement.net_weights.clone();
+    for (k, v) in &merged.net_weights {
+        net_weights.insert(k.clone(), *v);
+    }
+    for (k, v) in &cli_weights {
+        net_weights.insert(k.clone(), *v);
+    }
+
+    let grid = args.grid.or(ctx.project.routing.grid_mm).or(merged.grid_mm);
+    let passes = args.passes.or(ctx.project.routing.route_passes).or(merged.route_passes);
+    let attempts = args.attempts.or(ctx.project.routing.attempts);
+    let via_cost = args
+        .via_cost
+        .or(ctx.project.routing.via_cost)
+        .or(merged.via_cost);
+    let soft_penalty = ctx.project.routing.soft_penalty;
+    let seed = args.seed.unwrap_or(1);
+
+    let mut spcb_args: Vec<String> = Vec::new();
+    let mut mode = "plan";
+    if args.optimize {
+        mode = "optimize";
+        spcb_args.push("optimize".into());
+        spcb_args.push(work_pcb.to_string_lossy().to_string());
+        spcb_args.extend(["--out-dir".into(), plans_dir.to_string_lossy().to_string()]);
+        spcb_args.extend(["--seed".into(), seed.to_string()]);
+        spcb_args.extend(["--objective".into(), args.objective.clone()]);
+        if let Some(g) = grid {
+            spcb_args.extend(["--grid".into(), g.to_string()]);
+        }
+        if let Some(p) = passes {
+            spcb_args.extend(["--passes".into(), p.to_string()]);
+        }
+        if let Some(a) = attempts {
+            spcb_args.extend(["--attempts".into(), a.to_string()]);
+        }
+        if let Some(nc) = &args.neck_caps {
+            spcb_args.extend(["--neck-caps".into(), nc.clone()]);
+        }
+        if let Some(sp) = soft_penalty {
+            spcb_args.extend(["--soft-penalty".into(), sp.to_string()]);
+        }
+        if let Some(vcs) = &args.via_costs {
+            spcb_args.extend(["--via-costs".into(), vcs.clone()]);
+        } else if let Some(vc) = via_cost {
+            spcb_args.extend(["--via-cost".into(), vc.to_string()]);
+        }
+        if args.auto_neck_down {
+            spcb_args.push("--rescue".into());
+        }
+    } else {
+        spcb_args.push("plan".into());
+        spcb_args.push(work_pcb.to_string_lossy().to_string());
+        spcb_args.extend(["--out-dir".into(), plans_dir.to_string_lossy().to_string()]);
+        spcb_args.extend(["--stage".into(), if args.place { "all".into() } else { "route".into() }]);
+        spcb_args.extend(["--seed".into(), seed.to_string()]);
+        if let Some(g) = grid {
+            spcb_args.extend(["--grid".into(), g.to_string()]);
+        }
+        if let Some(p) = passes {
+            spcb_args.extend(["--route-passes".into(), p.to_string()]);
+        }
+        if let Some(a) = attempts {
+            spcb_args.extend(["--attempts".into(), a.to_string()]);
+        }
+        if let Some(vc) = via_cost {
+            spcb_args.extend(["--via-cost".into(), vc.to_string()]);
+        }
+        if let Some(sp) = soft_penalty {
+            spcb_args.extend(["--soft-penalty".into(), sp.to_string()]);
+        }
+        if let Some(nw) = args.neck_down_width {
+            spcb_args.extend(["--neck-down-width".into(), nw.to_string()]);
+        }
+        if args.auto_neck_down {
+            spcb_args.push("--auto-neck-down".into());
+        }
+    }
+    if !merged.fixed.is_empty() {
+        spcb_args.extend(["--fixed".into(), merged.fixed.join(",")]);
+    }
+    // `spcb optimize` is routing-only and does not take placement net weights.
+    if !args.optimize {
+        for (net, weight) in &net_weights {
+            spcb_args.extend(["--net-weight".into(), format!("{net}={weight}")]);
+        }
+    }
+
+    let output = Command::new(&spcb)
+        .args(&spcb_args)
+        .output()
+        .map_err(|e| format!("failed to run spcb {}: {e}", spcb.display()))?;
+    let spcb_exit = output.status.code().unwrap_or(1);
+    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    let spcb_summary: Option<Value> = serde_json::from_str(stdout.trim()).ok();
+
+    let route_path = plans_dir.join(format!("{stem}.route.json"));
+    let placement_path = plans_dir.join(format!("{stem}.placement.json"));
+    let mut import_report: Option<seda_cad::PlanImportReport> = None;
+    if route_path.is_file() || placement_path.is_file() {
+        let p = if placement_path.is_file() {
+            Some(placement_path.as_path())
+        } else {
+            None
+        };
+        let r = if route_path.is_file() {
+            Some(route_path.as_path())
+        } else {
+            None
+        };
+        let rep = import_spcb_plans(&mut ctx.project, p, r)?;
+        for w in &rep.warnings {
+            warnings.push(w.clone());
+        }
+        import_report = Some(rep);
+    }
+
+    // Save native + KiCad with the imported placement/routes.
+    let save = if route_path.is_file() || placement_path.is_file() {
+        Some(save_project(&mut ctx)?)
+    } else {
+        None
+    };
+    let native_drc = if save.is_some() {
+        let d = run_drc(&ctx.project, &library);
+        Some(json!({
+            "ok": d.ok,
+            "errors": d.errors,
+            "checks": d.checks.iter().map(|c| json!({"name": c.name, "ok": c.ok, "detail": c.detail})).collect::<Vec<_>>(),
+            "warnings": d.warnings,
+        }))
+    } else {
+        None
+    };
+    let mut kicad_drc = Value::Null;
+    let mut kicad_ok = true;
+    if args.drc {
+        if let Some(cli) = find_kicad_cli() {
+            let pcb = ctx.dir.join(format!("{stem}.kicad_pcb"));
+            match run_kicad_drc(&cli, &pcb) {
+                Ok(v) => {
+                    kicad_ok = v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false);
+                    kicad_drc = v;
+                }
+                Err(e) => {
+                    kicad_drc = json!({"error": e});
+                    kicad_ok = false;
+                }
+            }
+        } else {
+            kicad_drc = json!({"skipped": "kicad-cli not found"});
+        }
+    }
+
+    let route_ok = route_path.is_file();
+    let unrouted_empty = import_report
+        .as_ref()
+        .map(|r| r.unrouted.is_empty())
+        .unwrap_or(false);
+    let native_ok = native_drc
+        .as_ref()
+        .and_then(|d| d.get("ok").and_then(|x| x.as_bool()))
+        .unwrap_or(false);
+    let ok = spcb_exit == 0 && route_ok && unrouted_empty && native_ok && kicad_ok;
+    let report = json!({
+        "ok": ok,
+        "mode": mode,
+        "spcb": spcb,
+        "spcb_args": spcb_args,
+        "spcb_exit_code": spcb_exit,
+        "spcb_stderr": if stderr.is_empty() { Value::Null } else { json!(stderr) },
+        "spcb_summary": spcb_summary,
+        "plans_dir": plans_dir,
+        "route_plan": if route_path.is_file() { Some(route_path.clone()) } else { None },
+        "placement_plan": if placement_path.is_file() { Some(placement_path.clone()) } else { None },
+        "import": import_report,
+        "drc": native_drc,
+        "kicad_drc": kicad_drc,
+        "save": save,
+        "warnings": warnings,
+    });
+    print_json(&report)?;
+    Ok(if ok { 0 } else { 2 })
+}
+
+// ---------------------------------------------------------------------------
+// Gerber
+// ---------------------------------------------------------------------------
+
+fn cmd_gerber(project_path: &Path, args: GerberArgs) -> Result<i32, String> {
+    let ctx = load_project(project_path)?;
+    let library = load_library(&ctx)?;
+    let out = args.out.unwrap_or_else(|| ctx.dir.join("out").join("gerbers"));
+    let report = export_gerber(&ctx.project, &library, &out)?;
+    print_json(&report)?;
+    Ok(if report.ok { 0 } else { 2 })
+}

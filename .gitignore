@@ -1,0 +1,7 @@
+/target
+**/*.rs.bk
+# generated outputs from example projects
+/examples/*/out/
+/examples/*/*.kicad_sch
+/examples/*/*.kicad_pcb
+/examples/*/*.kicad_pro

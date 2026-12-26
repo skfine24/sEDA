@@ -1,0 +1,32 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/seda-core",
+    "crates/seda-library",
+    "crates/seda-schematic",
+    "crates/seda-bom",
+    "crates/seda-cad",
+    "crates/seda-kicad",
+    "crates/seda-gerber",
+    "crates/seda-skills",
+    "crates/seda-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+clap = { version = "4", features = ["derive"] }
+sha2 = "0.10"
+seda-core = { path = "crates/seda-core" }
+seda-library = { path = "crates/seda-library" }
+seda-schematic = { path = "crates/seda-schematic" }
+seda-bom = { path = "crates/seda-bom" }
+seda-cad = { path = "crates/seda-cad" }
+seda-kicad = { path = "crates/seda-kicad" }
+seda-gerber = { path = "crates/seda-gerber" }
+seda-skills = { path = "crates/seda-skills" }

@@ -1,0 +1,22 @@
+{
+  "schema": "seda-skill/1",
+  "id": "rf-short",
+  "version": "1.0.0",
+  "name": "RF short-path routing",
+  "description": "RF/clock focused routing preferences: higher HPWL weight for RF nets, higher via cost, and explicit placement anchors.",
+  "tags": ["rf", "clock", "routing"],
+  "pcb": {
+    "net_weights": {"RF": 4.0, "ANT": 4.0, "CLK": 3.0},
+    "via_cost": 30.0,
+    "route_passes": 12
+  },
+  "notes": [
+    "Lock RF connectors and matching networks before placement (board move --lock) so sPCB keeps them fixed.",
+    "Use the sPCB via-cost sweep for dense boards; higher via cost trades completion for fewer vias."
+  ],
+  "checklist": [
+    "RF connector and antenna anchor footprints locked",
+    "Ground return path reviewed around RF traces",
+    "Clock traces kept away from RF section"
+  ]
+}

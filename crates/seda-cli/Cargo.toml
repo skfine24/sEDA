@@ -1,0 +1,22 @@
+[package]
+name = "seda-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "seda"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+seda-core.workspace = true
+seda-library.workspace = true
+seda-schematic.workspace = true
+seda-bom.workspace = true
+seda-cad.workspace = true
+seda-kicad.workspace = true
+seda-gerber.workspace = true
+seda-skills.workspace = true

@@ -1,0 +1,31 @@
+{
+  "schema": "seda-skill/1",
+  "id": "usb-c-5v-sink",
+  "version": "1.0.0",
+  "name": "USB-C 5V sink",
+  "description": "5V USB-C sink pattern: VBUS/CC resistors, bulk/decoupling capacitors, 3.3V regulator and short VBUS routing.",
+  "tags": ["usb-c", "power", "regulator"],
+  "parts": {
+    "required": [
+      {"part_id": "AMS1117-3.3", "min_qty": 1, "role": "3.3V regulator"},
+      {"part_id": "C_0603", "min_qty": 2, "role": "VBUS/decoupling"}
+    ],
+    "forbidden": []
+  },
+  "checks": [
+    {"type": "required_net", "net": "VBUS"},
+    {"type": "required_net", "net": "GND"}
+  ],
+  "pcb": {
+    "net_weights": {"VBUS": 3.0, "VCC": 2.0},
+    "via_cost": 24.0
+  },
+  "bom": {
+    "require_verified": false,
+    "notes": ["Verify connector pinout and CC pull-down values against the chosen USB-C receptacle."]
+  },
+  "notes": [
+    "Use 5.1k CC1/CC2 pull-down resistors for a 5V USB-C sink.",
+    "Confirm VBUS and GND polarity before manufacturing."
+  ]
+}

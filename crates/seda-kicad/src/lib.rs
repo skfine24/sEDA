@@ -1,0 +1,730 @@
+//! KiCad-compatible file writers: `.kicad_pcb`, `.kicad_sch`, `.kicad_pro`.
+//!
+//! These are interchange mirrors of the sEDA-native project; the native schema
+//! (`seda/1`) stays the source of truth.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::path::Path;
+
+use seda_cad::{collect_pads, pad_net_map};
+use seda_core::{write_text_atomic, LabelKind, PartDef, Project, Side};
+use seda_library::Library;
+use seda_schematic::extract_netlist;
+
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct KicadExport {
+    pub files: Vec<String>,
+    #[serde(default)]
+    pub warnings: Vec<String>,
+}
+
+fn fmt_num(x: f64) -> String {
+    if (x - x.round()).abs() < 1e-9 {
+        format!("{:.0}", x)
+    } else {
+        let s = format!("{:.6}", x);
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    }
+}
+
+fn escape_sexpr(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+fn uuid_for(seed: &str) -> String {
+    seda_core::stable_id(seed)
+}
+
+fn sanitize_lib_name(part_id: &str) -> String {
+    part_id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+        .collect()
+}
+
+fn kicad_layer_id(stack_index: usize, count: usize) -> usize {
+    if stack_index == 0 {
+        0
+    } else if stack_index + 1 == count {
+        2
+    } else {
+        4 + 2 * (stack_index - 1)
+    }
+}
+
+fn pad_layers_kicad(layers: &[usize], count: usize, smd: bool) -> Vec<String> {
+    if !smd {
+        return vec!["*.Cu".into(), "*.Mask".into()];
+    }
+    let mut out = Vec::new();
+    for &l in layers {
+        if l == 0 {
+            out.push("F.Cu".into());
+            out.push("F.Paste".into());
+            out.push("F.Mask".into());
+        } else if l + 1 == count {
+            out.push("B.Cu".into());
+            out.push("B.Paste".into());
+            out.push("B.Mask".into());
+        } else {
+            out.push(format!("In{l}.Cu"));
+        }
+    }
+    if out.is_empty() {
+        out.push("F.Cu".into());
+    }
+    out
+}
+
+/// Write a KiCad-compatible `.kicad_pcb`.
+///
+/// `include_tracks` should be false when exporting a clean work board for
+/// sPCB routing (so the router plans every net from scratch).
+pub fn write_kicad_pcb(
+    project: &Project,
+    library: &Library,
+    path: &Path,
+    include_tracks: bool,
+) -> Result<Vec<String>, String> {
+    let board = &project.board;
+    let count = board.copper_count();
+    let mut warnings = Vec::new();
+    let pad_nets = pad_net_map(project, library);
+    let netlist = extract_netlist(project, library);
+
+    // Net table: all schematic net names plus any pad/track/via nets.
+    let mut net_names: BTreeSet<String> = BTreeSet::new();
+    for n in &netlist.nets {
+        net_names.insert(n.name.clone());
+    }
+    for n in pad_nets.values() {
+        if !n.is_empty() {
+            net_names.insert(n.clone());
+        }
+    }
+    for t in &board.tracks {
+        if !t.net.is_empty() {
+            net_names.insert(t.net.clone());
+        }
+    }
+    for v in &board.vias {
+        if !v.net.is_empty() {
+            net_names.insert(v.net.clone());
+        }
+    }
+    let mut net_ids: BTreeMap<String, usize> = BTreeMap::new();
+    for (i, n) in net_names.iter().enumerate() {
+        net_ids.insert(n.clone(), i + 1);
+    }
+
+    let mut s = String::new();
+    let _ = writeln!(s, "(kicad_pcb");
+    let _ = writeln!(s, "\t(version 20241229)");
+    let _ = writeln!(s, "\t(generator \"pcbnew\")");
+    let _ = writeln!(s, "\t(generator_version \"9.0\")");
+    let _ = writeln!(s, "\t(general");
+    let _ = writeln!(s, "\t\t(thickness {})", fmt_num(board.thickness_mm));
+    let _ = writeln!(s, "\t\t(legacy_teardrops no)");
+    let _ = writeln!(s, "\t)");
+    let _ = writeln!(s, "\t(paper \"A4\")");
+    let _ = writeln!(s, "\t(layers");
+    for (i, layer) in board.copper_layers.iter().enumerate() {
+        let id = kicad_layer_id(i, count);
+        let _ = writeln!(s, "\t\t({} \"{}\" signal)", id, escape_sexpr(&layer.name));
+    }
+    for (id, name) in [
+        (13, "F.Paste"),
+        (15, "B.Paste"),
+        (5, "F.SilkS"),
+        (7, "B.SilkS"),
+        (1, "F.Mask"),
+        (3, "B.Mask"),
+        (17, "Dwgs.User"),
+        (19, "Cmts.User"),
+        (21, "Eco1.User"),
+        (23, "Eco2.User"),
+        (25, "Edge.Cuts"),
+        (27, "Margin"),
+        (31, "F.CrtYd"),
+        (29, "B.CrtYd"),
+        (35, "F.Fab"),
+        (33, "B.Fab"),
+    ] {
+        let _ = writeln!(s, "\t\t({} \"{}\" user)", id, name);
+    }
+    let _ = writeln!(s, "\t)");
+    let _ = writeln!(s, "\t(setup");
+    let _ = writeln!(s, "\t\t(pad_to_mask_clearance 0)");
+    let _ = writeln!(s, "\t\t(allow_soldermask_bridges_in_footprints no)");
+    let _ = writeln!(s, "\t\t(tenting front back)");
+    let _ = writeln!(s, "\t)");
+    let _ = writeln!(s, "\t(net 0 \"\")");
+    for (name, id) in &net_ids {
+        let _ = writeln!(s, "\t(net {} \"{}\")", id, escape_sexpr(name));
+    }
+
+    // Outline
+    if board.outline.len() >= 3 {
+        for i in 0..board.outline.len() {
+            let a = board.outline[i];
+            let b = board.outline[(i + 1) % board.outline.len()];
+            let _ = writeln!(
+                s,
+                "\t(gr_line\n\t\t(start {} {})\n\t\t(end {} {})\n\t\t(stroke\n\t\t\t(width 0.1)\n\t\t\t(type solid)\n\t\t)\n\t\t(layer \"Edge.Cuts\")\n\t\t(uuid \"{}\")\n\t)",
+                fmt_num(a.x),
+                fmt_num(a.y),
+                fmt_num(b.x),
+                fmt_num(b.y),
+                uuid_for(&format!("edge:{}:{i}", project.name))
+            );
+        }
+    }
+    for (ci, cut) in board.cutouts.iter().enumerate() {
+        if cut.len() >= 3 {
+            for i in 0..cut.len() {
+                let a = cut[i];
+                let b = cut[(i + 1) % cut.len()];
+                let _ = writeln!(
+                    s,
+                    "\t(gr_line\n\t\t(start {} {})\n\t\t(end {} {})\n\t\t(stroke\n\t\t\t(width 0.1)\n\t\t\t(type solid)\n\t\t)\n\t\t(layer \"Edge.Cuts\")\n\t\t(uuid \"{}\")\n\t)",
+                    fmt_num(a.x),
+                    fmt_num(a.y),
+                    fmt_num(b.x),
+                    fmt_num(b.y),
+                    uuid_for(&format!("cutout:{}:{ci}:{i}", project.name))
+                );
+            }
+        }
+    }
+
+    // Footprints
+    for fp in &board.footprints {
+        let lib_id = if fp.footprint_id.is_empty() {
+            fp.part_id.clone()
+        } else {
+            fp.footprint_id.clone()
+        };
+        let fp_layer = match fp.side {
+            Side::Top => "F.Cu",
+            Side::Bottom => "B.Cu",
+        };
+        let _ = writeln!(s, "\t(footprint \"seda:{}\"", escape_sexpr(&lib_id));
+        let _ = writeln!(s, "\t\t(layer \"{}\")", fp_layer);
+        let _ = writeln!(s, "\t\t(uuid \"{}\")", uuid_for(&format!("fp:{}:{}", project.name, fp.reference)));
+        let _ = writeln!(
+            s,
+            "\t\t(at {} {} {})",
+            fmt_num(fp.x),
+            fmt_num(fp.y),
+            fmt_num(fp.rotation)
+        );
+        if fp.locked {
+            let _ = writeln!(s, "\t\t(locked yes)");
+        }
+        let cy_bb = seda_core::polygon_bbox(&fp.courtyard).unwrap_or([-2.0, -2.0, 2.0, 2.0]);
+        let ref_y = cy_bb[1] - 0.8;
+        let _ = writeln!(
+            s,
+            "\t\t(property \"Reference\" \"{}\"\n\t\t\t(at 0 {} 0)\n\t\t\t(layer \"{}\")\n\t\t\t(uuid \"{}\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 0.9 0.9)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)",
+            escape_sexpr(&fp.reference),
+            fmt_num(ref_y),
+            if fp.side == Side::Top { "F.SilkS" } else { "B.SilkS" },
+            uuid_for(&format!("refprop:{}:{}", project.name, fp.reference))
+        );
+        let _ = writeln!(
+            s,
+            "\t\t(property \"Value\" \"{}\"\n\t\t\t(at 0 {} 0)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"{}\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 1 1)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)",
+            escape_sexpr(&fp.value),
+            fmt_num(cy_bb[3] + 0.8),
+            uuid_for(&format!("valprop:{}:{}", project.name, fp.reference))
+        );
+        let _ = writeln!(
+            s,
+            "\t\t(property \"Footprint\" \"seda:{}\"\n\t\t\t(at 0 0 0)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"{}\")\n\t\t\t(effects (font (size 1 1) (thickness 0.15)))\n\t\t)",
+            escape_sexpr(&lib_id),
+            uuid_for(&format!("fpprop:{}:{}", project.name, fp.reference))
+        );
+        let _ = writeln!(
+            s,
+            "\t\t(property \"Datasheet\" \"\"\n\t\t\t(at 0 0 0)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"{}\")\n\t\t\t(effects (font (size 1 1) (thickness 0.15)))\n\t\t)",
+            uuid_for(&format!("dsprop:{}:{}", project.name, fp.reference))
+        );
+        let _ = writeln!(
+            s,
+            "\t\t(property \"Description\" \"{}\"\n\t\t\t(at 0 0 0)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"{}\")\n\t\t\t(effects (font (size 1 1) (thickness 0.15)))\n\t\t)",
+            escape_sexpr(&fp.package),
+            uuid_for(&format!("descprop:{}:{}", project.name, fp.reference))
+        );
+        let is_smd = fp.pads.iter().all(|p| p.smd) && !fp.pads.is_empty();
+        let _ = writeln!(s, "\t\t(attr {})", if is_smd { "smd" } else { "through_hole" });
+        let crt_layer = if fp.side == Side::Top { "F.CrtYd" } else { "B.CrtYd" };
+        let _ = writeln!(
+            s,
+            "\t\t(fp_rect\n\t\t\t(start {} {})\n\t\t\t(end {} {})\n\t\t\t(stroke\n\t\t\t\t(width 0.05)\n\t\t\t\t(type solid)\n\t\t\t)\n\t\t\t(fill none)\n\t\t\t(layer \"{}\")\n\t\t\t(uuid \"{}\")\n\t\t)",
+            fmt_num(cy_bb[0]),
+            fmt_num(cy_bb[1]),
+            fmt_num(cy_bb[2]),
+            fmt_num(cy_bb[3]),
+            crt_layer,
+            uuid_for(&format!("cy:{}:{}", project.name, fp.reference))
+        );
+        for pad in &fp.pads {
+            let net = pad_nets
+                .get(&(fp.reference.clone(), pad.number.clone()))
+                .cloned()
+                .unwrap_or_default();
+            let net_id = net_ids.get(&net).copied().unwrap_or(0);
+            let pad_kind = if pad.smd {
+                "smd"
+            } else if pad.plated {
+                "thru_hole"
+            } else {
+                "np_thru_hole"
+            };
+            let shape = match pad.shape {
+                seda_core::PadShape::Circle => "circle",
+                seda_core::PadShape::Rect => "rect",
+                seda_core::PadShape::Oval => "oval",
+                seda_core::PadShape::RoundRect => "roundrect",
+            };
+            let layers = pad_layers_kicad(&pad.layers, count, pad.smd);
+            let layers_str = layers
+                .iter()
+                .map(|l| format!("\"{}\"", l))
+                .collect::<Vec<_>>()
+                .join(" ");
+            let _ = writeln!(s, "\t\t(pad \"{}\" {} {}", escape_sexpr(&pad.number), pad_kind, shape);
+            let _ = writeln!(
+                s,
+                "\t\t\t(at {} {} {})",
+                fmt_num(pad.x),
+                fmt_num(pad.y),
+                fmt_num(pad.rotation)
+            );
+            let _ = writeln!(s, "\t\t\t(size {} {})", fmt_num(pad.width), fmt_num(pad.height));
+            if !pad.smd && pad.drill_mm > 0.0 {
+                let _ = writeln!(s, "\t\t\t(drill {})", fmt_num(pad.drill_mm));
+            }
+            let _ = writeln!(s, "\t\t\t(layers {})", layers_str);
+            if net_id != 0 {
+                let _ = writeln!(s, "\t\t\t(net {} \"{}\")", net_id, escape_sexpr(&net));
+            }
+            let _ = writeln!(s, "\t\t\t(pintype \"passive\")");
+            let _ = writeln!(
+                s,
+                "\t\t\t(uuid \"{}\")",
+                uuid_for(&format!("pad:{}:{}:{}", project.name, fp.reference, pad.number))
+            );
+            let _ = writeln!(s, "\t\t)");
+        }
+        let _ = writeln!(s, "\t)");
+    }
+
+    // Tracks
+    if include_tracks {
+        for (ti, t) in board.tracks.iter().enumerate() {
+            let Some(&net_id) = net_ids.get(&t.net) else {
+                warnings.push(format!("track {} references undeclared net '{}'", t.id, t.net));
+                continue;
+            };
+            let Some(layer_name) = board.layer_name(t.layer).map(|s| s.to_string()) else {
+                warnings.push(format!("track {} references invalid layer index {}", t.id, t.layer));
+                continue;
+            };
+            for (si, (a, b)) in t.segments().into_iter().enumerate() {
+                let _ = writeln!(
+                    s,
+                    "\t(segment\n\t\t(start {} {})\n\t\t(end {} {})\n\t\t(width {})\n\t\t(layer \"{}\")\n\t\t(net {})\n\t\t(uuid \"{}\")\n\t)",
+                    fmt_num(a.x),
+                    fmt_num(a.y),
+                    fmt_num(b.x),
+                    fmt_num(b.y),
+                    fmt_num(t.width),
+                    layer_name,
+                    net_id,
+                    uuid_for(&format!("seg:{}:{ti}:{si}", t.id))
+                );
+            }
+        }
+        for v in &board.vias {
+            let Some(&net_id) = net_ids.get(&v.net) else {
+                warnings.push(format!("via {} references undeclared net '{}'", v.id, v.net));
+                continue;
+            };
+            let top = board
+                .copper_layers
+                .first()
+                .map(|l| l.name.clone())
+                .unwrap_or_else(|| "F.Cu".into());
+            let bottom = board
+                .copper_layers
+                .last()
+                .map(|l| l.name.clone())
+                .unwrap_or_else(|| "B.Cu".into());
+            let _ = writeln!(
+                s,
+                "\t(via\n\t\t(at {} {})\n\t\t(size {})\n\t\t(drill {})\n\t\t(layers \"{}\" \"{}\")\n\t\t(net {})\n\t\t(uuid \"{}\")\n\t)",
+                fmt_num(v.x),
+                fmt_num(v.y),
+                fmt_num(v.diameter),
+                fmt_num(v.drill),
+                top,
+                bottom,
+                net_id,
+                uuid_for(&format!("via:{}:{}", project.name, v.id))
+            );
+        }
+    }
+    if !board.zones.is_empty() {
+        warnings.push(format!(
+            "{} zone(s) are not exported to .kicad_pcb in this build (native zone fill is not implemented)",
+            board.zones.len()
+        ));
+    }
+    for t in &board.texts {
+        let layer = if t.layer == "F.Fab" || t.layer == "B.Fab" {
+            t.layer.clone()
+        } else {
+            "F.SilkS".into()
+        };
+        let _ = writeln!(
+            s,
+            "\t(gr_text \"{}\"\n\t\t(at {} {} {})\n\t\t(layer \"{}\")\n\t\t(uuid \"{}\")\n\t\t(effects\n\t\t\t(font\n\t\t\t\t(size {} {})\n\t\t\t\t(thickness {})\n\t\t\t)\n\t\t)\n\t)",
+            escape_sexpr(&t.text),
+            fmt_num(t.x),
+            fmt_num(t.y),
+            fmt_num(t.rotation),
+            layer,
+            uuid_for(&format!("grtext:{}:{}", project.name, t.id)),
+            fmt_num(t.size_mm),
+            fmt_num(t.size_mm),
+            fmt_num(t.thickness_mm)
+        );
+    }
+    let _ = writeln!(s, ")");
+    write_text_atomic(path, &s)?;
+    Ok(warnings)
+}
+
+/// Write a KiCad-compatible `.kicad_pro` (netclasses and design rules).
+pub fn write_kicad_pro(project: &Project, path: &Path, stem: &str) -> Result<(), String> {
+    let classes: Vec<serde_json::Value> = project
+        .netclasses
+        .iter()
+        .map(|c| {
+            serde_json::json!({
+                "name": c.name,
+                "clearance": c.clearance,
+                "track_width": c.width,
+                "via_diameter": c.via_diameter,
+                "via_drill": c.via_drill,
+                "nets": c.nets,
+            })
+        })
+        .collect();
+    let value = serde_json::json!({
+        "board": {
+            "design_settings": {
+                "rules": {
+                    "min_track_width": project.design_rules.min_track_width,
+                    "min_clearance": project.design_rules.min_clearance,
+                    "min_via_diameter": project.design_rules.min_via_diameter,
+                    "min_through_hole_diameter": project.design_rules.min_via_drill,
+                    "min_hole_clearance": project.design_rules.hole_clearance,
+                    "min_copper_edge_clearance": project.design_rules.copper_edge_clearance,
+                    "min_via_annular_width": project.design_rules.min_annular_ring
+                }
+            }
+        },
+        "meta": {
+            "filename": format!("{stem}.kicad_pro"),
+            "version": 1
+        },
+        "net_settings": {
+            "classes": classes
+        }
+    });
+    let mut text = serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?;
+    text.push('\n');
+    write_text_atomic(path, &text)
+}
+
+fn emit_lib_symbol(s: &mut String, lib_name: &str, part: &PartDef) {
+    let br = part.symbol.body_rect;
+    let _ = writeln!(s, "\t\t(symbol \"seda:{}\"", escape_sexpr(lib_name));
+    let _ = writeln!(s, "\t\t\t(exclude_from_sim no)");
+    let _ = writeln!(s, "\t\t\t(in_bom {})", if part.in_bom { "yes" } else { "no" });
+    let _ = writeln!(s, "\t\t\t(on_board {})", if part.on_board { "yes" } else { "no" });
+    let _ = writeln!(
+        s,
+        "\t\t\t(property \"Reference\" \"{}\"\n\t\t\t\t(at 0 {} 0)\n\t\t\t\t(effects (font (size 1.27 1.27)))\n\t\t\t)",
+        escape_sexpr(if part.ref_prefix.is_empty() { "U" } else { part.ref_prefix.as_str() }),
+        fmt_num(br[3] + 1.27)
+    );
+    let _ = writeln!(
+        s,
+        "\t\t\t(property \"Value\" \"{}\"\n\t\t\t\t(at 0 {} 0)\n\t\t\t\t(effects (font (size 1.27 1.27)))\n\t\t\t)",
+        escape_sexpr(&part.name),
+        fmt_num(br[1] - 1.27)
+    );
+    let _ = writeln!(s, "\t\t\t(property \"Footprint\" \"\"\n\t\t\t\t(at 0 0 0)\n\t\t\t\t(effects (font (size 1.27 1.27)) (hide yes))\n\t\t\t)");
+    let _ = writeln!(s, "\t\t\t(property \"Datasheet\" \"{}\"\n\t\t\t\t(at 0 0 0)\n\t\t\t\t(effects (font (size 1.27 1.27)) (hide yes))\n\t\t\t)", escape_sexpr(&part.datasheet));
+    let _ = writeln!(
+        s,
+        "\t\t\t(property \"Description\" \"{}\"\n\t\t\t\t(at 0 0 0)\n\t\t\t\t(effects (font (size 1.27 1.27)) (hide yes))\n\t\t\t)",
+        escape_sexpr(&part.description)
+    );
+    // Body graphics unit 0_1
+    let _ = writeln!(s, "\t\t\t(symbol \"{}_0_1\"", escape_sexpr(lib_name));
+    let _ = writeln!(
+        s,
+        "\t\t\t\t(rectangle\n\t\t\t\t\t(start {} {})\n\t\t\t\t\t(end {} {})\n\t\t\t\t\t(stroke (width 0.254) (type default))\n\t\t\t\t\t(fill (type background))\n\t\t\t\t)",
+        fmt_num(br[0]),
+        fmt_num(br[1]),
+        fmt_num(br[2]),
+        fmt_num(br[3])
+    );
+    let _ = writeln!(s, "\t\t\t)");
+    // Pins unit 1_1
+    let _ = writeln!(s, "\t\t\t(symbol \"{}_1_1\"", escape_sexpr(lib_name));
+    for pin in &part.symbol.pins {
+        let etype = pin.electrical_type.kicad_name();
+        let pname = if pin.name.is_empty() { "~".to_string() } else { pin.name.clone() };
+        let _ = writeln!(
+            s,
+            "\t\t\t\t(pin {} line\n\t\t\t\t\t(at {} {} {})\n\t\t\t\t\t(length {})\n\t\t\t\t\t(name \"{}\" (effects (font (size 1 1))))\n\t\t\t\t\t(number \"{}\" (effects (font (size 1 1))))\n\t\t\t\t)",
+            etype,
+            fmt_num(pin.x),
+            fmt_num(pin.y),
+            fmt_num(pin.orientation),
+            fmt_num(if pin.length > 0.0 { pin.length } else { 1.27 }),
+            escape_sexpr(&pname),
+            escape_sexpr(&pin.number)
+        );
+    }
+    let _ = writeln!(s, "\t\t\t)");
+    let _ = writeln!(s, "\t\t)");
+}
+
+/// Write a KiCad-compatible `.kicad_sch`.
+pub fn write_kicad_sch(project: &Project, library: &Library, path: &Path) -> Result<Vec<String>, String> {
+    let mut warnings = Vec::new();
+    let root_uuid = uuid_for(&format!("schroot:{}", project.name));
+    let mut s = String::new();
+    let _ = writeln!(s, "(kicad_sch");
+    let _ = writeln!(s, "\t(version 20250114)");
+    let _ = writeln!(s, "\t(generator \"eeschema\")");
+    let _ = writeln!(s, "\t(generator_version \"9.0\")");
+    let _ = writeln!(s, "\t(uuid \"{}\")", root_uuid);
+    let _ = writeln!(s, "\t(paper \"A4\")");
+    let _ = writeln!(s, "\t(title_block");
+    let _ = writeln!(s, "\t\t(title \"{}\")", escape_sexpr(&project.name));
+    let _ = writeln!(s, "\t\t(rev \"{}\")", escape_sexpr(&project.revision));
+    let _ = writeln!(s, "\t)");
+
+    // Distinct parts used -> lib_symbols
+    let mut used: BTreeMap<String, String> = BTreeMap::new();
+    for sym in &project.schematic.symbols {
+        let Some(part) = library.get(&sym.part_id) else {
+            warnings.push(format!("{}: unknown part '{}' skipped in .kicad_sch", sym.reference, sym.part_id));
+            continue;
+        };
+        used.entry(part.id.clone()).or_insert_with(|| sanitize_lib_name(&part.id));
+    }
+    let _ = writeln!(s, "\t(lib_symbols");
+    for (part_id, lib_name) in &used {
+        if let Some(part) = library.get(part_id) {
+            emit_lib_symbol(&mut s, lib_name, part);
+        }
+    }
+    let _ = writeln!(s, "\t)");
+
+    // Junctions
+    for (i, j) in project.schematic.junctions.iter().enumerate() {
+        let _ = writeln!(
+            s,
+            "\t(junction\n\t\t(at {} {})\n\t\t(diameter 0)\n\t\t(color 0 0 0 0)\n\t\t(uuid \"{}\")\n\t)",
+            fmt_num(j.x),
+            fmt_num(j.y),
+            uuid_for(&format!("schjunc:{}:{i}", project.name))
+        );
+    }
+    // No-connects
+    for (i, nc) in project.schematic.no_connects.iter().enumerate() {
+        let _ = writeln!(
+            s,
+            "\t(no_connect\n\t\t(at {} {})\n\t\t(uuid \"{}\")\n\t)",
+            fmt_num(nc.x),
+            fmt_num(nc.y),
+            uuid_for(&format!("schnc:{}:{i}", project.name))
+        );
+    }
+    // Wires (split polylines into 2-point KiCad wires)
+    let mut wire_i = 0usize;
+    for w in &project.schematic.wires {
+        for seg in w.points.windows(2) {
+            let a = seg[0];
+            let b = seg[1];
+            let _ = writeln!(
+                s,
+                "\t(wire\n\t\t(pts\n\t\t\t(xy {} {}) (xy {} {})\n\t\t)\n\t\t(stroke\n\t\t\t(width 0)\n\t\t\t(type default)\n\t\t)\n\t\t(uuid \"{}\")\n\t)",
+                fmt_num(a.x),
+                fmt_num(a.y),
+                fmt_num(b.x),
+                fmt_num(b.y),
+                uuid_for(&format!("schwire:{}:{wire_i}", project.name))
+            );
+            wire_i += 1;
+        }
+    }
+    // Labels (local labels carry net names on single-sheet designs)
+    for (i, l) in project.schematic.labels.iter().enumerate() {
+        let kind = match l.kind {
+            LabelKind::Local => "label",
+            LabelKind::Global | LabelKind::Power => "label",
+        };
+        let _ = writeln!(
+            s,
+            "\t({} \"{}\"\n\t\t(at {} {} {})\n\t\t(effects (font (size 1.27 1.27)) (justify left bottom))\n\t\t(uuid \"{}\")\n\t)",
+            kind,
+            escape_sexpr(&l.name),
+            fmt_num(l.x),
+            fmt_num(l.y),
+            fmt_num(l.rotation),
+            uuid_for(&format!("schlabel:{}:{i}", project.name))
+        );
+    }
+    // Texts
+    for (i, t) in project.schematic.texts.iter().enumerate() {
+        let _ = writeln!(
+            s,
+            "\t(text \"{}\"\n\t\t(exclude_from_sim no)\n\t\t(at {} {} {})\n\t\t(effects (font (size 1.27 1.27)))\n\t\t(uuid \"{}\")\n\t)",
+            escape_sexpr(&t.text),
+            fmt_num(t.x),
+            fmt_num(t.y),
+            fmt_num(t.rotation),
+            uuid_for(&format!("schtext:{}:{i}", project.name))
+        );
+    }
+    // Symbol instances
+    for (si, sym) in project.schematic.symbols.iter().enumerate() {
+        let Some(part) = library.get(&sym.part_id) else {
+            continue;
+        };
+        let Some(lib_name) = used.get(&part.id) else {
+            continue;
+        };
+        let sym_uuid = if sym.id.is_empty() {
+            uuid_for(&format!("schsym:{}:{si}", project.name))
+        } else {
+            uuid_for(&format!("schsym:{}:{}", project.name, sym.id))
+        };
+        let _ = writeln!(s, "\t(symbol");
+        let _ = writeln!(s, "\t\t(lib_id \"seda:{}\")", escape_sexpr(lib_name));
+        let _ = writeln!(
+            s,
+            "\t\t(at {} {} {})",
+            fmt_num(sym.x),
+            fmt_num(sym.y),
+            fmt_num(sym.rotation)
+        );
+        let _ = writeln!(s, "\t\t(unit {})", sym.unit.max(1));
+        let _ = writeln!(s, "\t\t(exclude_from_sim no)");
+        let _ = writeln!(s, "\t\t(in_bom {})", if part.in_bom { "yes" } else { "no" });
+        let _ = writeln!(s, "\t\t(on_board {})", if part.on_board { "yes" } else { "no" });
+        let _ = writeln!(s, "\t\t(dnp {})", if sym.dnp { "yes" } else { "no" });
+        let _ = writeln!(s, "\t\t(uuid \"{}\")", sym_uuid);
+        let br = part.symbol.body_rect;
+        let _ = writeln!(
+            s,
+            "\t\t(property \"Reference\" \"{}\"\n\t\t\t(at {} {} 0)\n\t\t\t(effects (font (size 1.27 1.27)))\n\t\t)",
+            escape_sexpr(&sym.reference),
+            fmt_num(sym.x),
+            fmt_num(sym.y - br[3] - 1.27)
+        );
+        let _ = writeln!(
+            s,
+            "\t\t(property \"Value\" \"{}\"\n\t\t\t(at {} {} 0)\n\t\t\t(effects (font (size 1.27 1.27)))\n\t\t)",
+            escape_sexpr(&sym.value),
+            fmt_num(sym.x),
+            fmt_num(sym.y - br[1] + 1.27)
+        );
+        let fp = part.footprint(&sym.footprint_id);
+        let fp_name = fp.map(|f| format!("seda:{}", f.id)).unwrap_or_default();
+        let _ = writeln!(
+            s,
+            "\t\t(property \"Footprint\" \"{}\"\n\t\t\t(at {} {} 0)\n\t\t\t(effects (font (size 0.8 0.8)) (hide yes))\n\t\t)",
+            escape_sexpr(&fp_name),
+            fmt_num(sym.x),
+            fmt_num(sym.y)
+        );
+        let _ = writeln!(
+            s,
+            "\t\t(property \"Datasheet\" \"\"\n\t\t\t(at {} {} 0)\n\t\t\t(effects (font (size 1 1)) (hide yes))\n\t\t)",
+            fmt_num(sym.x),
+            fmt_num(sym.y)
+        );
+        let _ = writeln!(
+            s,
+            "\t\t(property \"Description\" \"{}\"\n\t\t\t(at {} {} 0)\n\t\t\t(effects (font (size 1.27 1.27)) (hide yes))\n\t\t)",
+            escape_sexpr(&part.description),
+            fmt_num(sym.x),
+            fmt_num(sym.y)
+        );
+        for pin in &part.symbol.pins {
+            let _ = writeln!(
+                s,
+                "\t\t(pin \"{}\"\n\t\t\t(uuid \"{}\")\n\t\t)",
+                escape_sexpr(&pin.number),
+                uuid_for(&format!("schpin:{}:{}:{}", project.name, sym_uuid, pin.number))
+            );
+        }
+        let _ = writeln!(s, "\t\t(instances");
+        let _ = writeln!(s, "\t\t\t(project \"{}\"", escape_sexpr(&project.name));
+        let _ = writeln!(s, "\t\t\t\t(path \"/{}\"", root_uuid);
+        let _ = writeln!(s, "\t\t\t\t\t(reference \"{}\")", escape_sexpr(&sym.reference));
+        let _ = writeln!(s, "\t\t\t\t\t(unit {})", sym.unit.max(1));
+        let _ = writeln!(s, "\t\t\t\t)");
+        let _ = writeln!(s, "\t\t\t)");
+        let _ = writeln!(s, "\t\t)");
+        let _ = writeln!(s, "\t)");
+    }
+    let _ = writeln!(s, "\t(sheet_instances");
+    let _ = writeln!(s, "\t\t(path \"/\"");
+    let _ = writeln!(s, "\t\t\t(page \"1\")");
+    let _ = writeln!(s, "\t\t)");
+    let _ = writeln!(s, "\t)");
+    let _ = writeln!(s, "\t(embedded_fonts no)");
+    let _ = writeln!(s, ")");
+    write_text_atomic(path, &s)?;
+    Ok(warnings)
+}
+
+/// Write all three KiCad-compatible mirror files into `dir` with base name `stem`.
+pub fn export_kicad(
+    project: &Project,
+    library: &Library,
+    dir: &Path,
+    stem: &str,
+    include_tracks: bool,
+) -> Result<KicadExport, String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    let pcb = dir.join(format!("{stem}.kicad_pcb"));
+    let sch = dir.join(format!("{stem}.kicad_sch"));
+    let pro = dir.join(format!("{stem}.kicad_pro"));
+    let mut out = KicadExport::default();
+    out.warnings.extend(write_kicad_pcb(project, library, &pcb, include_tracks)?);
+    out.warnings.extend(write_kicad_sch(project, library, &sch)?);
+    write_kicad_pro(project, &pro, stem)?;
+    out.files.push(pcb.to_string_lossy().to_string());
+    out.files.push(sch.to_string_lossy().to_string());
+    out.files.push(pro.to_string_lossy().to_string());
+    Ok(out)
+}
+
+/// Expose pad geometry helper for callers needing pad nets without importing cad.
+pub fn board_pad_nets(project: &Project, library: &Library) -> BTreeMap<(String, String), String> {
+    let _ = collect_pads;
+    pad_net_map(project, library)
+}

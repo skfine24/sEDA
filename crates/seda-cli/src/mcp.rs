@@ -1,0 +1,707 @@
+//! Dedicated MCP stdio server for sEDA (`seda mcp`).
+//!
+//! Newline-delimited JSON-RPC 2.0 exposing the same typed CAD/schematic/BOM/
+//! routing/skill operations that the CLI and Web API use.
+
+use std::io::{self, BufRead, Write};
+use std::path::PathBuf;
+use std::process::Command;
+
+use serde_json::{json, Value};
+
+use crate::ops;
+use crate::project::{load_library, load_project, safe_stem, save_project, ProjectCtx};
+use seda_bom::{bom_to_csv, build_bom, BomOptions};
+use seda_cad::{
+    add_track, add_via, move_footprint, render_board_svg, run_drc, set_copper_layers,
+    set_outline_rect, sync_board,
+};
+use seda_core::Project;
+use seda_gerber::export_gerber;
+use seda_library::Library;
+use seda_schematic::{extract_netlist, render_schematic_svg, run_erc};
+use seda_skills::{
+    add_skill_file, apply_skill, builtin_skills, check_skills, load_enabled_skills, load_index,
+    load_skill_file, merged_pcb,
+};
+
+fn schema(properties: Value, required: &[&str]) -> Value {
+    json!({
+        "type": "object",
+        "properties": properties,
+        "required": required,
+    })
+}
+
+fn tools() -> Value {
+    let project = json!({"type": "string", "description": "Project directory or .seda.json path (default: current directory)"});
+    json!([
+        {
+            "name": "seda_project_new",
+            "description": "Create a new sEDA project directory with native .seda.json and KiCad-compatible mirrors.",
+            "inputSchema": schema(json!({
+                "dir": {"type": "string"},
+                "name": {"type": "string"},
+                "layers": {"type": "integer", "enum": [2, 4, 6, 8]},
+                "width": {"type": "number"},
+                "height": {"type": "number"}
+            }), &["dir"])
+        },
+        {
+            "name": "seda_project_info",
+            "description": "Project summary: native/KiCad files, layers, footprints, nets, ERC/BOM counts, applied skills.",
+            "inputSchema": schema(json!({"project": project}), &[])
+        },
+        {
+            "name": "seda_save",
+            "description": "Save native project + KiCad-compatible .kicad_sch/.kicad_pcb/.kicad_pro + out/netlist.json, erc.json, bom.csv.",
+            "inputSchema": schema(json!({"project": project}), &[])
+        },
+        {
+            "name": "seda_library_search",
+            "description": "Search the independent sEDA component library (built-in + project library overlays).",
+            "inputSchema": schema(json!({"project": project, "query": {"type": "string"}}), &["query"])
+        },
+        {
+            "name": "seda_library_get",
+            "description": "Show a library part: symbol pins, footprints/pads, MPN, sourcing status and lint issues.",
+            "inputSchema": schema(json!({"project": project, "id": {"type": "string"}}), &["id"])
+        },
+        {
+            "name": "seda_schematic_describe",
+            "description": "Describe the schematic: symbols, pin world coordinates, wires, labels, netlist, ERC.",
+            "inputSchema": schema(json!({"project": project}), &[])
+        },
+        {
+            "name": "seda_schematic_add_part",
+            "description": "Place a library part on the schematic (auto reference if omitted). Returns absolute pin coordinates for wiring.",
+            "inputSchema": schema(json!({
+                "project": project,
+                "part": {"type": "string"},
+                "reference": {"type": "string"},
+                "value": {"type": "string"},
+                "footprint": {"type": "string"},
+                "x": {"type": "number"},
+                "y": {"type": "number"},
+                "rotation": {"type": "number"}
+            }), &["part"])
+        },
+        {
+            "name": "seda_schematic_connect",
+            "description": "Draw a wire between two pin coordinates (`REF.PIN`).",
+            "inputSchema": schema(json!({"project": project, "from": {"type": "string"}, "to": {"type": "string"}}), &["from", "to"])
+        },
+        {
+            "name": "seda_schematic_wire",
+            "description": "Add a wire polyline. Points: \"x,y;x,y;...\".",
+            "inputSchema": schema(json!({"project": project, "points": {"type": "string"}}), &["points"])
+        },
+        {
+            "name": "seda_schematic_label",
+            "description": "Attach a net label at `at-pin` (REF.PIN) or `at` (x,y). kind: local|global|power.",
+            "inputSchema": schema(json!({
+                "project": project,
+                "name": {"type": "string"},
+                "at": {"type": "string"},
+                "at_pin": {"type": "string"},
+                "kind": {"type": "string", "enum": ["local", "global", "power"]}
+            }), &["name"])
+        },
+        {
+            "name": "seda_schematic_add_junction",
+            "description": "Add a junction at x,y or REF.PIN.",
+            "inputSchema": schema(json!({"project": project, "at": {"type": "string"}}), &["at"])
+        },
+        {
+            "name": "seda_schematic_add_nc",
+            "description": "Add a no-connect flag at x,y or REF.PIN.",
+            "inputSchema": schema(json!({"project": project, "at": {"type": "string"}}), &["at"])
+        },
+        {
+            "name": "seda_erc",
+            "description": "Run electrical rule checks (unconnected pins, power drive, output conflicts, floating labels, missing footprint/pin-pad mismatch).",
+            "inputSchema": schema(json!({"project": project}), &[])
+        },
+        {
+            "name": "seda_netlist",
+            "description": "Return the extracted schematic netlist.",
+            "inputSchema": schema(json!({"project": project}), &[])
+        },
+        {
+            "name": "seda_bom",
+            "description": "Generate a BOM from the schematic and library. Optional out path writes CSV/JSON/Markdown; returns rows and sourcing verification issues.",
+            "inputSchema": schema(json!({
+                "project": project,
+                "format": {"type": "string", "enum": ["json", "csv", "md"]},
+                "out": {"type": "string"},
+                "require_verified": {"type": "boolean"}
+            }), &[])
+        },
+        {
+            "name": "seda_board_sync",
+            "description": "Rebuild board footprint snapshots from the schematic (adds/removes/updates footprints, keeps existing placement).",
+            "inputSchema": schema(json!({"project": project}), &[])
+        },
+        {
+            "name": "seda_board_describe",
+            "description": "Describe the PCB CAD board: layers, outline, footprints/pads/nets, tracks, vias, zones, text.",
+            "inputSchema": schema(json!({"project": project}), &[])
+        },
+        {
+            "name": "seda_board_setup",
+            "description": "Set board outline rectangle (`x0,y0,x1,y1`), copper layer count (2/4/6/8) and/or thickness.",
+            "inputSchema": schema(json!({
+                "project": project,
+                "outline": {"type": "string"},
+                "layers": {"type": "integer", "enum": [2, 4, 6, 8]},
+                "thickness_mm": {"type": "number"}
+            }), &[])
+        },
+        {
+            "name": "seda_board_move",
+            "description": "Move/rotate/lock a footprint on the PCB layout.",
+            "inputSchema": schema(json!({
+                "project": project,
+                "reference": {"type": "string"},
+                "x": {"type": "number"},
+                "y": {"type": "number"},
+                "rotation": {"type": "number"},
+                "side": {"type": "string", "enum": ["top", "bottom"]},
+                "locked": {"type": "boolean"}
+            }), &["reference"])
+        },
+        {
+            "name": "seda_board_add_track",
+            "description": "Add a manual track/polyline on a copper layer. Points: \"x,y;x,y;...\".",
+            "inputSchema": schema(json!({
+                "project": project,
+                "net": {"type": "string"},
+                "layer": {"type": "string"},
+                "width": {"type": "number"},
+                "points": {"type": "string"}
+            }), &["net", "layer", "points"])
+        },
+        {
+            "name": "seda_board_add_via",
+            "description": "Add a through via at x,y.",
+            "inputSchema": schema(json!({
+                "project": project,
+                "net": {"type": "string"},
+                "x": {"type": "number"},
+                "y": {"type": "number"},
+                "diameter": {"type": "number"},
+                "drill": {"type": "number"}
+            }), &["net", "x", "y"])
+        },
+        {
+            "name": "seda_board_check",
+            "description": "Run native cross-platform PCB DRC (outline, courtyard, clearance, width, via size, connectivity, board edge).",
+            "inputSchema": schema(json!({"project": project, "strict": {"type": "boolean"}}), &[])
+        },
+        {
+            "name": "seda_render",
+            "description": "Render schematic or PCB CAD to SVG. target: pcb|schematic. Returns saved file path.",
+            "inputSchema": schema(json!({
+                "project": project,
+                "target": {"type": "string", "enum": ["pcb", "schematic"]},
+                "out": {"type": "string"}
+            }), &[])
+        },
+        {
+            "name": "seda_skill_list",
+            "description": "List built-in design skills, project skill index and applied skills.",
+            "inputSchema": schema(json!({"project": project}), &[])
+        },
+        {
+            "name": "seda_skill_show",
+            "description": "Show a built-in or project design skill pack.",
+            "inputSchema": schema(json!({"project": project, "id": {"type": "string"}}), &["id"])
+        },
+        {
+            "name": "seda_skill_apply",
+            "description": "Apply a built-in or project design skill by id (records hash and enables its checks/PCB constraints).",
+            "inputSchema": schema(json!({"project": project, "id": {"type": "string"}}), &["id"])
+        },
+        {
+            "name": "seda_skill_add",
+            "description": "Add and enable a skill pack JSON file into the project.",
+            "inputSchema": schema(json!({"project": project, "file": {"type": "string"}}), &["file"])
+        },
+        {
+            "name": "seda_skill_check",
+            "description": "Evaluate enabled design skills against the project (required parts, nets, BOM rules).",
+            "inputSchema": schema(json!({"project": project}), &[])
+        },
+        {
+            "name": "seda_route",
+            "description": "Route via sPCB-Routing: exports a clean work .kicad_pcb, runs `spcb plan` (or optimize), imports placement/route plans into the native board, saves and reports native DRC. Never modifies files outside the project.",
+            "inputSchema": schema(json!({
+                "project": project,
+                "optimize": {"type": "boolean"},
+                "place": {"type": "boolean"},
+                "seed": {"type": "integer"},
+                "grid": {"type": "number"},
+                "passes": {"type": "integer"},
+                "attempts": {"type": "integer"},
+                "via_cost": {"type": "number"},
+                "via_costs": {"type": "string"},
+                "net_weights": {"type": "array", "items": {"type": "string"}},
+                "neck_down_width": {"type": "number"},
+                "auto_neck_down": {"type": "boolean"},
+                "objective": {"type": "string", "enum": ["completion", "width", "vias"]},
+                "neck_caps": {"type": "string"},
+                "spcb": {"type": "string"},
+                "drc": {"type": "boolean"}
+            }), &[])
+        },
+        {
+            "name": "seda_export_gerber",
+            "description": "Export native Gerber (RS-274X) copper/mask/paste/silk/outline layers and Excellon drills.",
+            "inputSchema": schema(json!({"project": project, "out_dir": {"type": "string"}}), &[])
+        }
+    ])
+}
+
+fn str_arg(args: &Value, key: &str) -> Option<String> {
+    args.get(key).and_then(|v| v.as_str()).map(|s| s.to_string())
+}
+fn num_arg(args: &Value, key: &str) -> Option<f64> {
+    args.get(key).and_then(|v| v.as_f64())
+}
+fn int_arg(args: &Value, key: &str) -> Option<i64> {
+    args.get(key).and_then(|v| v.as_i64())
+}
+fn bool_arg(args: &Value, key: &str) -> Option<bool> {
+    args.get(key).and_then(|v| v.as_bool())
+}
+fn project_path(args: &Value) -> PathBuf {
+    PathBuf::from(str_arg(args, "project").unwrap_or_else(|| ".".into()))
+}
+fn open(args: &Value) -> Result<(ProjectCtx, Library), String> {
+    let ctx = load_project(&project_path(args))?;
+    let lib = load_library(&ctx)?;
+    Ok((ctx, lib))
+}
+fn ok_result(value: Value) -> Value {
+    json!({
+        "content": [{"type": "text", "text": serde_json::to_string_pretty(&value).unwrap_or_else(|_| value.to_string())}],
+        "isError": false,
+        "structuredContent": {"ok": true, "output": value}
+    })
+}
+fn err_result(msg: &str) -> Value {
+    json!({
+        "content": [{"type": "text", "text": format!("error: {msg}")}],
+        "isError": true,
+        "structuredContent": {"ok": false, "error": msg}
+    })
+}
+fn finish(ctx: &mut ProjectCtx, mut value: Value, save: bool) -> Result<Value, String> {
+    if save {
+        let rep = save_project(ctx)?;
+        if let Some(obj) = value.as_object_mut() {
+            obj.insert("saved".into(), json!(rep.revision));
+            obj.insert("files".into(), json!(rep.files));
+        }
+    }
+    Ok(value)
+}
+
+fn run_current_cli(args: &[String]) -> Result<Value, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let out = Command::new(exe)
+        .args(args)
+        .output()
+        .map_err(|e| format!("failed to run seda: {e}"))?;
+    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    let parsed: Option<Value> = serde_json::from_str(&stdout).ok();
+    let code = out.status.code().unwrap_or(1);
+    match parsed {
+        Some(v) => Ok(json!({"exit_code": code, "output": v, "stderr": if stderr.is_empty() { Value::Null } else { json!(stderr) }})),
+        None => Err(format!("seda exited {code}: {stderr} {stdout}")),
+    }
+}
+
+fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
+    match name {
+        "seda_project_new" => {
+            let dir = PathBuf::from(str_arg(args, "dir").ok_or("missing dir")?);
+            let name = str_arg(args, "name").unwrap_or_else(|| {
+                dir.file_name().and_then(|s| s.to_str()).unwrap_or("project").to_string()
+            });
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            if let Ok(entries) = std::fs::read_dir(&dir) {
+                for e in entries.flatten() {
+                    if e.path().file_name().and_then(|n| n.to_str()).map(|n| n.ends_with(".seda.json")).unwrap_or(false) {
+                        return Err(format!("project already exists in {}", dir.display()));
+                    }
+                }
+            }
+            let mut project = Project::new(&name);
+            project.board.set_copper_count(int_arg(args, "layers").unwrap_or(2) as usize)?;
+            set_outline_rect(
+                &mut project,
+                0.0,
+                0.0,
+                num_arg(args, "width").unwrap_or(60.0),
+                num_arg(args, "height").unwrap_or(40.0),
+            )?;
+            let stem = safe_stem(&name);
+            let native = dir.join(format!("{stem}.seda.json"));
+            let mut ctx = ProjectCtx { dir, native_path: native, project };
+            let report = save_project(&mut ctx)?;
+            Ok(ok_result(json!({"ok": true, "dir": ctx.dir, "name": ctx.project.name, "save": report})))
+        }
+        "seda_project_info" => {
+            let ctx = load_project(&project_path(args))?;
+            let lib = load_library(&ctx)?;
+            let netlist = extract_netlist(&ctx.project, &lib);
+            let erc = run_erc(&ctx.project, &lib);
+            let bom = build_bom(&ctx.project, &lib, &BomOptions::default());
+            Ok(ok_result(json!({
+                "name": ctx.project.name,
+                "revision": ctx.project.revision,
+                "dir": ctx.dir,
+                "native_file": ctx.native_path,
+                "board": seda_cad::board_summary(&ctx.project),
+                "schematic": {"symbols": ctx.project.schematic.symbols.len(), "nets": netlist.nets.len()},
+                "erc": {"ok": erc.ok, "errors": erc.errors, "warnings": erc.warnings},
+                "bom": {"rows": bom.rows.len(), "issues": bom.issues.len()},
+                "applied_skills": ctx.project.applied_skills,
+            })))
+        }
+        "seda_save" => {
+            let (mut ctx, _) = open(args)?;
+            let rep = save_project(&mut ctx)?;
+            Ok(ok_result(json!(rep)))
+        }
+        "seda_library_search" => {
+            let ctx_opt = load_project(&project_path(args)).ok();
+            let lib = match &ctx_opt {
+                Some(ctx) => Library::load_for_project(&ctx.dir, &ctx.project)?,
+                None => Library::builtin(),
+            };
+            let q = str_arg(args, "query").unwrap_or_default();
+            let parts: Vec<Value> = lib.search(&q).into_iter().map(seda_library::part_summary).collect();
+            Ok(ok_result(json!({"query": q, "count": parts.len(), "parts": parts})))
+        }
+        "seda_library_get" => {
+            let ctx_opt = load_project(&project_path(args)).ok();
+            let lib = match &ctx_opt {
+                Some(ctx) => Library::load_for_project(&ctx.dir, &ctx.project)?,
+                None => Library::builtin(),
+            };
+            let id = str_arg(args, "id").ok_or("missing id")?;
+            let part = lib.get(&id).ok_or_else(|| format!("part '{id}' not found"))?;
+            let issues = seda_library::lint_part(part);
+            Ok(ok_result(json!({"origin": lib.origin.get(&id), "part": part, "lint": issues})))
+        }
+        "seda_schematic_describe" => {
+            let (ctx, lib) = open(args)?;
+            Ok(ok_result(ops::schematic_describe(&ctx.project, &lib)))
+        }
+        "seda_schematic_add_part" => {
+            let (mut ctx, lib) = open(args)?;
+            let part = str_arg(args, "part").ok_or("missing part")?;
+            let res = ops::add_part(
+                &mut ctx.project,
+                &lib,
+                &part,
+                str_arg(args, "reference"),
+                str_arg(args, "value"),
+                str_arg(args, "footprint"),
+                num_arg(args, "x"),
+                num_arg(args, "y"),
+                num_arg(args, "rotation").unwrap_or(0.0),
+            )?;
+            Ok(ok_result(finish(&mut ctx, res, true)?))
+        }
+        "seda_schematic_connect" => {
+            let (mut ctx, lib) = open(args)?;
+            let from = str_arg(args, "from").ok_or("missing from")?;
+            let to = str_arg(args, "to").ok_or("missing to")?;
+            let res = ops::connect_pins(&mut ctx.project, &lib, &from, &to)?;
+            Ok(ok_result(finish(&mut ctx, res, true)?))
+        }
+        "seda_schematic_wire" => {
+            let (mut ctx, _) = open(args)?;
+            let pts = ops::parse_points(&str_arg(args, "points").ok_or("missing points")?)?;
+            let res = ops::add_wire(&mut ctx.project, pts)?;
+            Ok(ok_result(finish(&mut ctx, res, true)?))
+        }
+        "seda_schematic_label" => {
+            let (mut ctx, lib) = open(args)?;
+            let name = str_arg(args, "name").ok_or("missing name")?;
+            let spec = str_arg(args, "at_pin")
+                .or_else(|| str_arg(args, "at"))
+                .ok_or("provide at_pin or at")?;
+            let at = ops::parse_at(&spec, &ctx.project, &lib)?;
+            let kind = ops::parse_label_kind(&str_arg(args, "kind").unwrap_or_else(|| "local".into()))?;
+            let res = ops::add_label(&mut ctx.project, &name, at, kind)?;
+            Ok(ok_result(finish(&mut ctx, res, true)?))
+        }
+        "seda_schematic_add_junction" => {
+            let (mut ctx, lib) = open(args)?;
+            let at = ops::parse_at(&str_arg(args, "at").ok_or("missing at")?, &ctx.project, &lib)?;
+            let res = ops::add_junction(&mut ctx.project, at)?;
+            Ok(ok_result(finish(&mut ctx, res, true)?))
+        }
+        "seda_schematic_add_nc" => {
+            let (mut ctx, lib) = open(args)?;
+            let at = ops::parse_at(&str_arg(args, "at").ok_or("missing at")?, &ctx.project, &lib)?;
+            let res = ops::add_no_connect(&mut ctx.project, at)?;
+            Ok(ok_result(finish(&mut ctx, res, true)?))
+        }
+        "seda_erc" => {
+            let (ctx, lib) = open(args)?;
+            let report = run_erc(&ctx.project, &lib);
+            Ok(ok_result(serde_json::to_value(report).map_err(|e| e.to_string())?))
+        }
+        "seda_netlist" => {
+            let (ctx, lib) = open(args)?;
+            Ok(ok_result(serde_json::to_value(extract_netlist(&ctx.project, &lib)).map_err(|e| e.to_string())?))
+        }
+        "seda_bom" => {
+            let (ctx, lib) = open(args)?;
+            let opts = BomOptions { require_verified: bool_arg(args, "require_verified").unwrap_or(false) };
+            let report = build_bom(&ctx.project, &lib, &opts);
+            let mut out_path = None;
+            if let Some(out) = str_arg(args, "out") {
+                let path = PathBuf::from(out);
+                let fmt = str_arg(args, "format").unwrap_or_else(|| {
+                    path.extension().and_then(|s| s.to_str()).unwrap_or("json").to_lowercase()
+                });
+                let text = match fmt.to_lowercase().as_str() {
+                    "csv" => bom_to_csv(&report),
+                    "md" | "markdown" => seda_bom::bom_to_markdown(&report),
+                    _ => serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?,
+                };
+                seda_core::write_text_atomic(&path, &text)?;
+                out_path = Some(path);
+            }
+            Ok(ok_result(json!({"report": report, "out": out_path})))
+        }
+        "seda_board_sync" => {
+            let (mut ctx, lib) = open(args)?;
+            let rep = sync_board(&mut ctx.project, &lib);
+            let save = save_project(&mut ctx)?;
+            Ok(ok_result(json!({"sync": rep, "saved": save.revision, "files": save.files})))
+        }
+        "seda_board_describe" => {
+            let (ctx, lib) = open(args)?;
+            Ok(ok_result(ops::board_describe(&ctx.project, &lib)))
+        }
+        "seda_board_setup" => {
+            let (mut ctx, _) = open(args)?;
+            if let Some(spec) = str_arg(args, "outline") {
+                let vals: Vec<f64> = spec.split(',').map(|s| s.trim().parse::<f64>()).collect::<Result<Vec<_>, _>>().map_err(|_| "outline expects x0,y0,x1,y1")?;
+                if vals.len() != 4 {
+                    return Err("outline expects x0,y0,x1,y1".into());
+                }
+                set_outline_rect(&mut ctx.project, vals[0], vals[1], vals[2], vals[3])?;
+            }
+            if let Some(n) = int_arg(args, "layers") {
+                set_copper_layers(&mut ctx.project, n as usize)?;
+            }
+            if let Some(t) = num_arg(args, "thickness_mm") {
+                ctx.project.board.thickness_mm = t;
+            }
+            let res = json!({"ok": true, "layers": ctx.project.board.copper_count(), "outline": ctx.project.board.outline});
+            Ok(ok_result(finish(&mut ctx, res, true)?))
+        }
+        "seda_board_move" => {
+            let (mut ctx, _) = open(args)?;
+            let reference = str_arg(args, "reference").ok_or("missing reference")?;
+            let side = match str_arg(args, "side").as_deref() {
+                Some(s) if s.eq_ignore_ascii_case("bottom") => Some(seda_core::Side::Bottom),
+                Some(s) if s.eq_ignore_ascii_case("top") => Some(seda_core::Side::Top),
+                Some(other) => return Err(format!("unknown side '{other}'")),
+                None => None,
+            };
+            move_footprint(
+                &mut ctx.project,
+                &reference,
+                num_arg(args, "x"),
+                num_arg(args, "y"),
+                num_arg(args, "rotation"),
+                side,
+                bool_arg(args, "locked"),
+            )?;
+            Ok(ok_result(finish(&mut ctx, json!({"ok": true, "reference": reference}), true)?))
+        }
+        "seda_board_add_track" => {
+            let (mut ctx, _) = open(args)?;
+            let net = str_arg(args, "net").ok_or("missing net")?;
+            let layer = str_arg(args, "layer").ok_or("missing layer")?;
+            let pts = ops::parse_points(&str_arg(args, "points").ok_or("missing points")?)?;
+            let id = add_track(&mut ctx.project, &net, &layer, num_arg(args, "width"), pts)?;
+            Ok(ok_result(finish(&mut ctx, json!({"ok": true, "id": id, "net": net, "layer": layer}), true)?))
+        }
+        "seda_board_add_via" => {
+            let (mut ctx, _) = open(args)?;
+            let net = str_arg(args, "net").ok_or("missing net")?;
+            let x = num_arg(args, "x").ok_or("missing x")?;
+            let y = num_arg(args, "y").ok_or("missing y")?;
+            let id = add_via(&mut ctx.project, &net, x, y, num_arg(args, "diameter"), num_arg(args, "drill"))?;
+            Ok(ok_result(finish(&mut ctx, json!({"ok": true, "id": id}), true)?))
+        }
+        "seda_board_check" => {
+            let (ctx, lib) = open(args)?;
+            let report = run_drc(&ctx.project, &lib);
+            Ok(ok_result(serde_json::to_value(report).map_err(|e| e.to_string())?))
+        }
+        "seda_render" => {
+            let (ctx, lib) = open(args)?;
+            let target = str_arg(args, "target").unwrap_or_else(|| "pcb".into());
+            let out = str_arg(args, "out")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| ctx.dir.join("out").join(format!("{target}.svg")));
+            let svg = match target.as_str() {
+                "pcb" => render_board_svg(&ctx.project, &lib),
+                "schematic" => render_schematic_svg(&ctx.project, &lib),
+                other => return Err(format!("unknown render target '{other}' (pcb, schematic)")),
+            };
+            seda_core::write_text_atomic(&out, &svg)?;
+            Ok(ok_result(json!({"ok": true, "target": target, "out": out, "bytes": svg.len()})))
+        }
+        "seda_skill_list" => {
+            let (ctx, _) = open(args)?;
+            let idx = load_index(&ctx.dir)?;
+            let builtin: Vec<Value> = builtin_skills()
+                .iter()
+                .map(|s| json!({"id": s.id, "version": s.version, "name": s.name, "description": s.description, "tags": s.tags, "pcb": s.pcb}))
+                .collect();
+            Ok(ok_result(json!({"builtin": builtin, "index": idx, "applied_skills": ctx.project.applied_skills})))
+        }
+        "seda_skill_show" => {
+            let (ctx, _) = open(args)?;
+            let id = str_arg(args, "id").ok_or("missing id")?;
+            let skill = load_skill_file(&ctx.dir, &format!("{id}.json")).or_else(|_| {
+                builtin_skills().into_iter().find(|s| s.id == id).ok_or_else(|| format!("skill '{id}' not found"))
+            })?;
+            Ok(ok_result(serde_json::to_value(skill).map_err(|e| e.to_string())?))
+        }
+        "seda_skill_apply" => {
+            let (mut ctx, _) = open(args)?;
+            let id = str_arg(args, "id").ok_or("missing id")?;
+            let skill = apply_skill(&ctx.dir, &mut ctx.project, &id)?;
+            let rep = save_project(&mut ctx)?;
+            Ok(ok_result(json!({"ok": true, "skill": skill.id, "version": skill.version, "saved": rep.revision, "applied_skills": ctx.project.applied_skills})))
+        }
+        "seda_skill_add" => {
+            let (mut ctx, _) = open(args)?;
+            let file = PathBuf::from(str_arg(args, "file").ok_or("missing file")?);
+            let skill = add_skill_file(&ctx.dir, &mut ctx.project, &file)?;
+            let rep = save_project(&mut ctx)?;
+            Ok(ok_result(json!({"ok": true, "skill": skill.id, "version": skill.version, "saved": rep.revision})))
+        }
+        "seda_skill_check" => {
+            let (ctx, lib) = open(args)?;
+            let (skills, warnings) = load_enabled_skills(&ctx.dir, &ctx.project)?;
+            let report = check_skills(&ctx.project, &lib, &skills);
+            Ok(ok_result(json!({"report": report, "load_warnings": warnings, "merged_pcb": format!("{:?}", merged_pcb(&skills))})))
+        }
+        "seda_route" => {
+            let p = project_path(args);
+            let mut cli: Vec<String> = vec!["--project".into(), p.to_string_lossy().to_string(), "route".into()];
+            if bool_arg(args, "optimize").unwrap_or(false) { cli.push("--optimize".into()); }
+            if bool_arg(args, "place").unwrap_or(false) { cli.push("--place".into()); }
+            if let Some(v) = int_arg(args, "seed") { cli.extend(["--seed".into(), v.to_string()]); }
+            if let Some(v) = num_arg(args, "grid") { cli.extend(["--grid".into(), v.to_string()]); }
+            if let Some(v) = int_arg(args, "passes") { cli.extend(["--passes".into(), v.to_string()]); }
+            if let Some(v) = int_arg(args, "attempts") { cli.extend(["--attempts".into(), v.to_string()]); }
+            if let Some(v) = num_arg(args, "via_cost") { cli.extend(["--via-cost".into(), v.to_string()]); }
+            if let Some(v) = str_arg(args, "via_costs") { cli.extend(["--via-costs".into(), v]); }
+            if let Some(arr) = args.get("net_weights").and_then(|v| v.as_array()) {
+                for w in arr.iter().filter_map(|v| v.as_str()) {
+                    cli.extend(["--net-weight".into(), w.to_string()]);
+                }
+            }
+            if let Some(v) = num_arg(args, "neck_down_width") { cli.extend(["--neck-down-width".into(), v.to_string()]); }
+            if bool_arg(args, "auto_neck_down").unwrap_or(false) { cli.push("--auto-neck-down".into()); }
+            if let Some(v) = str_arg(args, "objective") { cli.extend(["--objective".into(), v]); }
+            if let Some(v) = str_arg(args, "neck_caps") { cli.extend(["--neck-caps".into(), v]); }
+            if let Some(v) = str_arg(args, "spcb") { cli.extend(["--spcb".into(), v]); }
+            if bool_arg(args, "drc").unwrap_or(false) { cli.push("--drc".into()); }
+            let res = run_current_cli(&cli)?;
+            let is_error = res.get("exit_code").and_then(|v| v.as_i64()).unwrap_or(1) != 0;
+            Ok(json!({
+                "content": [{"type": "text", "text": serde_json::to_string_pretty(&res).unwrap_or_default()}],
+                "isError": is_error,
+                "structuredContent": {"ok": !is_error, "exit_code": res.get("exit_code"), "output": res.get("output")}
+            }))
+        }
+        "seda_export_gerber" => {
+            let (ctx, lib) = open(args)?;
+            let out = str_arg(args, "out_dir").map(PathBuf::from).unwrap_or_else(|| ctx.dir.join("out").join("gerbers"));
+            let report = export_gerber(&ctx.project, &lib, &out)?;
+            Ok(ok_result(serde_json::to_value(report).map_err(|e| e.to_string())?))
+        }
+        other => Err(format!("unknown tool: {other}")),
+    }
+}
+
+fn handle_request(method: &str, req: &Value) -> Result<Value, (i64, String)> {
+    match method {
+        "initialize" => {
+            let version = req
+                .pointer("/params/protocolVersion")
+                .and_then(|v| v.as_str())
+                .unwrap_or("2024-11-05");
+            Ok(json!({
+                "protocolVersion": version,
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "seda", "version": env!("CARGO_PKG_VERSION")},
+                "instructions": "sEDA is an AI-first electronic design tool: schematic capture + ERC, BOM, PCB CAD, design skills, KiCad-compatible and native project save, Gerber/Excellon export, and sPCB routing. Native .seda.json is the source of truth; .kicad_pcb/.kicad_sch are mirrors. Use seda_project_info -> seda_library_search -> schematic/board tools -> seda_erc -> seda_bom -> seda_board_sync -> seda_route -> seda_board_check -> seda_export_gerber."
+            }))
+        }
+        "ping" => Ok(json!({})),
+        "tools/list" => Ok(json!({"tools": tools()})),
+        "tools/call" => {
+            let name = req.pointer("/params/name").and_then(|v| v.as_str()).unwrap_or("");
+            let args = req.pointer("/params/arguments").cloned().unwrap_or_else(|| json!({}));
+            match call_tool(name, &args) {
+                Ok(v) => Ok(v),
+                Err(e) => Ok(err_result(&e)),
+            }
+        }
+        other => Err((-32601, format!("method not found: {other}"))),
+    }
+}
+
+/// Run the MCP stdio server loop until stdin closes.
+pub fn cmd_mcp() -> i32 {
+    let stdin = io::stdin();
+    let mut stdout = io::stdout();
+    eprintln!("seda mcp server ready (stdio)");
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else { break };
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let req: Value = match serde_json::from_str(line) {
+            Ok(v) => v,
+            Err(e) => {
+                let resp = json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": format!("parse error: {e}")}});
+                let _ = writeln!(stdout, "{resp}");
+                let _ = stdout.flush();
+                continue;
+            }
+        };
+        let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
+        let id = req.get("id").cloned();
+        if id.is_none() {
+            // notification (e.g. notifications/initialized)
+            continue;
+        }
+        let resp = match handle_request(method, &req) {
+            Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
+            Err((code, message)) => json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}),
+        };
+        let _ = writeln!(stdout, "{resp}");
+        let _ = stdout.flush();
+    }
+    0
+}
