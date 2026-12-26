@@ -71,6 +71,30 @@ fn run_with_stdin(project: Option<&std::path::Path>, args: &[&str], input: &str)
     )
 }
 
+fn decode_chunked(body: &str) -> String {
+    let mut out = String::new();
+    let mut rest = body;
+    loop {
+        let Some(pos) = rest.find("\r\n") else { break };
+        let size_str = rest[..pos].split(';').next().unwrap_or("").trim();
+        let size = usize::from_str_radix(size_str, 16).unwrap_or(0);
+        rest = &rest[pos + 2..];
+        if size == 0 {
+            break;
+        }
+        if rest.len() < size {
+            out.push_str(rest);
+            break;
+        }
+        out.push_str(&rest[..size]);
+        rest = &rest[size..];
+        if let Some(stripped) = rest.strip_prefix("\r\n") {
+            rest = stripped;
+        }
+    }
+    out
+}
+
 fn http_request(port: u16, method: &str, path: &str, body: Option<&str>) -> (u16, String) {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
@@ -87,7 +111,12 @@ fn http_request(port: u16, method: &str, path: &str, body: Option<&str>) -> (u16
         .nth(1)
         .and_then(|s| s.parse().ok())
         .unwrap_or(0);
-    let body = resp.split("\r\n\r\n").nth(1).unwrap_or("").to_string();
+    let (head, raw_body) = resp.split_once("\r\n\r\n").unwrap_or(("", ""));
+    let body = if head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+        decode_chunked(raw_body)
+    } else {
+        raw_body.to_string()
+    };
     (status, body)
 }
 
@@ -173,17 +202,51 @@ impl MockAi {
                             "authorization": auth,
                             "body": body,
                         }));
-                        let reply = json!({
-                            "model": body.get("model").and_then(|v| v.as_str()).unwrap_or("mock"),
-                            "choices": [{"message": {"role": "assistant", "content": format!("MOCK REPLY: {user_text}")}}],
-                            "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
-                        })
-                        .to_string();
-                        let resp = format!(
-                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                            reply.len(),
-                            reply
-                        );
+                        let first_parts: Vec<&str> = first.split_whitespace().collect();
+                        let req_method = first_parts.first().copied().unwrap_or("");
+                        let req_path = first_parts.get(1).copied().unwrap_or("");
+                        let model_name = body.get("model").and_then(|v| v.as_str()).unwrap_or("mock");
+                        let resp = if req_method == "GET" && req_path.ends_with("/models") {
+                            let list = json!({
+                                "object": "list",
+                                "data": [{"id": "mock-model", "object": "model"}, {"id": "mock-model-2"}, {"id": "llama-test"}]
+                            })
+                            .to_string();
+                            format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                                list.len(),
+                                list
+                            )
+                        } else if body.get("stream").and_then(|v| v.as_bool()).unwrap_or(false) {
+                            let events = [
+                                json!({"model": model_name, "choices": [{"delta": {"role": "assistant"}}]}).to_string(),
+                                json!({"choices": [{"delta": {"content": "MOCK "}}]}).to_string(),
+                                json!({"choices": [{"delta": {"content": format!("STREAM: {user_text}")}}]}).to_string(),
+                                json!({"choices": [{"delta": {}, "finish_reason": "stop"}], "usage": {"total_tokens": 7}}).to_string(),
+                                "[DONE]".to_string(),
+                            ];
+                            let mut out = String::from(
+                                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
+                            );
+                            for ev in events {
+                                let frame = format!("data: {ev}\n\n");
+                                out.push_str(&format!("{:x}\r\n{}\r\n", frame.len(), frame));
+                            }
+                            out.push_str("0\r\n\r\n");
+                            out
+                        } else {
+                            let reply = json!({
+                                "model": model_name,
+                                "choices": [{"message": {"role": "assistant", "content": format!("MOCK REPLY: {user_text}")}}],
+                                "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+                            })
+                            .to_string();
+                            format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                                reply.len(),
+                                reply
+                            )
+                        };
                         let _ = stream.write_all(resp.as_bytes());
                         let _ = stream.flush();
                     }
@@ -465,6 +528,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"seda_no_such_tool","arguments":{}}}),
         json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"seda_render","arguments":{"project": project_s, "target": "placement_pdf"}}}),
         json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"seda_ai_status","arguments":{"project": project_s}}}),
+        json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"seda_ai_models","arguments":{"project": project_s}}}),
     ];
     for req in &requests {
         writeln!(stdin, "{req}").unwrap();
@@ -480,7 +544,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     }
     let status = child.wait().unwrap();
     assert!(status.success());
-    assert_eq!(responses.len(), 7, "notification must not get a response");
+    assert_eq!(responses.len(), 8, "notification must not get a response");
     assert_eq!(responses[0]["result"]["serverInfo"]["name"], "seda");
     let tools = responses[1]["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
@@ -501,11 +565,12 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         "seda_ai_status",
         "seda_ai_setup",
         "seda_ai_ask",
+        "seda_ai_models",
         "seda_skill_apply",
     ] {
         assert!(names.contains(&expected), "missing tool {expected}");
     }
-    assert_eq!(tools.len(), 41, "MCP tool count");
+    assert_eq!(tools.len(), 42, "MCP tool count");
     assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));
     assert_eq!(responses[2]["result"]["isError"], false);
     assert_eq!(responses[2]["result"]["structuredContent"]["ok"], true);
@@ -522,6 +587,12 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     // AI status tool works without an API key and never requires network.
     assert_eq!(responses[6]["result"]["isError"], false);
     assert_eq!(responses[6]["result"]["structuredContent"]["output"]["configured"], false);
+    // AI model listing without a configured base_url is a tool error, not a crash.
+    assert_eq!(responses[7]["result"]["isError"], true);
+    assert!(responses[7]["result"]["structuredContent"]["error"]
+        .as_str()
+        .unwrap()
+        .contains("base_url"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -616,8 +687,23 @@ fn ai_assistant_cli_and_web_chat_with_mock_server() {
     assert!(chat_out.contains("MOCK REPLY: hello chat"), "{chat_out}");
     assert!(chat_out.contains("(history cleared)"), "{chat_out}");
 
+    // Model discovery via CLI (GET <base>/models with Bearer auth).
+    let (code, models, err) = run(Some(&project), &["ai", "models"]);
+    assert_eq!(code, 0, "{err} {models}");
+    assert_eq!(models["ok"], true);
+    assert_eq!(models["url"], format!("{base}/models"));
+    let ids: Vec<&str> = models["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(ids, vec!["llama-test", "mock-model", "mock-model-2"]);
+
     let reqs = mock.take_requests();
-    assert_eq!(reqs.len(), 3, "requests: {reqs:?}");
+    assert_eq!(reqs.len(), 4, "requests: {reqs:?}");
+    assert_eq!(reqs[3]["request_line"], "GET /v1/models HTTP/1.1");
+    assert_eq!(reqs[3]["authorization"], "Bearer test-secret-key-123");
     assert_eq!(reqs[0]["request_line"], "POST /v1/chat/completions HTTP/1.1");
     assert_eq!(reqs[0]["authorization"], "Bearer test-secret-key-123");
     assert_eq!(reqs[0]["body"]["model"], "mock-model");
@@ -664,7 +750,18 @@ fn ai_assistant_cli_and_web_chat_with_mock_server() {
 
     let (st, html) = http_request(port, "GET", "/", None);
     assert_eq!(st, 200);
-    assert!(html.contains("AI Assistant") && html.contains("ai-panel") && html.contains("sendAiMessage"));
+    for marker in [
+        "AI Assistant",
+        "ai-panel",
+        "sendAiMessage",
+        "loadAiModels",
+        "ai-stop",
+        "stopAi",
+        "localStorage",
+        "stream: true",
+    ] {
+        assert!(html.contains(marker), "editor HTML missing {marker}");
+    }
 
     let (st, cfg_body) = http_request(port, "GET", "/api/ai/config", None);
     assert_eq!(st, 200);
@@ -682,7 +779,14 @@ fn ai_assistant_cli_and_web_chat_with_mock_server() {
     assert_eq!(cfg2["model"], "mock-model-2");
     assert_eq!(cfg2["has_api_key"], true);
 
-    // Multi-turn chat through the web API.
+    // Model discovery through the web API.
+    let (st, models_body) = http_request(port, "GET", "/api/ai/models", None);
+    assert_eq!(st, 200);
+    let models_v: Value = serde_json::from_str(&models_body).unwrap();
+    assert_eq!(models_v["ok"], true, "{models_body}");
+    assert_eq!(models_v["models"].as_array().unwrap().len(), 3);
+
+    // Multi-turn non-streaming chat through the web API.
     let chat_req = json!({"messages": [
         {"role": "user", "content": "Hello web"},
         {"role": "assistant", "content": "Hi"},
@@ -694,6 +798,39 @@ fn ai_assistant_cli_and_web_chat_with_mock_server() {
     let chat: Value = serde_json::from_str(&chat_body).unwrap();
     assert_eq!(chat["ok"], true, "{chat_body}");
     assert_eq!(chat["reply"], "MOCK REPLY: Second question");
+
+    // Streaming chat through the web API (chunked SSE passthrough).
+    let stream_req = json!({"messages": [{"role": "user", "content": "Stream please"}], "stream": true}).to_string();
+    let (st, stream_body) = http_request(port, "POST", "/api/ai/chat", Some(&stream_req));
+    assert_eq!(st, 200);
+    let mut deltas = String::new();
+    let mut done_event: Option<Value> = None;
+    let mut event_count = 0usize;
+    for block in stream_body.split("\n\n") {
+        let block = block.trim();
+        if block.is_empty() {
+            continue;
+        }
+        let data = block
+            .strip_prefix("data:")
+            .unwrap_or_else(|| panic!("SSE block without data prefix: {block:?} in {stream_body:?}"))
+            .trim();
+        let ev: Value = serde_json::from_str(data).unwrap_or_else(|e| panic!("bad SSE JSON {data:?}: {e}"));
+        event_count += 1;
+        assert!(ev.get("error").is_none(), "unexpected stream error: {ev}");
+        if let Some(d) = ev.get("delta").and_then(|v| v.as_str()) {
+            deltas.push_str(d);
+        }
+        if ev.get("done").and_then(|v| v.as_bool()).unwrap_or(false) {
+            done_event = Some(ev);
+        }
+    }
+    assert_eq!(deltas, "MOCK STREAM: Stream please");
+    assert!(event_count >= 3, "expected delta/delta/done events, got {event_count}: {stream_body:?}");
+    let done = done_event.expect("stream done event");
+    assert_eq!(done["reply"], "MOCK STREAM: Stream please");
+    assert_eq!(done["model"], "mock-model-2");
+    assert_eq!(done["usage"]["total_tokens"], 7);
 
     // Invalid settings are rejected without breaking the server.
     let (st, bad_body) = http_request(port, "POST", "/api/ai/config", Some(r#"{"base_url":"ftp://bad"}"#));
@@ -709,10 +846,16 @@ fn ai_assistant_cli_and_web_chat_with_mock_server() {
     let _ = child.kill();
     let _ = child.wait();
     let reqs = mock.take_requests();
-    assert_eq!(reqs.len(), 4, "requests: {reqs:?}");
-    assert_eq!(reqs[3]["body"]["model"], "mock-model-2");
-    assert_eq!(reqs[3]["body"]["messages"].as_array().unwrap().len(), 4);
-    assert_eq!(reqs[3]["body"]["messages"][3]["content"], "Second question");
+    assert_eq!(reqs.len(), 7, "requests: {reqs:?}");
+    assert_eq!(reqs[4]["request_line"], "GET /v1/models HTTP/1.1");
+    assert_eq!(reqs[5]["body"]["model"], "mock-model-2");
+    assert_eq!(reqs[5]["body"]["stream"], false);
+    assert_eq!(reqs[5]["body"]["messages"].as_array().unwrap().len(), 4);
+    assert_eq!(reqs[5]["body"]["messages"][3]["content"], "Second question");
+    assert_eq!(reqs[6]["request_line"], "POST /v1/chat/completions HTTP/1.1");
+    assert_eq!(reqs[6]["body"]["model"], "mock-model-2");
+    assert_eq!(reqs[6]["body"]["stream"], true);
+    assert_eq!(reqs[6]["body"]["messages"][1]["content"], "Stream please");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

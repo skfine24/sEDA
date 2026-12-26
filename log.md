@@ -407,3 +407,42 @@
   non-streaming so the UI shows a Thinking bubble until the full reply arrives; requires an
   external OpenAI-compatible endpoint (no bundled model); `.seda/ai.json` keys are plaintext
   (prefer `SEDA_AI_API_KEY`); chat history stays in page memory and is sent to the endpoint.
+
+## 2026-12-27 — Build 9 (v0.1.9): AI streaming in Web UI, model discovery, persistent chat
+
+- **Version:** `0.1.9` (build 9).
+- **Summary:**
+  - `ai.rs`: factored chat-body construction into `build_chat_body`; added
+    `ask_stream_with_config` (upstream `text/event-stream` SSE parsing via `BufReader` with
+    `timeout_read`, delta extraction from `delta.content` / `message.content` / array parts /
+    legacy `text`, `[DONE]` handling, `data:` error events, model/usage capture, non-SSE JSON
+    fallback, single-call `on_delta` fallback). Added `models_url` (strips trailing
+    `/chat/completions`; appends `/models`) and `list_models_with_config` / `list_models`
+    (Bearer auth, OpenAI `data[].id` + Ollama `models[].name` shapes, sorted unique ids).
+  - CLI: `seda ai models` prints `{ok,url,models}`; errors print `{ok:false,error}` with exit 2.
+  - Web server: `POST /api/ai/chat` with `"stream": true` returns chunked
+    `text/event-stream` (`data: {"delta":"..."}` per chunk, final `{done:true,reply,model,
+    usage}` or `{error}`; headers sent lazily on first delta / terminal event, terminal chunk
+    `0\r\n\r\n`). `GET /api/ai/models` proxies the configured endpoint's model list.
+  - MCP: added `seda_ai_models` (42 tools total).
+  - Web UI: token-by-token streaming bubbles with blinking cursor, **Stop** button
+    (AbortController; keeps partial text + `…`), partial reply retained on stream errors,
+    JSON fallback handling, **Load models** button filling a model datalist, settings save
+    clears stale suggestions, chat history persisted in `localStorage` per project
+    (`seda.ai.chat.<name>`, last 40 messages, restored after reload, removed by Clear).
+  - README/log updated; version 0.1.9; tests 45.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cli/src/ai.rs`, `crates/seda-cli/src/serve.rs`, `crates/seda-cli/src/main.rs`,
+  `crates/seda-cli/src/mcp.rs`, `crates/seda-cli/assets/editor.html`,
+  `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 45 tests pass (ai unit 5 incl. SSE delta + models URL, cli_flow 4
+    incl. mock `GET /v1/models` and chunked SSE streaming end-to-end, bom 3, cad 7, core 4,
+    export 7, gerber 3, kicad 2, library 3, schematic 4, skills 3).
+  - Integration test verifies CLI `ai models` sorted ids + Bearer auth, web `/api/ai/models`,
+    streamed `POST /api/ai/chat` deltas + done event (reply/model/usage), MCP 42 tools and
+    unconfigured `seda_ai_models` error, editor HTML markers; JS syntax `node --check`.
+- **Known limitations:** AI remains advisory (no tool calling or file edits); streaming is
+  Web-UI only (CLI/MCP non-streaming); upstream `reasoning_content` deltas are not displayed;
+  model discovery assumes `<root>/models`; browser localStorage chat history is plaintext and
+  capped at 40 messages, Clear removes it.

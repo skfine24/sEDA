@@ -255,23 +255,78 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
     }
 }
 
+fn extract_chat_messages(req: &Value) -> Result<Value, String> {
+    match req.get("messages") {
+        Some(v) => Ok(v.clone()),
+        None => match req.get("prompt").and_then(|v| v.as_str()) {
+            Some(p) => Ok(json!([{"role": "user", "content": p}])),
+            None => Err("missing messages (or prompt)".into()),
+        },
+    }
+}
+
 fn handle_ai_chat(project_dir: &Path, req: &Value) -> Value {
     let result = (|| -> Result<Value, String> {
         let ctx = load_project(project_dir)?;
         let library = load_library(&ctx)?;
-        let messages = match req.get("messages") {
-            Some(v) => v.clone(),
-            None => match req.get("prompt").and_then(|v| v.as_str()) {
-                Some(p) => json!([{"role": "user", "content": p}]),
-                None => return Err("missing messages (or prompt)".into()),
-            },
-        };
+        let messages = extract_chat_messages(req)?;
         ai::ask(&ctx.dir, &ctx.project, &library, &messages)
     })();
     match result {
         Ok(v) => v,
         Err(e) => json!({"ok": false, "error": e}),
     }
+}
+
+fn start_sse(stream: &mut TcpStream) -> std::io::Result<()> {
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache, no-transform\r\nConnection: close\r\nTransfer-Encoding: chunked\r\nX-Accel-Buffering: no\r\n\r\n";
+    stream.write_all(head.as_bytes())?;
+    stream.flush()
+}
+
+fn send_sse(stream: &mut TcpStream, event: &Value) -> std::io::Result<()> {
+    let payload = format!("data: {}\n\n", event);
+    write!(stream, "{:x}\r\n", payload.len())?;
+    stream.write_all(payload.as_bytes())?;
+    stream.write_all(b"\r\n")?;
+    stream.flush()
+}
+
+/// Streaming AI chat (`POST /api/ai/chat` with `"stream": true`): proxies upstream SSE
+/// deltas as chunked `data: {...}` events (`delta`, then `done` or `error`).
+fn handle_ai_chat_stream(stream: &mut TcpStream, project_dir: &Path, req: &Value) {
+    let mut started = false;
+    let result = (|| -> Result<Value, String> {
+        let ctx = load_project(project_dir)?;
+        let library = load_library(&ctx)?;
+        let cfg = ai::load_config(&ctx.dir)?;
+        let messages = extract_chat_messages(req)?;
+        ai::ask_stream_with_config(&cfg, &ctx.project, &library, &messages, &mut |delta| {
+            if !started {
+                start_sse(stream).map_err(|e| format!("client write failed: {e}"))?;
+                started = true;
+            }
+            send_sse(stream, &json!({"delta": delta}))
+                .map_err(|e| format!("client write failed: {e}"))
+        })
+    })();
+    if !started && start_sse(stream).is_err() {
+        return;
+    }
+    let _ = match result {
+        Ok(v) => send_sse(
+            stream,
+            &json!({
+                "done": true,
+                "reply": v.get("reply").cloned().unwrap_or(Value::Null),
+                "model": v.get("model").cloned().unwrap_or(Value::Null),
+                "usage": v.get("usage").cloned().unwrap_or(Value::Null),
+            }),
+        ),
+        Err(e) => send_sse(stream, &json!({"error": e})),
+    };
+    let _ = stream.write_all(b"0\r\n\r\n");
+    let _ = stream.flush();
 }
 
 fn read_http_request(stream: &mut TcpStream) -> Result<(String, String, Vec<u8>), String> {
@@ -391,11 +446,23 @@ fn handle_client(mut stream: TcpStream, project_dir: &Path) {
                 respond(&mut stream, 400, "application/json; charset=utf-8", text.as_bytes());
             }
         }
+    } else if method == "GET" && path_only == "/api/ai/models" {
+        let res = (|| -> Result<Value, String> {
+            let ctx = load_project(project_dir)?;
+            ai::list_models(&ctx.dir)
+        })()
+        .unwrap_or_else(|e| json!({"ok": false, "error": e}));
+        respond(&mut stream, 200, "application/json; charset=utf-8", res.to_string().as_bytes());
     } else if method == "POST" && path_only == "/api/ai/chat" {
         match serde_json::from_slice::<Value>(&body) {
             Ok(req) => {
-                let res = handle_ai_chat(project_dir, &req);
-                respond(&mut stream, 200, "application/json; charset=utf-8", res.to_string().as_bytes());
+                let want_stream = req.get("stream").and_then(|v| v.as_bool()).unwrap_or(false);
+                if want_stream {
+                    handle_ai_chat_stream(&mut stream, project_dir, &req);
+                } else {
+                    let res = handle_ai_chat(project_dir, &req);
+                    respond(&mut stream, 200, "application/json; charset=utf-8", res.to_string().as_bytes());
+                }
             }
             Err(e) => {
                 let text = json!({"ok": false, "error": format!("invalid JSON: {e}")}).to_string();

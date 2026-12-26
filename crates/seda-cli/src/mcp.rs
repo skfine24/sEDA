@@ -377,7 +377,7 @@ fn tools() -> Value {
         },
         {
             "name": "seda_ai_ask",
-            "description": "Ask the configured AI model about the project. Sends compiled project context (layers, footprints, nets, ERC, BOM) as the system prompt plus the user messages. Advisory only: the model cannot modify files.",
+            "description": "Ask the configured AI model about the project. Sends compiled project context (layers, footprints, nets, ERC, native DRC, BOM) as the system prompt plus the user messages. Advisory only: the model cannot modify files.",
             "inputSchema": schema(json!({
                 "project": project,
                 "prompt": {"type": "string", "description": "One-shot user prompt (ignored when messages is given)"},
@@ -391,6 +391,11 @@ fn tools() -> Value {
                     }
                 }
             }), &[])
+        },
+        {
+            "name": "seda_ai_models",
+            "description": "List model ids exposed by the configured OpenAI-compatible endpoint (GET <base>/models, or derived from <base>/chat/completions).",
+            "inputSchema": schema(json!({"project": project}), &[])
         }
     ])
 }
@@ -1003,6 +1008,11 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                 }
             };
             let value = ai::ask(&ctx.dir, &ctx.project, &lib, &messages)?;
+            Ok(ok_result(value))
+        }
+        "seda_ai_models" => {
+            let ctx = load_project(&project_path(args))?;
+            let value = ai::list_models(&ctx.dir)?;
             Ok(ok_result(value))
         }
         other => Err(format!("unknown tool: {other}")),

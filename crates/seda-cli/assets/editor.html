@@ -46,6 +46,8 @@
   .msg.user { align-self:flex-end; background:#1f6feb; color:#fff; border-bottom-right-radius:2px; }
   .msg.assistant { align-self:flex-start; background:#21262d; border:1px solid var(--border); border-bottom-left-radius:2px; }
   .msg.error { align-self:flex-start; background:#3a1d1d; border:1px solid var(--err); color:#ffb4ad; }
+  .msg.streaming::after { content:'▍'; margin-left:2px; opacity:0.65; animation:aiblink 1s steps(1) infinite; }
+  @keyframes aiblink { 50% { opacity:0; } }
   #ai-quick { display:flex; gap:4px; flex-wrap:wrap; padding:6px 10px; border-top:1px solid var(--border); }
   #ai-quick button { font-size:11px; padding:3px 6px; }
   #ai-compose { display:flex; gap:6px; padding:8px 10px; border-top:1px solid var(--border); align-items:flex-end; }
@@ -121,7 +123,9 @@
       </div>
       <div id="ai-settings">
         <label>Base URL<input id="ai-base-url" placeholder="https://api.openai.com/v1" autocomplete="off"></label>
-        <label>Model<input id="ai-model" placeholder="gpt-4o-mini" autocomplete="off"></label>
+        <label>Model<input id="ai-model" placeholder="gpt-4o-mini" autocomplete="off" list="ai-model-list"></label>
+        <datalist id="ai-model-list"></datalist>
+        <div class="row"><button onclick="loadAiModels()" title="Fetch model ids from the configured endpoint">Load models</button><span id="ai-models-msg" class="ai-statusline"></span></div>
         <label>Path<input id="ai-path" placeholder="/chat/completions" autocomplete="off"></label>
         <label>API key<input id="ai-api-key" type="password" placeholder="no key set" autocomplete="new-password"></label>
         <div class="row">
@@ -146,6 +150,7 @@
       <div id="ai-compose">
         <textarea id="ai-input" rows="2" placeholder="Ask the AI about this design... (Enter to send, Shift+Enter for newline)"></textarea>
         <button class="primary" id="ai-send" onclick="sendAiMessage()">Send</button>
+        <button id="ai-stop" onclick="stopAi()" style="display:none">Stop</button>
         <button onclick="clearAiChat()">Clear</button>
       </div>
     </section>
@@ -514,6 +519,10 @@ let aiConfig = null;
 let aiMessages = [];
 let aiBusy = false;
 let aiError = null;
+let aiStreamText = '';
+let aiAbort = null;
+let aiHistoryProject = null;
+const AI_MAX_STORED = 40;
 
 async function toggleAiPanel() {
   const panel = document.getElementById('ai-panel');
@@ -525,6 +534,25 @@ async function toggleAiPanel() {
 }
 function toggleAiSettings() {
   document.getElementById('ai-settings').classList.toggle('open');
+}
+async function loadAiModels() {
+  const msg = document.getElementById('ai-models-msg');
+  msg.textContent = 'loading models...';
+  try {
+    const res = await api('/api/ai/models');
+    if (!res.ok) { msg.textContent = 'error: ' + (res.error || 'model list failed'); return; }
+    const list = document.getElementById('ai-model-list');
+    list.innerHTML = '';
+    for (const id of res.models || []) {
+      const o = document.createElement('option');
+      o.value = id;
+      list.appendChild(o);
+    }
+    msg.textContent = (res.models || []).length + ' model(s) from ' + res.url;
+    setStatus('AI models loaded (' + (res.models || []).length + ')');
+  } catch (e) {
+    msg.textContent = 'error: ' + e;
+  }
 }
 async function loadAiConfig() {
   try {
@@ -591,6 +619,8 @@ async function saveAiConfig() {
   if (sp) patch.system_prompt = sp;
   const res = await postAiConfig(patch);
   if (!res) return;
+  document.getElementById('ai-model-list').innerHTML = '';
+  document.getElementById('ai-models-msg').textContent = '';
   const msg = document.getElementById('ai-settings-msg');
   msg.textContent = res.configured ? ('saved — AI ready (key: ' + (res.key_source || 'none') + ')') : 'saved, but base URL and model are still required';
   setStatus('AI settings saved');
@@ -606,6 +636,31 @@ async function clearAiPrompt() {
   if (!res) return;
   document.getElementById('ai-settings-msg').textContent = 'extra system prompt cleared';
   setStatus('AI system prompt cleared');
+}
+function aiStorageKey() {
+  return 'seda.ai.chat.' + ((state && state.name) ? state.name : 'project');
+}
+function loadAiChatHistory() {
+  const name = state && state.name ? state.name : null;
+  if (!name || aiHistoryProject === name) return;
+  aiHistoryProject = name;
+  try {
+    const raw = localStorage.getItem(aiStorageKey());
+    const arr = raw ? JSON.parse(raw) : [];
+    aiMessages = Array.isArray(arr)
+      ? arr.filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string').slice(-AI_MAX_STORED)
+      : [];
+  } catch (e) {
+    aiMessages = [];
+  }
+  aiError = null;
+  renderAiMessages();
+}
+function saveAiChatHistory() {
+  try {
+    if (!aiMessages.length) localStorage.removeItem(aiStorageKey());
+    else localStorage.setItem(aiStorageKey(), JSON.stringify(aiMessages.slice(-AI_MAX_STORED)));
+  } catch (e) { /* storage unavailable or full */ }
 }
 function makeAiMsg(role, content) {
   const d = document.createElement('div');
@@ -625,13 +680,39 @@ function renderAiMessages() {
   }
   for (const m of aiMessages) box.appendChild(makeAiMsg(m.role, m.content));
   if (aiBusy) {
-    const p = document.createElement('div');
-    p.className = 'msg assistant';
-    p.textContent = 'Thinking...';
-    box.appendChild(p);
+    const bubble = document.createElement('div');
+    bubble.className = 'msg assistant' + (aiStreamText ? ' streaming' : '');
+    const span = document.createElement('span');
+    span.id = 'ai-stream-text';
+    span.textContent = aiStreamText || 'Thinking...';
+    bubble.appendChild(span);
+    box.appendChild(bubble);
   }
   if (aiError) box.appendChild(makeAiMsg('error', aiError));
   box.scrollTop = box.scrollHeight;
+}
+function updateAiStream(delta) {
+  if (!aiStreamText) renderAiMessages();
+  aiStreamText += delta;
+  const el = document.getElementById('ai-stream-text');
+  const box = document.getElementById('ai-messages');
+  if (el) el.textContent = aiStreamText;
+  const bubble = el && el.parentElement;
+  if (bubble) bubble.classList.add('streaming');
+  if (box) box.scrollTop = box.scrollHeight;
+}
+function setAiBusy(busy) {
+  aiBusy = busy;
+  document.getElementById('ai-send').disabled = busy;
+  document.getElementById('ai-stop').style.display = busy ? '' : 'none';
+}
+function aiShowError(message) {
+  aiError = message;
+  setStatus('AI error: ' + message);
+  if (/not configured/i.test(message)) {
+    document.getElementById('ai-settings').classList.add('open');
+    document.getElementById('ai-settings-msg').textContent = message;
+  }
 }
 async function sendAiMessage() {
   if (aiBusy) return;
@@ -641,37 +722,119 @@ async function sendAiMessage() {
   aiMessages.push({ role: 'user', content: text });
   input.value = '';
   aiError = null;
-  aiBusy = true;
-  const sendBtn = document.getElementById('ai-send');
-  sendBtn.disabled = true;
+  aiStreamText = '';
+  setAiBusy(true);
+  const controller = new AbortController();
+  aiAbort = controller;
   renderAiMessages();
   setStatus('AI is thinking...');
-  try {
-    const res = await api('/api/ai/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: aiMessages }) });
-    if (!res.ok) {
-      aiMessages.pop();
-      if (!input.value.trim()) input.value = text;
-      aiError = res.error || 'AI request failed';
-      setStatus('AI error: ' + aiError);
-      if (/not configured/i.test(aiError)) {
-        document.getElementById('ai-settings').classList.add('open');
-        document.getElementById('ai-settings-msg').textContent = aiError;
-      }
-    } else {
-      aiMessages.push({ role: 'assistant', content: res.reply || '' });
-      setStatus('AI replied' + (res.model ? ' (' + res.model + ')' : ''));
+  const st = { text: '', done: false, reply: '', model: '', error: null };
+  const applyEvent = (ev) => {
+    if (!ev || typeof ev !== 'object') return;
+    if (typeof ev.delta === 'string') {
+      updateAiStream(ev.delta);
+      st.text += ev.delta;
     }
+    if (ev.error) st.error = String(ev.error);
+    if (ev.done) {
+      st.done = true;
+      st.reply = (typeof ev.reply === 'string' && ev.reply) ? ev.reply : st.text;
+      st.model = ev.model || '';
+    }
+  };
+  try {
+    const res = await fetch('/api/ai/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: aiMessages, stream: true }),
+      signal: controller.signal
+    });
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (!res.ok || ct.includes('application/json')) {
+      // Fallback for plain JSON responses (error before streaming, or non-streaming server).
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
+      st.reply = data.reply || '';
+      st.model = data.model || '';
+      st.done = true;
+    } else if (res.body && res.body.getReader) {
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      const drain = (final) => {
+        let idx;
+        while ((idx = buffer.indexOf('\n\n')) >= 0) {
+          const block = buffer.slice(0, idx);
+          buffer = buffer.slice(idx + 2);
+          for (const rawLine of block.split('\n')) {
+            const line = rawLine.trim();
+            if (!line.startsWith('data:')) continue;
+            let ev;
+            try { ev = JSON.parse(line.slice(5).trim()); } catch (e) { continue; }
+            applyEvent(ev);
+          }
+        }
+        if (final && buffer.trim()) {
+          for (const rawLine of buffer.split('\n')) {
+            const line = rawLine.trim();
+            if (!line.startsWith('data:')) continue;
+            let ev;
+            try { ev = JSON.parse(line.slice(5).trim()); } catch (e) { continue; }
+            applyEvent(ev);
+          }
+          buffer = '';
+        }
+      };
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        buffer += decoder.decode(chunk.value, { stream: true });
+        drain(false);
+      }
+      buffer += decoder.decode();
+      drain(true);
+    } else {
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || 'AI request failed');
+      st.reply = data.reply || '';
+      st.model = data.model || '';
+      st.done = true;
+    }
+    if (st.error) throw new Error(st.error);
+    if (!st.done) throw new Error('AI stream ended unexpectedly');
+    const reply = st.reply || st.text;
+    if (!reply.trim()) throw new Error('AI returned an empty reply');
+    aiMessages.push({ role: 'assistant', content: reply });
+    setStatus('AI replied' + (st.model ? ' (' + st.model + ')' : ''));
   } catch (e) {
-    aiMessages.pop();
-    if (!input.value.trim()) input.value = text;
-    aiError = 'request failed: ' + e;
-    setStatus('AI request failed: ' + e);
+    if (e && e.name === 'AbortError') {
+      if (aiStreamText.trim()) {
+        aiMessages.push({ role: 'assistant', content: aiStreamText.trim() + ' …' });
+      } else {
+        aiMessages.pop();
+        if (!input.value.trim()) input.value = text;
+      }
+      setStatus('AI response stopped');
+    } else {
+      if (aiStreamText.trim()) {
+        aiMessages.push({ role: 'assistant', content: aiStreamText.trim() });
+      } else {
+        aiMessages.pop();
+        if (!input.value.trim()) input.value = text;
+      }
+      aiShowError((e && e.message) ? e.message : String(e));
+    }
   } finally {
-    aiBusy = false;
-    sendBtn.disabled = false;
+    aiAbort = null;
+    aiStreamText = '';
+    setAiBusy(false);
+    saveAiChatHistory();
     renderAiMessages();
     input.focus();
   }
+}
+function stopAi() {
+  if (aiAbort) aiAbort.abort();
 }
 function quickAsk(text) {
   const input = document.getElementById('ai-input');
@@ -683,6 +846,7 @@ function clearAiChat() {
   if (aiBusy) return;
   aiMessages = [];
   aiError = null;
+  saveAiChatHistory();
   renderAiMessages();
   setStatus('AI chat cleared');
 }
@@ -888,7 +1052,7 @@ window.addEventListener('keydown', (e) => {
 renderAiMessages();
 loadAiConfig();
 resize();
-refresh().then(() => fitView());
+refresh().then(() => { fitView(); loadAiChatHistory(); });
 </script>
 </body>
 </html>

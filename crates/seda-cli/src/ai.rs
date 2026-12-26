@@ -6,6 +6,7 @@
 //! `<project>/.seda/ai.json`. API keys are never returned by config summary
 //! endpoints and never written to logs.
 
+use std::io::BufRead;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -508,19 +509,21 @@ pub fn sanitize_messages(raw: &Value) -> Result<Vec<Value>, String> {
     Ok(out)
 }
 
-/// Send chat messages to the configured OpenAI-compatible endpoint.
-pub fn ask_with_config(
+fn not_configured_message() -> String {
+    "AI assistant is not configured. Set SEDA_AI_BASE_URL and SEDA_AI_MODEL, or open AI Settings in the Web UI / run `seda ai setup --base-url ... --model ...`."
+        .to_string()
+}
+
+/// Build the chat-completions request body (shared by non-streaming and streaming calls).
+fn build_chat_body(
     cfg: &AiConfig,
-    project_dir: &Path,
     project: &Project,
     library: &Library,
     messages: &Value,
+    stream: bool,
 ) -> Result<Value, String> {
     if !cfg.configured() {
-        return Err(
-            "AI assistant is not configured. Set SEDA_AI_BASE_URL and SEDA_AI_MODEL, or open AI Settings in the Web UI / run `seda ai setup --base-url ... --model ...`."
-                .into(),
-        );
+        return Err(not_configured_message());
     }
     let history = sanitize_messages(messages)?;
     let mut sys = build_system_prompt(project, library);
@@ -536,11 +539,29 @@ pub fn ask_with_config(
         "model": cfg.model,
         "messages": chat,
         "temperature": cfg.temperature,
-        "stream": false,
+        "stream": stream,
     });
     if let Some(mt) = cfg.max_tokens {
         body["max_tokens"] = json!(mt);
     }
+    Ok(body)
+}
+
+fn status_error_text(code: u16, response: ureq::Response) -> String {
+    let text = response.into_string().unwrap_or_default();
+    let msg = extract_error_message(&text).unwrap_or_else(|| truncate(text.trim(), 300));
+    format!("AI API HTTP {code}: {msg}")
+}
+
+/// Send chat messages to the configured OpenAI-compatible endpoint.
+pub fn ask_with_config(
+    cfg: &AiConfig,
+    project_dir: &Path,
+    project: &Project,
+    library: &Library,
+    messages: &Value,
+) -> Result<Value, String> {
+    let body = build_chat_body(cfg, project, library, messages, false)?;
     let endpoint = cfg.endpoint();
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(15))
@@ -557,9 +578,7 @@ pub fn ask_with_config(
     let response = match req.send_string(&payload) {
         Ok(r) => r,
         Err(ureq::Error::Status(code, response)) => {
-            let text = response.into_string().unwrap_or_default();
-            let msg = extract_error_message(&text).unwrap_or_else(|| truncate(text.trim(), 300));
-            return Err(format!("AI API HTTP {code}: {msg}"));
+            return Err(status_error_text(code, response));
         }
         Err(e) => return Err(format!("AI request failed: {e}")),
     };
@@ -577,6 +596,214 @@ pub fn ask_with_config(
         "model": value.get("model").and_then(|v| v.as_str()).unwrap_or(&cfg.model),
         "usage": value.get("usage").cloned().unwrap_or(Value::Null),
     }))
+}
+
+fn extract_stream_delta(value: &Value) -> Option<String> {
+    let choice = value.pointer("/choices/0");
+    let content = choice
+        .and_then(|c| c.pointer("/delta/content"))
+        .or_else(|| choice.and_then(|c| c.pointer("/message/content")))
+        .or_else(|| choice.and_then(|c| c.get("text")));
+    match content {
+        Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
+        Some(Value::Array(parts)) => {
+            let mut text = String::new();
+            for p in parts {
+                if let Some(t) = p.get("text").and_then(|x| x.as_str()) {
+                    text.push_str(t);
+                } else if let Some(t) = p.as_str() {
+                    text.push_str(t);
+                }
+            }
+            if text.is_empty() { None } else { Some(text) }
+        }
+        _ => None,
+    }
+}
+
+/// Streaming chat completion (SSE `text/event-stream`). Calls `on_delta` for every content
+/// chunk as it arrives; if the upstream ignores `stream: true` and returns plain JSON, the
+/// whole reply is passed once. Returns the same envelope as `ask_with_config` plus
+/// `streamed: true|false`.
+pub fn ask_stream_with_config(
+    cfg: &AiConfig,
+    project: &Project,
+    library: &Library,
+    messages: &Value,
+    on_delta: &mut dyn FnMut(&str) -> Result<(), String>,
+) -> Result<Value, String> {
+    let body = build_chat_body(cfg, project, library, messages, true)?;
+    let endpoint = cfg.endpoint();
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(15))
+        .timeout_read(Duration::from_secs(cfg.timeout_secs))
+        .build();
+    let mut req = agent
+        .post(&endpoint)
+        .set("Content-Type", "application/json")
+        .set("Accept", "text/event-stream, application/json");
+    if !cfg.api_key.is_empty() {
+        req = req.set("Authorization", &format!("Bearer {}", cfg.api_key));
+    }
+    let payload = body.to_string();
+    let response = match req.send_string(&payload) {
+        Ok(r) => r,
+        Err(ureq::Error::Status(code, response)) => {
+            return Err(status_error_text(code, response));
+        }
+        Err(e) => return Err(format!("AI request failed: {e}")),
+    };
+    let content_type = response
+        .header("content-type")
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if !content_type.contains("text/event-stream") {
+        // Upstream ignored stream mode: handle as a single JSON response.
+        let text = response
+            .into_string()
+            .map_err(|e| format!("cannot read AI response: {e}"))?;
+        let value: Value = serde_json::from_str(&text)
+            .map_err(|e| format!("invalid AI response JSON ({e}): {}", truncate(&text, 200)))?;
+        let reply = extract_reply(&value)
+            .ok_or_else(|| format!("AI response has no assistant message: {}", truncate(&text, 300)))?;
+        on_delta(&reply)?;
+        return Ok(json!({
+            "ok": true,
+            "reply": reply,
+            "model": value.get("model").and_then(|v| v.as_str()).unwrap_or(&cfg.model),
+            "usage": value.get("usage").cloned().unwrap_or(Value::Null),
+            "streamed": false,
+        }));
+    }
+    let reader = response.into_reader();
+    let mut buf = std::io::BufReader::new(reader);
+    let mut line = String::new();
+    let mut reply = String::new();
+    let mut model = cfg.model.clone();
+    let mut usage = Value::Null;
+    loop {
+        line.clear();
+        let n = buf
+            .read_line(&mut line)
+            .map_err(|e| format!("AI stream read failed: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        let trimmed = line.trim();
+        let data = match trimmed.strip_prefix("data:") {
+            Some(d) => d.trim(),
+            None => continue,
+        };
+        if data.is_empty() {
+            continue;
+        }
+        if data == "[DONE]" {
+            break;
+        }
+        let chunk: Value = match serde_json::from_str(data) {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        if chunk.get("error").is_some() {
+            let msg = chunk
+                .pointer("/error/message")
+                .and_then(|x| x.as_str())
+                .or_else(|| chunk.get("error").and_then(|x| x.as_str()))
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| truncate(data, 200));
+            return Err(format!("AI stream error: {msg}"));
+        }
+        if let Some(m) = chunk.get("model").and_then(|x| x.as_str()) {
+            if !m.is_empty() {
+                model = m.to_string();
+            }
+        }
+        if let Some(u) = chunk.get("usage") {
+            if !u.is_null() {
+                usage = u.clone();
+            }
+        }
+        if let Some(delta) = extract_stream_delta(&chunk) {
+            if !delta.is_empty() {
+                reply.push_str(&delta);
+                on_delta(&delta)?;
+            }
+        }
+    }
+    if reply.trim().is_empty() {
+        return Err("AI stream ended with no assistant content".into());
+    }
+    Ok(json!({
+        "ok": true,
+        "reply": reply,
+        "model": model,
+        "usage": usage,
+        "streamed": true,
+    }))
+}
+
+/// Derive the OpenAI-compatible model list URL (`<root>/models`) from the configured base URL.
+pub fn models_url(cfg: &AiConfig) -> String {
+    let base = cfg.base_url.trim().trim_end_matches('/');
+    let root = base.strip_suffix("/chat/completions").unwrap_or(base);
+    format!("{root}/models")
+}
+
+/// List model ids exposed by the configured OpenAI-compatible endpoint (`GET /models`).
+pub fn list_models_with_config(cfg: &AiConfig) -> Result<Value, String> {
+    if cfg.base_url.trim().is_empty() {
+        return Err("AI assistant base_url is not configured. Run `seda ai setup --base-url ... --model ...` or set SEDA_AI_BASE_URL.".into());
+    }
+    let url = models_url(cfg);
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(10))
+        .timeout(Duration::from_secs(20))
+        .build();
+    let mut req = agent.get(&url).set("Accept", "application/json");
+    if !cfg.api_key.is_empty() {
+        req = req.set("Authorization", &format!("Bearer {}", cfg.api_key));
+    }
+    let response = match req.call() {
+        Ok(r) => r,
+        Err(ureq::Error::Status(code, response)) => {
+            let text = response.into_string().unwrap_or_default();
+            let msg = extract_error_message(&text).unwrap_or_else(|| truncate(text.trim(), 300));
+            return Err(format!("AI models HTTP {code}: {msg}"));
+        }
+        Err(e) => return Err(format!("AI models request failed: {e}")),
+    };
+    let text = response
+        .into_string()
+        .map_err(|e| format!("cannot read AI models response: {e}"))?;
+    let value: Value = serde_json::from_str(&text)
+        .map_err(|e| format!("invalid AI models JSON ({e}): {}", truncate(&text, 200)))?;
+    let mut models: Vec<String> = Vec::new();
+    for key in ["data", "models"] {
+        if let Some(arr) = value.get(key).and_then(|v| v.as_array()) {
+            for item in arr {
+                let id = item
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .or_else(|| item.get("name").and_then(|v| v.as_str()))
+                    .or_else(|| item.get("model").and_then(|v| v.as_str()))
+                    .or_else(|| item.as_str());
+                if let Some(id) = id {
+                    let id = id.trim();
+                    if !id.is_empty() && !models.iter().any(|m| m == id) {
+                        models.push(id.to_string());
+                    }
+                }
+            }
+        }
+    }
+    models.sort();
+    Ok(json!({"ok": true, "url": url, "models": models}))
+}
+
+/// Load project config and list upstream models.
+pub fn list_models(project_dir: &Path) -> Result<Value, String> {
+    let cfg = load_config(project_dir)?;
+    list_models_with_config(&cfg)
 }
 
 /// Load config and ask the configured model.
@@ -659,6 +886,34 @@ mod tests {
         assert_eq!(out.len(), 30);
         assert_eq!(out[0]["content"], "m10");
         assert_eq!(out[29]["content"], "m39");
+    }
+
+    #[test]
+    fn stream_delta_and_models_url() {
+        assert_eq!(
+            extract_stream_delta(&json!({"choices": [{"delta": {"content": "hi"}}]})),
+            Some("hi".into())
+        );
+        assert_eq!(
+            extract_stream_delta(&json!({"choices": [{"delta": {"content": null}}]})),
+            None
+        );
+        assert_eq!(
+            extract_stream_delta(&json!({"choices": [{"delta": {"content": [{"text": "a"}, "b"]}}]})),
+            Some("ab".into())
+        );
+        assert_eq!(
+            extract_stream_delta(&json!({"choices": [{"text": "legacy"}]})),
+            Some("legacy".into())
+        );
+        assert_eq!(extract_stream_delta(&json!({"choices": []})), None);
+        let mut cfg = base_config("https://api.example.com/v1/");
+        assert_eq!(models_url(&cfg), "https://api.example.com/v1/models");
+        cfg.base_url = "https://api.example.com/v1/chat/completions".into();
+        assert_eq!(models_url(&cfg), "https://api.example.com/v1/models");
+        cfg.base_url = "http://localhost:11434/v1".into();
+        cfg.path = "/custom".into();
+        assert_eq!(models_url(&cfg), "http://localhost:11434/v1/models");
     }
 
     #[test]

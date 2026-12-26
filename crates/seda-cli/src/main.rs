@@ -472,6 +472,8 @@ enum AiCmd {
     Ask(AiAskArgs),
     /// Interactive multi-turn AI chat in the terminal (one message per line; /clear, /status, /exit).
     Chat,
+    /// List models exposed by the configured OpenAI-compatible endpoint (GET /models).
+    Models,
     /// Print the project system prompt sent to the model.
     Prompt,
 }
@@ -733,6 +735,19 @@ fn cmd_ai(project_path: &Path, args: AiArgs) -> Result<i32, String> {
                 }
             }
             Ok(0)
+        }
+        AiCmd::Models => {
+            let ctx = load_project(project_path)?;
+            match ai::list_models(&ctx.dir) {
+                Ok(v) => {
+                    print_json(&v)?;
+                    Ok(0)
+                }
+                Err(e) => {
+                    print_json(&json!({"ok": false, "error": e}))?;
+                    Ok(2)
+                }
+            }
         }
         AiCmd::Prompt => {
             let ctx = load_project(project_path)?;
