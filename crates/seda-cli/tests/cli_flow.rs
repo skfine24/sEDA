@@ -1,6 +1,8 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
@@ -14,8 +16,25 @@ fn temp_dir(tag: &str) -> std::path::PathBuf {
     dir
 }
 
+const AI_ENV_VARS: [&str; 7] = [
+    "SEDA_AI_BASE_URL",
+    "SEDA_AI_MODEL",
+    "SEDA_AI_PATH",
+    "SEDA_AI_API_KEY",
+    "SEDA_AI_TEMPERATURE",
+    "SEDA_AI_MAX_TOKENS",
+    "SEDA_AI_TIMEOUT_SECS",
+];
+
+fn strip_ai_env(cmd: &mut Command) {
+    for k in AI_ENV_VARS {
+        cmd.env_remove(k);
+    }
+}
+
 fn run(project: Option<&std::path::Path>, args: &[&str]) -> (i32, Value, String) {
     let mut cmd = Command::new(BIN);
+    strip_ai_env(&mut cmd);
     if let Some(p) = project {
         cmd.arg("--project").arg(p);
     }
@@ -25,6 +44,176 @@ fn run(project: Option<&std::path::Path>, args: &[&str]) -> (i32, Value, String)
     let stderr = String::from_utf8_lossy(&out.stderr).to_string();
     let value: Value = serde_json::from_str(stdout.trim()).unwrap_or_else(|_| json!({"raw": stdout}));
     (out.status.code().unwrap_or(-1), value, stderr)
+}
+
+fn run_with_stdin(project: Option<&std::path::Path>, args: &[&str], input: &str) -> (i32, String, String) {
+    let mut cmd = Command::new(BIN);
+    strip_ai_env(&mut cmd);
+    if let Some(p) = project {
+        cmd.arg("--project").arg(p);
+    }
+    cmd.args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().expect("run seda");
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    (
+        out.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&out.stdout).to_string(),
+        String::from_utf8_lossy(&out.stderr).to_string(),
+    )
+}
+
+fn http_request(port: u16, method: &str, path: &str, body: Option<&str>) -> (u16, String) {
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
+    let payload = body.unwrap_or("");
+    let req = format!(
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{payload}",
+        payload.len()
+    );
+    stream.write_all(req.as_bytes()).unwrap();
+    let mut resp = String::new();
+    stream.read_to_string(&mut resp).unwrap();
+    let status = resp
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    let body = resp.split("\r\n\r\n").nth(1).unwrap_or("").to_string();
+    (status, body)
+}
+
+/// Minimal OpenAI-compatible mock endpoint for tests (one request per connection).
+struct MockAi {
+    port: u16,
+    requests: Arc<Mutex<Vec<Value>>>,
+    stop: Arc<AtomicBool>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl MockAi {
+    fn start() -> Self {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let reqs = requests.clone();
+        let st = stop.clone();
+        let handle = std::thread::spawn(move || {
+            while !st.load(Ordering::SeqCst) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                        let mut buf: Vec<u8> = Vec::new();
+                        let mut tmp = [0u8; 4096];
+                        let mut header_end: Option<usize> = None;
+                        let mut content_length = 0usize;
+                        loop {
+                            match stream.read(&mut tmp) {
+                                Ok(0) => break,
+                                Ok(n) => {
+                                    buf.extend_from_slice(&tmp[..n]);
+                                    if header_end.is_none() {
+                                        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                                            header_end = Some(pos + 4);
+                                            let head = String::from_utf8_lossy(&buf[..pos]).to_string();
+                                            for line in head.split("\r\n") {
+                                                if let Some((k, v)) = line.split_once(':') {
+                                                    if k.trim().eq_ignore_ascii_case("content-length") {
+                                                        content_length = v.trim().parse().unwrap_or(0);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if let Some(he) = header_end {
+                                        if buf.len() >= he + content_length {
+                                            break;
+                                        }
+                                    }
+                                }
+                                Err(_) => break,
+                            }
+                        }
+                        let he = header_end.unwrap_or(buf.len());
+                        let head_text = String::from_utf8_lossy(&buf[..he.min(buf.len())]).to_string();
+                        let first = head_text.lines().next().unwrap_or("").to_string();
+                        let auth = head_text.lines().find_map(|l| {
+                            let (k, v) = l.split_once(':')?;
+                            if k.trim().eq_ignore_ascii_case("authorization") {
+                                Some(v.trim().to_string())
+                            } else {
+                                None
+                            }
+                        });
+                        let body_bytes = buf[he.min(buf.len())..(he + content_length).min(buf.len())].to_vec();
+                        let body: Value = serde_json::from_slice(&body_bytes).unwrap_or(Value::Null);
+                        let user_text = body
+                            .get("messages")
+                            .and_then(|m| m.as_array())
+                            .and_then(|arr| {
+                                arr.iter()
+                                    .rev()
+                                    .find(|m| m.get("role").and_then(|r| r.as_str()) == Some("user"))
+                            })
+                            .and_then(|m| m.get("content").and_then(|c| c.as_str()))
+                            .unwrap_or("")
+                            .to_string();
+                        reqs.lock().unwrap().push(json!({
+                            "request_line": first,
+                            "authorization": auth,
+                            "body": body,
+                        }));
+                        let reply = json!({
+                            "model": body.get("model").and_then(|v| v.as_str()).unwrap_or("mock"),
+                            "choices": [{"message": {"role": "assistant", "content": format!("MOCK REPLY: {user_text}")}}],
+                            "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+                        })
+                        .to_string();
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            reply.len(),
+                            reply
+                        );
+                        let _ = stream.write_all(resp.as_bytes());
+                        let _ = stream.flush();
+                    }
+                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(10))
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+        Self {
+            port,
+            requests,
+            stop,
+            handle: Some(handle),
+        }
+    }
+
+    fn take_requests(&self) -> Vec<Value> {
+        self.requests.lock().unwrap().clone()
+    }
+}
+
+impl Drop for MockAi {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+    }
 }
 
 #[test]
@@ -257,7 +446,9 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     let (code, _, err) = run(Some(&project), &["sch", "add-part", "--part", "R_0603", "--ref", "R1"]);
     assert_eq!(code, 0, "{err}");
 
-    let mut child = Command::new(BIN)
+    let mut mcp_cmd = Command::new(BIN);
+    strip_ai_env(&mut mcp_cmd);
+    let mut child = mcp_cmd
         .arg("mcp")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -273,6 +464,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"seda_board_describe","arguments":{"project": project_s}}}),
         json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"seda_no_such_tool","arguments":{}}}),
         json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"seda_render","arguments":{"project": project_s, "target": "placement_pdf"}}}),
+        json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"seda_ai_status","arguments":{"project": project_s}}}),
     ];
     for req in &requests {
         writeln!(stdin, "{req}").unwrap();
@@ -288,7 +480,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     }
     let status = child.wait().unwrap();
     assert!(status.success());
-    assert_eq!(responses.len(), 6, "notification must not get a response");
+    assert_eq!(responses.len(), 7, "notification must not get a response");
     assert_eq!(responses[0]["result"]["serverInfo"]["name"], "seda");
     let tools = responses[1]["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
@@ -306,10 +498,14 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         "seda_route",
         "seda_export_gerber",
         "seda_package",
+        "seda_ai_status",
+        "seda_ai_setup",
+        "seda_ai_ask",
         "seda_skill_apply",
     ] {
         assert!(names.contains(&expected), "missing tool {expected}");
     }
+    assert_eq!(tools.len(), 41, "MCP tool count");
     assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));
     assert_eq!(responses[2]["result"]["isError"], false);
     assert_eq!(responses[2]["result"]["structuredContent"]["ok"], true);
@@ -323,6 +519,200 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     let render_out = responses[5]["result"]["structuredContent"]["output"]["out"].as_str().unwrap();
     assert!(std::path::Path::new(render_out).is_file());
     assert_eq!(responses[5]["result"]["structuredContent"]["output"]["target"], "placement_pdf");
+    // AI status tool works without an API key and never requires network.
+    assert_eq!(responses[6]["result"]["isError"], false);
+    assert_eq!(responses[6]["result"]["structuredContent"]["output"]["configured"], false);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn ai_assistant_cli_and_web_chat_with_mock_server() {
+    let dir = temp_dir("ai");
+    let project = dir.join("p");
+    let project_s = project.to_string_lossy().to_string();
+    let (code, _, err) = run(None, &["new", &project_s, "--name", "ai_proj"]);
+    assert_eq!(code, 0, "{err}");
+
+    // Unconfigured project: status works, ask fails cleanly with JSON.
+    let (code, status, _) = run(Some(&project), &["ai", "status"]);
+    assert_eq!(code, 0);
+    assert_eq!(status["configured"], false);
+    let (code, ask_fail, _) = run(Some(&project), &["ai", "ask", "hello"]);
+    assert_eq!(code, 2, "{ask_fail}");
+    assert_eq!(ask_fail["ok"], false);
+    assert!(ask_fail["error"].as_str().unwrap().contains("not configured"));
+
+    // Doctor reports the AI capability and redacted config.
+    let (code, doctor, _) = run(Some(&project), &["doctor"]);
+    assert_eq!(code, 0);
+    assert_eq!(doctor["capabilities"]["ai_assistant"], true);
+    assert_eq!(doctor["ai"]["configured"], false);
+
+    let mock = MockAi::start();
+    let base = format!("http://127.0.0.1:{}/v1", mock.port);
+    let (code, setup, err) = run(
+        Some(&project),
+        &[
+            "ai",
+            "setup",
+            "--base-url",
+            &base,
+            "--model",
+            "mock-model",
+            "--api-key",
+            "test-secret-key-123",
+            "--temperature",
+            "0.1",
+            "--timeout-secs",
+            "20",
+            "--system-prompt",
+            "Answer in English test mode.",
+        ],
+    );
+    assert_eq!(code, 0, "{err} {setup}");
+    assert_eq!(setup["configured"], true);
+    assert_eq!(setup["base_url"], base);
+    assert_eq!(setup["model"], "mock-model");
+    assert_eq!(setup["has_api_key"], true);
+    assert_eq!(setup["has_system_prompt"], true);
+    assert!(!setup.to_string().contains("test-secret-key-123"));
+
+    let (code, status, _) = run(Some(&project), &["ai", "status"]);
+    assert_eq!(code, 0);
+    assert_eq!(status["configured"], true);
+    assert_eq!(status["endpoint"], format!("{base}/chat/completions"));
+    assert_eq!(status["temperature"], 0.1);
+    assert!(!status.to_string().contains("test-secret-key-123"));
+
+    // Local compiled prompt (no network).
+    let (code, prompt_v, _) = run(Some(&project), &["ai", "prompt"]);
+    assert_eq!(code, 0);
+    let prompt = prompt_v["raw"].as_str().unwrap();
+    assert!(prompt.contains("ai_proj"), "{prompt}");
+    assert!(prompt.contains("ERC:"), "{prompt}");
+    assert!(prompt.contains("Native PCB DRC:"), "{prompt}");
+
+    // One-shot ask and --text mode.
+    let (code, ask, err) = run(Some(&project), &["ai", "ask", "What is the ERC status?"]);
+    assert_eq!(code, 0, "{err} {ask}");
+    assert_eq!(ask["ok"], true);
+    assert_eq!(ask["reply"], "MOCK REPLY: What is the ERC status?");
+    assert_eq!(ask["model"], "mock-model");
+    assert_eq!(ask["usage"]["total_tokens"], 15);
+    let (code, text_out, err) = run(Some(&project), &["ai", "ask", "--text", "plain reply please"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(
+        text_out["raw"].as_str().unwrap().trim(),
+        "MOCK REPLY: plain reply please"
+    );
+
+    // Interactive terminal chat.
+    let (code, chat_out, chat_err) = run_with_stdin(
+        Some(&project),
+        &["ai", "chat"],
+        "/status\nhello chat\n/clear\n/exit\n",
+    );
+    assert_eq!(code, 0, "{chat_err}");
+    assert!(chat_out.contains("MOCK REPLY: hello chat"), "{chat_out}");
+    assert!(chat_out.contains("(history cleared)"), "{chat_out}");
+
+    let reqs = mock.take_requests();
+    assert_eq!(reqs.len(), 3, "requests: {reqs:?}");
+    assert_eq!(reqs[0]["request_line"], "POST /v1/chat/completions HTTP/1.1");
+    assert_eq!(reqs[0]["authorization"], "Bearer test-secret-key-123");
+    assert_eq!(reqs[0]["body"]["model"], "mock-model");
+    assert_eq!(reqs[0]["body"]["temperature"], 0.1);
+    let sys0 = reqs[0]["body"]["messages"][0]["content"].as_str().unwrap();
+    assert!(sys0.contains("ai_proj"), "{sys0}");
+    assert!(sys0.contains("Answer in English test mode."));
+    assert!(sys0.contains("ERC:"));
+    assert!(sys0.contains("Native PCB DRC:"));
+    assert_eq!(reqs[0]["body"]["messages"][1]["role"], "user");
+    assert_eq!(reqs[0]["body"]["messages"][1]["content"], "What is the ERC status?");
+    assert_eq!(reqs[2]["body"]["messages"].as_array().unwrap().len(), 2);
+
+    // Web server: UI markup + AI config/chat endpoints.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let mut serve_cmd = Command::new(BIN);
+    strip_ai_env(&mut serve_cmd);
+    let mut child = serve_cmd
+        .args([
+            "--project",
+            &project_s,
+            "serve",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            &port.to_string(),
+            "--no-open",
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn seda serve");
+    let mut ready = false;
+    for _ in 0..60 {
+        std::thread::sleep(Duration::from_millis(100));
+        if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            ready = true;
+            break;
+        }
+    }
+    assert!(ready, "serve did not start on port {port}");
+
+    let (st, html) = http_request(port, "GET", "/", None);
+    assert_eq!(st, 200);
+    assert!(html.contains("AI Assistant") && html.contains("ai-panel") && html.contains("sendAiMessage"));
+
+    let (st, cfg_body) = http_request(port, "GET", "/api/ai/config", None);
+    assert_eq!(st, 200);
+    let cfg: Value = serde_json::from_str(&cfg_body).unwrap();
+    assert_eq!(cfg["configured"], true);
+    assert_eq!(cfg["model"], "mock-model");
+    assert_eq!(cfg["has_api_key"], true);
+    assert!(!cfg_body.contains("test-secret-key-123"));
+
+    // Update model via web API without touching the stored key.
+    let (st, cfg2_body) = http_request(port, "POST", "/api/ai/config", Some(r#"{"model":"mock-model-2"}"#));
+    assert_eq!(st, 200);
+    let cfg2: Value = serde_json::from_str(&cfg2_body).unwrap();
+    assert_eq!(cfg2["configured"], true);
+    assert_eq!(cfg2["model"], "mock-model-2");
+    assert_eq!(cfg2["has_api_key"], true);
+
+    // Multi-turn chat through the web API.
+    let chat_req = json!({"messages": [
+        {"role": "user", "content": "Hello web"},
+        {"role": "assistant", "content": "Hi"},
+        {"role": "user", "content": "Second question"}
+    ]})
+    .to_string();
+    let (st, chat_body) = http_request(port, "POST", "/api/ai/chat", Some(&chat_req));
+    assert_eq!(st, 200);
+    let chat: Value = serde_json::from_str(&chat_body).unwrap();
+    assert_eq!(chat["ok"], true, "{chat_body}");
+    assert_eq!(chat["reply"], "MOCK REPLY: Second question");
+
+    // Invalid settings are rejected without breaking the server.
+    let (st, bad_body) = http_request(port, "POST", "/api/ai/config", Some(r#"{"base_url":"ftp://bad"}"#));
+    assert_eq!(st, 200);
+    let bad: Value = serde_json::from_str(&bad_body).unwrap();
+    assert_eq!(bad["ok"], false);
+
+    // Existing endpoints still respond while AI chat works.
+    let (st, health_body) = http_request(port, "GET", "/api/health", None);
+    assert_eq!(st, 200);
+    assert!(health_body.contains("\"ok\":true"));
+
+    let _ = child.kill();
+    let _ = child.wait();
+    let reqs = mock.take_requests();
+    assert_eq!(reqs.len(), 4, "requests: {reqs:?}");
+    assert_eq!(reqs[3]["body"]["model"], "mock-model-2");
+    assert_eq!(reqs[3]["body"]["messages"].as_array().unwrap().len(), 4);
+    assert_eq!(reqs[3]["body"]["messages"][3]["content"], "Second question");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -337,7 +727,9 @@ fn serve_http_health_state_and_save_command() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     drop(listener);
-    let mut child = Command::new(BIN)
+    let mut serve_cmd = Command::new(BIN);
+    strip_ai_env(&mut serve_cmd);
+    let mut child = serve_cmd
         .args(["--project", &project_s, "serve", "--host", "127.0.0.1", "--port", &port.to_string(), "--no-open"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())

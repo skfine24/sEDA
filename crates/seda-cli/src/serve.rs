@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
+use crate::ai;
 use crate::ops;
 use crate::project::{load_library, load_project, save_project};
 
@@ -254,6 +255,25 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
     }
 }
 
+fn handle_ai_chat(project_dir: &Path, req: &Value) -> Value {
+    let result = (|| -> Result<Value, String> {
+        let ctx = load_project(project_dir)?;
+        let library = load_library(&ctx)?;
+        let messages = match req.get("messages") {
+            Some(v) => v.clone(),
+            None => match req.get("prompt").and_then(|v| v.as_str()) {
+                Some(p) => json!([{"role": "user", "content": p}]),
+                None => return Err("missing messages (or prompt)".into()),
+            },
+        };
+        ai::ask(&ctx.dir, &ctx.project, &library, &messages)
+    })();
+    match result {
+        Ok(v) => v,
+        Err(e) => json!({"ok": false, "error": e}),
+    }
+}
+
 fn read_http_request(stream: &mut TcpStream) -> Result<(String, String, Vec<u8>), String> {
     let mut buf: Vec<u8> = Vec::new();
     let mut tmp = [0u8; 4096];
@@ -354,6 +374,34 @@ fn handle_client(mut stream: TcpStream, project_dir: &Path) {
                 respond(&mut stream, 400, "application/json; charset=utf-8", text.as_bytes());
             }
         }
+    } else if method == "GET" && path_only == "/api/ai/config" {
+        let text = ai::config_summary(project_dir).to_string();
+        respond(&mut stream, 200, "application/json; charset=utf-8", text.as_bytes());
+    } else if method == "POST" && path_only == "/api/ai/config" {
+        match serde_json::from_slice::<Value>(&body) {
+            Ok(patch) => {
+                let res = match ai::save_config(project_dir, &patch) {
+                    Ok(v) => v,
+                    Err(e) => json!({"ok": false, "error": e}),
+                };
+                respond(&mut stream, 200, "application/json; charset=utf-8", res.to_string().as_bytes());
+            }
+            Err(e) => {
+                let text = json!({"ok": false, "error": format!("invalid JSON: {e}")}).to_string();
+                respond(&mut stream, 400, "application/json; charset=utf-8", text.as_bytes());
+            }
+        }
+    } else if method == "POST" && path_only == "/api/ai/chat" {
+        match serde_json::from_slice::<Value>(&body) {
+            Ok(req) => {
+                let res = handle_ai_chat(project_dir, &req);
+                respond(&mut stream, 200, "application/json; charset=utf-8", res.to_string().as_bytes());
+            }
+            Err(e) => {
+                let text = json!({"ok": false, "error": format!("invalid JSON: {e}")}).to_string();
+                respond(&mut stream, 400, "application/json; charset=utf-8", text.as_bytes());
+            }
+        }
     } else if method == "GET" && path_only == "/favicon.ico" {
         respond(&mut stream, 204, "image/x-icon", &[]);
     } else {
@@ -387,13 +435,28 @@ pub fn cmd_serve(project_dir: PathBuf, host: String, port: u16, no_open: bool) -
     if !matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1") {
         eprintln!("warning: binding to {host} exposes the editor beyond localhost; there is no authentication");
     }
+    match ai::load_config(&project_dir) {
+        Ok(cfg) if cfg.configured() => eprintln!(
+            "AI assistant: configured (model {}, {})",
+            cfg.model,
+            cfg.endpoint()
+        ),
+        Ok(_) => eprintln!(
+            "AI assistant: not configured (use AI Settings in the Web UI or `seda ai setup`)"
+        ),
+        Err(e) => eprintln!("AI assistant: configuration error: {e}"),
+    }
     if !no_open {
         open_browser(&url);
     }
     println!("{}", json!({"ok": true, "url": url, "project": project_dir, "host": host, "port": port}));
     for incoming in listener.incoming() {
         match incoming {
-            Ok(stream) => handle_client(stream, &project_dir),
+            Ok(stream) => {
+                // One thread per connection so long AI requests do not block editor refreshes.
+                let dir = project_dir.clone();
+                std::thread::spawn(move || handle_client(stream, &dir));
+            }
             Err(e) => eprintln!("warning: connection failed: {e}"),
         }
     }

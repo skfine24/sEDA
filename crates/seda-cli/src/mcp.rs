@@ -9,6 +9,7 @@ use std::process::Command;
 
 use serde_json::{json, Value};
 
+use crate::ai;
 use crate::ops;
 use crate::project::{load_library, load_project, safe_stem, save_project, ProjectCtx};
 use seda_bom::{bom_to_csv, bom_to_jlc_csv, build_bom, BomOptions};
@@ -349,6 +350,46 @@ fn tools() -> Value {
                 "project": project,
                 "out_dir": {"type": "string", "description": "Package output directory (default: <project>/out/package)"},
                 "zone_step_mm": {"type": "number", "description": "Copper zone scanline fill step in mm (default 0.25)"}
+            }), &[])
+        },
+        {
+            "name": "seda_ai_status",
+            "description": "Show the redacted built-in AI assistant configuration for the project (endpoint, model, whether an API key is set; never returns the key).",
+            "inputSchema": schema(json!({"project": project}), &[])
+        },
+        {
+            "name": "seda_ai_setup",
+            "description": "Configure the built-in AI assistant (OpenAI-compatible chat completions endpoint) in <project>/.seda/ai.json. Env vars SEDA_AI_BASE_URL / SEDA_AI_MODEL / SEDA_AI_API_KEY override file settings at request time. Returns the redacted summary.",
+            "inputSchema": schema(json!({
+                "project": project,
+                "base_url": {"type": "string", "description": "OpenAI-compatible base URL, e.g. https://api.openai.com/v1"},
+                "model": {"type": "string"},
+                "path": {"type": "string", "description": "Chat completions path (default /chat/completions)"},
+                "api_key": {"type": "string", "description": "API key (stored locally in .seda/ai.json; prefer SEDA_AI_API_KEY when possible)"},
+                "clear_api_key": {"type": "boolean"},
+                "temperature": {"type": "number", "description": "0.0..2.0 (default 0.2)"},
+                "max_tokens": {"type": "integer"},
+                "timeout_secs": {"type": "integer", "description": "1..3600 (default 120)"},
+                "system_prompt": {"type": "string", "description": "Extra project-level system instructions"},
+                "clear_system_prompt": {"type": "boolean"},
+                "reset": {"type": "boolean", "description": "Reset all file settings before applying"}
+            }), &[])
+        },
+        {
+            "name": "seda_ai_ask",
+            "description": "Ask the configured AI model about the project. Sends compiled project context (layers, footprints, nets, ERC, BOM) as the system prompt plus the user messages. Advisory only: the model cannot modify files.",
+            "inputSchema": schema(json!({
+                "project": project,
+                "prompt": {"type": "string", "description": "One-shot user prompt (ignored when messages is given)"},
+                "messages": {
+                    "type": "array",
+                    "description": "Chat history [{role: user|assistant, content: string}] (last 30 kept)",
+                    "items": {
+                        "type": "object",
+                        "properties": {"role": {"type": "string", "enum": ["user", "assistant"]}, "content": {"type": "string"}},
+                        "required": ["role", "content"]
+                    }
+                }
             }), &[])
         }
     ])
@@ -923,6 +964,47 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
             let report = export_gerber_with_options(&ctx.project, &lib, &out, &opts)?;
             Ok(ok_result(serde_json::to_value(report).map_err(|e| e.to_string())?))
         }
+        "seda_ai_status" => {
+            let ctx = load_project(&project_path(args))?;
+            Ok(ok_result(ai::config_summary(&ctx.dir)))
+        }
+        "seda_ai_setup" => {
+            let ctx = load_project(&project_path(args))?;
+            let mut patch = serde_json::Map::new();
+            for key in ["base_url", "model", "path", "api_key", "system_prompt"] {
+                if let Some(v) = str_arg(args, key) {
+                    patch.insert(key.into(), json!(v));
+                }
+            }
+            if let Some(v) = num_arg(args, "temperature") {
+                patch.insert("temperature".into(), json!(v));
+            }
+            if let Some(v) = int_arg(args, "max_tokens") {
+                patch.insert("max_tokens".into(), json!(v));
+            }
+            if let Some(v) = int_arg(args, "timeout_secs") {
+                patch.insert("timeout_secs".into(), json!(v));
+            }
+            for key in ["clear_api_key", "clear_system_prompt", "reset"] {
+                if bool_arg(args, key).unwrap_or(false) {
+                    patch.insert(key.into(), json!(true));
+                }
+            }
+            let summary = ai::save_config(&ctx.dir, &Value::Object(patch))?;
+            Ok(ok_result(summary))
+        }
+        "seda_ai_ask" => {
+            let (ctx, lib) = open(args)?;
+            let messages = match args.get("messages") {
+                Some(v) if !v.is_null() => v.clone(),
+                _ => {
+                    let prompt = str_arg(args, "prompt").ok_or("missing prompt (or messages)")?;
+                    json!([{"role": "user", "content": prompt}])
+                }
+            };
+            let value = ai::ask(&ctx.dir, &ctx.project, &lib, &messages)?;
+            Ok(ok_result(value))
+        }
         other => Err(format!("unknown tool: {other}")),
     }
 }
@@ -938,7 +1020,7 @@ fn handle_request(method: &str, req: &Value) -> Result<Value, (i64, String)> {
                 "protocolVersion": version,
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "seda", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": "sEDA is an AI-first electronic design tool: schematic capture + ERC, BOM, PCB CAD, design skills, KiCad-compatible and native project save, Gerber/Excellon export, and sPCB routing. Native .seda.json is the source of truth; .kicad_pcb/.kicad_sch are mirrors. Use seda_project_info -> seda_library_search -> schematic/board tools -> seda_erc -> seda_bom -> seda_board_sync -> seda_route -> seda_board_check -> seda_export_gerber."
+                "instructions": "sEDA is an AI-first electronic design tool: schematic capture + ERC, BOM, PCB CAD, design skills, KiCad-compatible and native project save, Gerber/Excellon export, sPCB routing, manufacturing packages and a built-in AI assistant (seda_ai_status/seda_ai_setup/seda_ai_ask, also in the Web UI). Native .seda.json is the source of truth; .kicad_pcb/.kicad_sch are mirrors. Use seda_project_info -> seda_library_search -> schematic/board tools -> seda_erc -> seda_bom -> seda_board_sync -> seda_route -> seda_board_check -> seda_export_gerber -> seda_package."
             }))
         }
         "ping" => Ok(json!({})),

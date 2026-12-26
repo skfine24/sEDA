@@ -21,3 +21,4 @@ seda-kicad.workspace = true
 seda-gerber.workspace = true
 seda-skills.workspace = true
 seda-export.workspace = true
+ureq.workspace = true

@@ -353,3 +353,57 @@
 - **Known limitations:** package manifest is local only (no signing); 3D cutouts are overlays,
   not true holes; JLC CPL in package uses SMD-only non-DNP parts; editor Delete handles tracks
   and vias only.
+
+## 2026-12-27 — Build 8 (v0.1.8): built-in AI assistant (CLI, Web UI chat panel, HTTP API, MCP)
+
+- **Version:** `0.1.8` (build 8).
+- **Summary:**
+  - New `ai` module in `seda-cli`: OpenAI-compatible `/chat/completions` client using pure-Rust
+    `ureq` 2.12 (rustls, no external runtime). Config comes from `SEDA_AI_BASE_URL`,
+    `SEDA_AI_MODEL`, `SEDA_AI_PATH`, `SEDA_AI_API_KEY`, `SEDA_AI_TEMPERATURE`,
+    `SEDA_AI_MAX_TOKENS`, `SEDA_AI_TIMEOUT_SECS`, falling back to `<project>/.seda/ai.json`.
+    Status summaries are redacted (key never returned; only `has_api_key`/`key_source`/
+    `env_overrides`). Settings patch validates URL scheme, temperature (0..2), timeout (1..3600)
+    and max_tokens; supports `reset`, `clear_api_key`, `clear_system_prompt`.
+  - System prompt compiled on every request from the current native project: name/revision,
+    copper layers, outline bbox, counts, applied skills, schematic/net/BOM summary, ERC issues,
+    up to 60 footprints and 50 nets, BOM notes, and native PCB DRC status (failed checks with
+    details), plus an optional extra `system_prompt`. Conversation history keeps the last 30
+    non-empty user/assistant messages (12,000 chars each, requires a user message). Reply
+    parsing accepts string content, content-part arrays and legacy `choices[0].text`.
+  - CLI: `seda ai status`, `ai setup ...`, `ai ask [--text] [PROMPT...]` (stdin prompt when no
+    positional args; failures print `{ok:false,error}` and exit 2, `--text` exits 2 with stderr),
+    `ai chat` (line-based multi-turn REPL with `/status`, `/clear`, `/exit`), `ai prompt`.
+  - Web UI (`seda serve`): new right-side **AI Assistant** panel (open by default, toggled by
+    AI Chat in the header) with readiness pill, collapsible settings form (Base URL, Model,
+    Path, API key password field, Temperature, Timeout, extra system prompt, Save / Clear Key /
+    Clear Prompt), chat bubbles rendered with safe `textContent` (user/assistant/error),
+    quick prompts (Design review, ERC/BOM status, Next steps), Enter-to-send / Shift+Enter
+    newline, pending-message restore on error, Clear chat, and auto-open settings on
+    "not configured". HTTP endpoints: `GET/POST /api/ai/config`, `POST /api/ai/chat`
+    (`{messages}` or `{prompt}`). HTTP connections now run on per-connection threads so a long
+    AI request does not block editor refreshes. Global editor keydown shortcuts are ignored
+    while typing in input/textarea/select.
+  - MCP: added `seda_ai_status`, `seda_ai_setup`, `seda_ai_ask` (41 tools total); server
+    instructions updated.
+  - `doctor`: reports `capabilities.ai_assistant`, redacted `ai` summary, and `SEDA_AI_*`
+    environment state (API key only as boolean `SEDA_AI_API_KEY_SET`).
+  - Dependency: `ureq = { version = "2.12", default-features = false, features = ["tls"] }`
+    (HTTP + rustls HTTPS).
+  - README/log updated; version 0.1.8.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `crates/seda-cli/Cargo.toml`, `README.md`,
+  `log.md`, `crates/seda-cli/src/ai.rs` (new), `crates/seda-cli/src/main.rs`,
+  `crates/seda-cli/src/serve.rs`, `crates/seda-cli/src/mcp.rs`,
+  `crates/seda-cli/assets/editor.html`, `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 44 tests pass (ai unit 4, cli_flow 4 incl. mock-server AI E2E,
+    bom 3, cad 7, core 4, export 7, gerber 3, kicad 2, library 3, schematic 4, skills 3).
+  - Integration test with in-process mock OpenAI server verifies CLI setup/status/prompt/ask/
+    --text/chat, redaction, Authorization/model/temperature/system prompt payload, web UI
+    markup, `/api/ai/config` GET/POST, `/api/ai/chat` multi-turn and `/api/health`; MCP test
+    checks 41 tools and `seda_ai_status`; `doctor` AI capability checked.
+  - Editor JS syntax checked with `node --check`.
+- **Known limitations:** AI chat is advisory only (no tool calling or direct file edits);
+  non-streaming so the UI shows a Thinking bubble until the full reply arrives; requires an
+  external OpenAI-compatible endpoint (no bundled model); `.seda/ai.json` keys are plaintext
+  (prefer `SEDA_AI_API_KEY`); chat history stays in page memory and is sent to the endpoint.

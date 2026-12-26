@@ -12,7 +12,7 @@
   header { display:flex; align-items:center; gap:8px; padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--border); flex-wrap:wrap; }
   .brand { font-weight:700; color:var(--accent); margin-right:8px; }
   .tabs { display:flex; gap:4px; }
-  button, select, input { background:#21262d; color:var(--text); border:1px solid var(--border); border-radius:5px; padding:4px 8px; font:inherit; }
+  button, select, input, textarea { background:#21262d; color:var(--text); border:1px solid var(--border); border-radius:5px; padding:4px 8px; font:inherit; }
   button { cursor:pointer; }
   button:hover { border-color:var(--accent); }
   button.active { background:#1f6feb; border-color:#1f6feb; color:#fff; }
@@ -31,6 +31,27 @@
   .pill { padding:1px 6px; border-radius:10px; background:#21262d; color:var(--muted); font-size:11px; }
   .pill.ok { color:var(--ok); } .pill.err { color:var(--err); }
   .layer-dot { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:4px; vertical-align:middle; }
+  #ai-panel { width:350px; min-width:300px; background:var(--panel); border-left:1px solid var(--border); display:flex; flex-direction:column; min-height:0; }
+  #ai-panel.collapsed { display:none; }
+  #ai-head { display:flex; align-items:center; gap:6px; padding:8px 10px; border-bottom:1px solid var(--border); }
+  #ai-head h2 { margin:0; font-size:13px; color:var(--accent); flex:1; }
+  #ai-head .pill { max-width:150px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #ai-head button { font-size:11px; padding:3px 7px; }
+  #ai-settings { padding:8px 10px; border-bottom:1px solid var(--border); display:none; flex-direction:column; gap:6px; max-height:52%; overflow:auto; }
+  #ai-settings.open { display:flex; }
+  #ai-settings label { color:var(--muted); font-size:11px; display:flex; flex-direction:column; gap:2px; min-width:0; flex:1; }
+  #ai-settings input, #ai-settings textarea { width:100%; background:#0d1117; }
+  #ai-messages { flex:1; min-height:120px; overflow:auto; padding:10px; display:flex; flex-direction:column; gap:8px; }
+  .msg { max-width:92%; white-space:pre-wrap; word-break:break-word; padding:7px 9px; border-radius:8px; font-size:12px; line-height:1.45; }
+  .msg.user { align-self:flex-end; background:#1f6feb; color:#fff; border-bottom-right-radius:2px; }
+  .msg.assistant { align-self:flex-start; background:#21262d; border:1px solid var(--border); border-bottom-left-radius:2px; }
+  .msg.error { align-self:flex-start; background:#3a1d1d; border:1px solid var(--err); color:#ffb4ad; }
+  #ai-quick { display:flex; gap:4px; flex-wrap:wrap; padding:6px 10px; border-top:1px solid var(--border); }
+  #ai-quick button { font-size:11px; padding:3px 6px; }
+  #ai-compose { display:flex; gap:6px; padding:8px 10px; border-top:1px solid var(--border); align-items:flex-end; }
+  #ai-input { flex:1; min-height:46px; max-height:140px; resize:vertical; background:#0d1117; }
+  #ai-compose button.primary { padding:6px 12px; }
+  .ai-statusline { color:var(--muted); font-size:11px; word-break:break-word; }
 </style>
 </head>
 <body>
@@ -50,6 +71,7 @@
     <button onclick="saveNow()" class="primary">Save</button>
     <button onclick="checkDrc()">DRC / ERC</button>
     <button onclick="refresh()">Reload</button>
+    <button id="btn-ai" class="active" onclick="toggleAiPanel()">AI Chat</button>
   </header>
   <main>
     <div id="stage">
@@ -91,6 +113,42 @@
       <h3>Check Result</h3>
       <pre id="check-result">not run</pre>
     </aside>
+    <section id="ai-panel">
+      <div id="ai-head">
+        <h2>AI Assistant</h2>
+        <span class="pill" id="ai-pill">checking...</span>
+        <button onclick="toggleAiSettings()" title="AI endpoint/model settings">Settings</button>
+      </div>
+      <div id="ai-settings">
+        <label>Base URL<input id="ai-base-url" placeholder="https://api.openai.com/v1" autocomplete="off"></label>
+        <label>Model<input id="ai-model" placeholder="gpt-4o-mini" autocomplete="off"></label>
+        <label>Path<input id="ai-path" placeholder="/chat/completions" autocomplete="off"></label>
+        <label>API key<input id="ai-api-key" type="password" placeholder="no key set" autocomplete="new-password"></label>
+        <div class="row">
+          <label>Temperature<input id="ai-temperature" type="number" step="0.1" min="0" max="2"></label>
+          <label>Timeout (s)<input id="ai-timeout" type="number" step="1" min="1" max="3600"></label>
+        </div>
+        <label>Extra system prompt<textarea id="ai-system-prompt" rows="2" placeholder="optional extra instructions"></textarea></label>
+        <div class="row">
+          <button class="primary" onclick="saveAiConfig()">Save AI Settings</button>
+          <button onclick="clearAiKey()">Clear Key</button>
+          <button onclick="clearAiPrompt()">Clear Prompt</button>
+        </div>
+        <div id="ai-settings-msg" class="ai-statusline"></div>
+        <div class="ai-statusline">OpenAI-compatible /chat/completions endpoint (OpenAI, OpenRouter, Ollama, LM Studio, vLLM). Saved in <code>.seda/ai.json</code>; env vars SEDA_AI_BASE_URL / SEDA_AI_MODEL / SEDA_AI_API_KEY override it. The API key is never shown again after saving.</div>
+      </div>
+      <div id="ai-messages"></div>
+      <div id="ai-quick">
+        <button onclick="quickAsk('Review the current design: ERC, BOM, placement and routing risks. Give prioritized, concrete findings.')">Design review</button>
+        <button onclick="quickAsk('Summarize the current ERC and BOM status and explain any errors or warnings.')">ERC/BOM status</button>
+        <button onclick="quickAsk('What are the most useful next steps to finish this board for manufacturing?')">Next steps</button>
+      </div>
+      <div id="ai-compose">
+        <textarea id="ai-input" rows="2" placeholder="Ask the AI about this design... (Enter to send, Shift+Enter for newline)"></textarea>
+        <button class="primary" id="ai-send" onclick="sendAiMessage()">Send</button>
+        <button onclick="clearAiChat()">Clear</button>
+      </div>
+    </section>
   </main>
   <div id="status">ready</div>
 </div>
@@ -450,6 +508,190 @@ async function command(payload, okMsg) {
   await refresh();
   return true;
 }
+
+// ---------------- AI assistant ----------------
+let aiConfig = null;
+let aiMessages = [];
+let aiBusy = false;
+let aiError = null;
+
+async function toggleAiPanel() {
+  const panel = document.getElementById('ai-panel');
+  panel.classList.toggle('collapsed');
+  const open = !panel.classList.contains('collapsed');
+  document.getElementById('btn-ai').classList.toggle('active', open);
+  if (open) await loadAiConfig();
+  requestAnimationFrame(resize);
+}
+function toggleAiSettings() {
+  document.getElementById('ai-settings').classList.toggle('open');
+}
+async function loadAiConfig() {
+  try {
+    aiConfig = await api('/api/ai/config');
+  } catch (e) {
+    aiConfig = { ok: false, configured: false, error: String(e) };
+  }
+  renderAiConfig(true);
+  return aiConfig;
+}
+function renderAiConfig(clearSecrets) {
+  const c = aiConfig || {};
+  const pill = document.getElementById('ai-pill');
+  if (c.configured) {
+    pill.textContent = 'ready · ' + (c.model || 'model');
+    pill.className = 'pill ok';
+    pill.title = c.endpoint || '';
+  } else {
+    pill.textContent = c.ok === false ? 'config error' : 'not configured';
+    pill.className = 'pill err';
+    pill.title = c.error || 'Open AI Settings to configure an OpenAI-compatible endpoint';
+  }
+  document.getElementById('ai-base-url').value = c.base_url || '';
+  document.getElementById('ai-model').value = c.model || '';
+  document.getElementById('ai-path').value = c.path || '';
+  document.getElementById('ai-temperature').value = (c.temperature != null ? c.temperature : '');
+  document.getElementById('ai-timeout').value = (c.timeout_secs != null ? c.timeout_secs : '');
+  if (clearSecrets) {
+    const keyEl = document.getElementById('ai-api-key');
+    keyEl.value = '';
+    keyEl.placeholder = c.has_api_key ? 'key set (' + (c.key_source || 'configured') + ') — leave blank to keep' : 'no key set (optional for local models)';
+    const spEl = document.getElementById('ai-system-prompt');
+    spEl.value = '';
+    spEl.placeholder = c.has_system_prompt ? 'custom system prompt set — type to replace' : 'optional extra instructions';
+  }
+}
+async function postAiConfig(patch) {
+  const msg = document.getElementById('ai-settings-msg');
+  msg.textContent = 'saving...';
+  try {
+    const res = await api('/api/ai/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
+    if (!res.ok) { msg.textContent = 'error: ' + (res.error || 'save failed'); return null; }
+    aiConfig = res;
+    renderAiConfig(true);
+    return res;
+  } catch (e) {
+    msg.textContent = 'error: ' + e;
+    return null;
+  }
+}
+async function saveAiConfig() {
+  const patch = {
+    base_url: document.getElementById('ai-base-url').value.trim(),
+    model: document.getElementById('ai-model').value.trim(),
+    path: document.getElementById('ai-path').value.trim()
+  };
+  const temp = parseFloat(document.getElementById('ai-temperature').value);
+  if (isFinite(temp)) patch.temperature = temp;
+  const timeout = parseInt(document.getElementById('ai-timeout').value, 10);
+  if (isFinite(timeout)) patch.timeout_secs = timeout;
+  const key = document.getElementById('ai-api-key').value.trim();
+  if (key) patch.api_key = key;
+  const sp = document.getElementById('ai-system-prompt').value.trim();
+  if (sp) patch.system_prompt = sp;
+  const res = await postAiConfig(patch);
+  if (!res) return;
+  const msg = document.getElementById('ai-settings-msg');
+  msg.textContent = res.configured ? ('saved — AI ready (key: ' + (res.key_source || 'none') + ')') : 'saved, but base URL and model are still required';
+  setStatus('AI settings saved');
+}
+async function clearAiKey() {
+  const res = await postAiConfig({ clear_api_key: true });
+  if (!res) return;
+  document.getElementById('ai-settings-msg').textContent = 'API key cleared';
+  setStatus('AI API key cleared');
+}
+async function clearAiPrompt() {
+  const res = await postAiConfig({ clear_system_prompt: true });
+  if (!res) return;
+  document.getElementById('ai-settings-msg').textContent = 'extra system prompt cleared';
+  setStatus('AI system prompt cleared');
+}
+function makeAiMsg(role, content) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + role;
+  d.textContent = content;
+  return d;
+}
+function renderAiMessages() {
+  const box = document.getElementById('ai-messages');
+  if (!box) return;
+  box.innerHTML = '';
+  if (!aiMessages.length && !aiBusy && !aiError) {
+    const hint = document.createElement('div');
+    hint.className = 'ai-statusline';
+    hint.textContent = 'Ask about ERC, BOM, placement, routing or manufacturing. The current project context is attached automatically.';
+    box.appendChild(hint);
+  }
+  for (const m of aiMessages) box.appendChild(makeAiMsg(m.role, m.content));
+  if (aiBusy) {
+    const p = document.createElement('div');
+    p.className = 'msg assistant';
+    p.textContent = 'Thinking...';
+    box.appendChild(p);
+  }
+  if (aiError) box.appendChild(makeAiMsg('error', aiError));
+  box.scrollTop = box.scrollHeight;
+}
+async function sendAiMessage() {
+  if (aiBusy) return;
+  const input = document.getElementById('ai-input');
+  const text = input.value.trim();
+  if (!text) return;
+  aiMessages.push({ role: 'user', content: text });
+  input.value = '';
+  aiError = null;
+  aiBusy = true;
+  const sendBtn = document.getElementById('ai-send');
+  sendBtn.disabled = true;
+  renderAiMessages();
+  setStatus('AI is thinking...');
+  try {
+    const res = await api('/api/ai/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: aiMessages }) });
+    if (!res.ok) {
+      aiMessages.pop();
+      if (!input.value.trim()) input.value = text;
+      aiError = res.error || 'AI request failed';
+      setStatus('AI error: ' + aiError);
+      if (/not configured/i.test(aiError)) {
+        document.getElementById('ai-settings').classList.add('open');
+        document.getElementById('ai-settings-msg').textContent = aiError;
+      }
+    } else {
+      aiMessages.push({ role: 'assistant', content: res.reply || '' });
+      setStatus('AI replied' + (res.model ? ' (' + res.model + ')' : ''));
+    }
+  } catch (e) {
+    aiMessages.pop();
+    if (!input.value.trim()) input.value = text;
+    aiError = 'request failed: ' + e;
+    setStatus('AI request failed: ' + e);
+  } finally {
+    aiBusy = false;
+    sendBtn.disabled = false;
+    renderAiMessages();
+    input.focus();
+  }
+}
+function quickAsk(text) {
+  const input = document.getElementById('ai-input');
+  if (aiBusy) return;
+  input.value = text;
+  sendAiMessage();
+}
+function clearAiChat() {
+  if (aiBusy) return;
+  aiMessages = [];
+  aiError = null;
+  renderAiMessages();
+  setStatus('AI chat cleared');
+}
+document.getElementById('ai-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    sendAiMessage();
+  }
+});
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
   const p = evPos(e); const t = v();
@@ -637,10 +879,14 @@ async function checkDrc() {
 }
 
 window.addEventListener('keydown', (e) => {
+  const tag = (e.target && e.target.tagName) || '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   if (e.key === 'Enter' && tab === 'pcb') finishTrack();
   if (e.key === 'Enter' && tab === 'sch') finishWire();
   if (e.key === 'Escape') cancelDraw();
 });
+renderAiMessages();
+loadAiConfig();
 resize();
 refresh().then(() => fitView());
 </script>

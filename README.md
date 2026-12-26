@@ -9,7 +9,11 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   API.
 - **Secondary user: humans.** `seda serve` starts an embedded offline Web CAD viewer/editor
   for schematic and PCB with layer display, drag-to-move footprints/symbols, wire/track/via
-  tools, DRC/ERC checks and Save.
+  tools, DRC/ERC checks, Save and a built-in **AI Assistant chat panel**.
+- **Built-in AI assistant** (`seda ai`, Web UI AI panel, MCP `seda_ai_*` tools): chat with any
+  OpenAI-compatible `/chat/completions` endpoint (OpenAI, OpenRouter, Ollama, LM Studio, vLLM)
+  with compiled project context (layers, footprints, nets, ERC, native DRC, BOM) attached
+  automatically. Advisory only; API keys are never returned by status endpoints.
 - **Single self-contained executable** (`seda.exe` on Windows, `seda` on macOS/Linux). No
   Python, Node or KiCad installation is required for schematic/BOM/PCB CAD/native DRC/routing
   plan import/Gerber export. KiCad is optional for cross-validation (`kicad-cli pcb drc`).
@@ -33,7 +37,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   placement PDFs, 2D/3D PNGs and a `manifest.json` (`seda-package/1`) with file sizes and
   SHA-256 checksums.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.7`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.8`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -93,8 +97,15 @@ seda --project ./blinky skill check
 seda --project ./blinky gerber --out ./blinky/out/gerbers
 
 # 9. Human UI / AI MCP server
-seda --project ./blinky serve --port 8765
+seda --project ./blinky serve --port 8765          # includes the AI Assistant chat panel
 seda mcp
+
+# 10. Built-in AI assistant (OpenAI-compatible endpoint; env vars also supported)
+seda --project ./blinky ai setup --base-url http://localhost:11434/v1 --model llama3.1
+seda --project ./blinky ai status
+seda --project ./blinky ai ask "Review the ERC and BOM, then list manufacturing risks"
+seda --project ./blinky ai chat                    # interactive multi-turn terminal chat
+# or: set SEDA_AI_BASE_URL / SEDA_AI_MODEL / SEDA_AI_API_KEY (override .seda/ai.json)
 ```
 
 `seda --help` lists every subcommand. Global flags: `--project <DIR|FILE>` (default `.`),
@@ -110,6 +121,7 @@ blinky/
   blinky.kicad_pcb        # KiCad-compatible mirror (imported by sPCB for routing)
   blinky.kicad_pro        # KiCad-compatible netclasses/design rules
   .seda/
+    ai.json               # optional AI assistant settings (base_url, model, api_key, ...)
     skills/index.json     # enabled skills + version + sha256
     skills/<id>.json
   library/                # optional project-local part overrides (JSON)
@@ -136,6 +148,7 @@ blinky/
 | Skills | `skill list`, `skill show <id>`, `skill add <file>`, `skill apply <id>`, `skill disable <id>`, `skill remove <id>`, `skill check` |
 | Routing | `route [--optimize] [--place] [--grid] [--passes] [--attempts] [--seed] [--via-cost] [--via-costs] [--net-weight NET=W] [--neck-down-width] [--auto-neck-down] [--objective] [--neck-caps] [--spcb PATH] [--drc]` |
 | Export | `gerber [--out DIR] [--zone-step MM]` (Gerber + Excellon, copper zone fill), `package [--out DIR] [--zone-step MM]` (complete manufacturing package + manifest.json), `sch render`, `board render` (SVG) |
+| AI assistant | `ai status`, `ai setup --base-url URL --model NAME [--path P] [--api-key K\|--clear-api-key] [--temperature T] [--max-tokens N] [--timeout-secs N] [--system-prompt S\|--clear-system-prompt] [--reset]`, `ai ask [--text] [PROMPT...]` (stdin if no prompt; exit 2 + `{ok:false,error}` on failure), `ai chat` (stdin REPL; `/clear`, `/status`, `/exit`), `ai prompt` |
 | Interfaces | `serve [--host 127.0.0.1] [--port 8765] [--no-open]`, `mcp` |
 
 Exit codes: `0` success, `2` design/check failure (ERC error, DRC violation, BOM `--require-verified`
@@ -368,23 +381,68 @@ and are cross-platform.
 - PNG files use stored (uncompressed) zlib/deflate blocks for dependency-free output, so they
   are larger on disk (~3 MB for 1200×900 RGB); PDFs are compact vector files.
 
+## Built-in AI assistant (`seda ai`, Web UI AI panel)
+
+- **OpenAI-compatible chat**: POSTs `{model, messages, temperature, max_tokens?, stream:false}`
+  to `<base_url><path>` (default path `/chat/completions`) with an optional
+  `Authorization: Bearer <key>` header. Works with OpenAI, OpenRouter, Ollama
+  (`http://localhost:11434/v1`), LM Studio, vLLM and similar gateways. Pure Rust `ureq`
+  client, no external runtime.
+- **Configuration precedence**: environment variables `SEDA_AI_BASE_URL`, `SEDA_AI_MODEL`,
+  `SEDA_AI_PATH`, `SEDA_AI_API_KEY`, `SEDA_AI_TEMPERATURE`, `SEDA_AI_MAX_TOKENS`,
+  `SEDA_AI_TIMEOUT_SECS` override `<project>/.seda/ai.json`. Create/update the file with
+  `seda ai setup ...`, the Web UI **AI Settings** form or MCP `seda_ai_setup`. Defaults:
+  temperature 0.2, timeout 120 s, max_tokens unset.
+- **Project context system prompt**: built on every request from the current native project —
+  project name/revision/layers/outline bbox, applied skills, schematic/net/BOM counts, ERC
+  errors/warnings, up to 60 footprints and 50 nets, BOM notes, and native PCB DRC status
+  (failed checks with details). Optional extra `system_prompt` from config is appended.
+  `seda ai prompt` prints the compiled prompt without calling the network.
+- **Conversation history**: UI/CLI/MCP send up to the last 30 non-empty `user`/`assistant`
+  messages (other roles ignored, 12,000 chars per message, non-string content arrays joined).
+  Each message must contain at least one user message. Errors are returned as
+  `{ok:false,error}` (CLI `ai ask` exit code 2) and never crash the server.
+- **Key handling**: `ai status` / `/api/ai/config` / Web pill / `doctor` expose only
+  `has_api_key`, `key_source` (`env:SEDA_AI_API_KEY`, `file:.seda/ai.json`, `none`) and
+  `env_overrides` — the key itself is never returned. File storage in `.seda/ai.json` is
+  plaintext (project-local); prefer `SEDA_AI_API_KEY` when sharing or committing projects.
+- **Terminal usage**: `seda ai ask "..."` prints JSON (`--text` for plain reply); with no
+  prompt arguments it reads the prompt from stdin. `seda ai chat` loops line-by-line (each
+  line is a user turn; keeps history; `/status` prints redacted config, `/clear` resets
+  history, `/exit` quits).
+
 ## Web editor (`seda serve`) and MCP (`seda mcp`)
 
 - `seda serve` binds loopback `127.0.0.1:8765` by default, serves the embedded single-file
-  editor and `/api/state`, `/api/command`, `/api/health`. There is no authentication: do not
-  bind to a non-loopback host on an untrusted network.
+  editor and `/api/state`, `/api/command`, `/api/health`, `/api/ai/config` (GET redacted
+  summary / POST settings patch), `/api/ai/chat` (POST `{messages}` or `{prompt}`). Each HTTP
+  connection runs on its own thread so a long AI call does not block editor refreshes; project
+  commands still serialize through normal save ordering per request. There is no
+  authentication: do not bind to a non-loopback host on an untrusted network.
 - The editor supports schematic select/move, wire, label, junction and NC tools; PCB
   select/move footprint, track, via, rectangular zone and **delete** (click a track or via to
   remove it; `/api/command` also handles `remove_track`/`remove_via`) tools; Save, Sync Board,
   Fit, DRC/ERC check, and a **Route (sPCB)** button that runs placement + routing + KiCad DRC in
   a subprocess and reloads the routed board. All changes go through the same typed commands and
   autosave.
+- **AI Assistant panel** (right side, toggled by **AI Chat** in the header, open by default):
+  shows readiness pill (`ready · <model>` or `not configured`), settings form (Base URL, Model,
+  Path, API key password field, temperature, timeout, extra system prompt, Save / Clear Key /
+  Clear Prompt), scrollable chat history (user/assistant/error bubbles, safe textContent
+  rendering), quick prompts (**Design review**, **ERC/BOM status**, **Next steps**), input box
+  (Enter sends, Shift+Enter newline), Send and Clear. On failure the pending message is
+  restored to the input and an error bubble is shown; "not configured" errors auto-open the
+  settings form. The panel is plain HTML/CSS/JS (no external assets) and stores chat history
+  in page memory only.
 - `seda_render` supports targets `pcb`/`schematic` (SVG), `pcb_2d`/`pcb_3d` (PNG, optional
   `width`/`height`), `schematic_pdf`, `placement_pdf` and `pos_csv` (CPL CSV with optional
   `format`/`smd_only`); `seda_bom` accepts `format: "xlsx"` (defaults to `out/bom.xlsx`) and
   `"jlc"` (defaults to `out/bom_jlc.csv`) when `out` is omitted.
 - `seda_package` MCP tool builds the complete manufacturing package (same as CLI `package`).
-- MCP tools (38): `seda_project_new`, `seda_project_info`, `seda_save`,
+- AI MCP tools: `seda_ai_status` (redacted config summary), `seda_ai_setup` (same fields as
+  `seda ai setup`, including `reset`/`clear_api_key`/`clear_system_prompt`), `seda_ai_ask`
+  (`prompt` one-shot or `messages` history; returns `{ok, reply, model, usage}`).
+- MCP tools (41): `seda_project_new`, `seda_project_info`, `seda_save`,
   `seda_library_search`, `seda_library_get`, `seda_schematic_describe`,
   `seda_schematic_add_part`, `seda_schematic_connect`, `seda_schematic_wire`,
   `seda_schematic_label`, `seda_schematic_add_junction`, `seda_schematic_add_nc`, `seda_erc`,
@@ -393,20 +451,20 @@ and are cross-platform.
   `seda_board_add_zone`, `seda_board_add_text`, `seda_board_remove_track`,
   `seda_board_remove_via`, `seda_board_check`,
   `seda_render`, `seda_skill_list`, `seda_skill_show`, `seda_skill_apply`, `seda_skill_add`,
-  `seda_skill_check`, `seda_route`, `seda_export_gerber`, `seda_package`, plus
-  `seda_schematic_move` and `seda_schematic_set`.
+  `seda_skill_check`, `seda_route`, `seda_export_gerber`, `seda_package`, `seda_ai_status`,
+  `seda_ai_setup`, `seda_ai_ask`, plus `seda_schematic_move` and `seda_schematic_set`.
   Responses include `content` text and `structuredContent: {ok, output}`; tool errors set
   `isError: true` with structured `{ok:false, error}`.
 
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.7, build 7)
-cargo test --workspace       # 39 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.8, build 8)
+cargo test --workspace       # 44 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 7 = `0.1.7`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 8 = `0.1.8`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -415,7 +473,10 @@ cargo test --workspace       # 39 tests
 - Targets: Windows x64, macOS arm64/x64, Linux x64. CI matrix
   (`.github/workflows/ci.yml`) runs `cargo test --workspace` and `cargo build --release` on
   `windows-latest`, `macos-latest`, `ubuntu-latest`.
-- Environment overrides: `SEDA_HOME` (reported by `doctor`), `SPCB_BIN`, `KICAD_CLI`, `PATH`.
+- Environment overrides: `SEDA_HOME` (reported by `doctor`), `SPCB_BIN`, `KICAD_CLI`, `PATH`,
+  and the AI assistant variables `SEDA_AI_BASE_URL`, `SEDA_AI_MODEL`, `SEDA_AI_PATH`,
+  `SEDA_AI_API_KEY`, `SEDA_AI_TEMPERATURE`, `SEDA_AI_MAX_TOKENS`, `SEDA_AI_TIMEOUT_SECS`
+  (key only reported as a boolean by `doctor`).
 - **Verified locally on Windows (KiCad 10.0.9):** `examples/blinky` workflow (7 footprints,
   4 nets, 22 pads, 1 track via `sPCB plan --stage all` + 1 via) →
   `kicad-cli sch export netlist` nets match sEDA netlist (4 nets, same pins) →
@@ -438,6 +499,20 @@ cargo test --workspace       # 39 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.8 (build 8) built-in AI assistant validation:** `cargo test` 44 tests pass. Unit tests
+  cover endpoint normalization, message sanitization (role/empty filtering, last-30 window,
+  user-required error), response/error JSON parsing, and config save/redaction/validation
+  (secret never in summary, clear key/prompt, reset, invalid URL/temperature/timeout/tokens).
+  Integration test starts an in-process mock OpenAI-compatible HTTP server and verifies:
+  unconfigured `ai status` + `ai ask` exit 2 JSON error; `ai setup` redaction; `ai status`
+  shows endpoint/temperature without the key; `ai prompt` prints project + ERC + native DRC
+  context; `ai ask` and `--text`; `ai chat` stdin REPL (`/status`, `/clear`, `/exit`); mock
+  request path `/v1/chat/completions`, Bearer header, model, temperature, system prompt with
+  project name + custom instruction + ERC/DRC; web `/` HTML contains the AI panel;
+  `/api/ai/config` GET redacts key, POST updates model while keeping the key, rejects bad
+  base_url; `/api/ai/chat` multi-turn returns the model reply; `/api/health` still responds.
+  `doctor` reports `capabilities.ai_assistant` and redacted `ai`. MCP test asserts 41 tools
+  and `seda_ai_status` works without a key. Editor JS checked with `node --check`.
 - **v0.1.7 (build 7) package / 3D outline / editor validation:** `cargo test` 39 tests pass.
   CLI flow builds `seda package --out ...` and verifies `manifest.json` (`seda-package/1`,
   >=15 files with 64-char SHA-256), `bom.csv`/`bom.xlsx`/`bom_jlc.csv`, `cpl.csv`/`cpl_jlc.csv`,
@@ -491,8 +566,15 @@ cargo test --workspace       # 39 tests
 - Built-in library sourcing entries are unverified placeholders until DigiKey validation is
   performed.
 - Web editor is a lightweight secondary client (select/move, wire/label/junction/NC, track/via/
-  rectangular zone, Route button); advanced schematic editing, interactive push-and-shove
-  routing and 3D WebGL preview are future work.
+  rectangular zone/delete, Route button, AI chat panel); advanced schematic editing,
+  interactive push-and-shove routing and 3D WebGL preview are future work.
+- Built-in AI assistant is advisory chat only: it cannot call sEDA tools or edit project files
+  from the chat, and uses non-streaming HTTP requests (the UI shows a "Thinking..." bubble
+  until the full reply arrives). It requires an external OpenAI-compatible endpoint; no model
+  is bundled. File API keys are stored in plaintext in `.seda/ai.json`; chat history is kept
+  in page memory and sent to the configured endpoint, so do not send secrets in prompts.
+  System prompts truncate long footprint/net lists (60 footprints, 50 nets, first 6 BOM/DRC
+  items).
 - PDF drawings use built-in Helvetica Type1 fonts and ASCII text (non-ASCII board/schematic
   text becomes `?`); complex schematics are fit to one A4 landscape page (no auto page split).
   3D preview is an approximate z-buffer render: board substrate uses the triangulated outline

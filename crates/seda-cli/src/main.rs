@@ -2,12 +2,14 @@
 //! native Gerber export, embedded Web editor and MCP server.
 #![recursion_limit = "512"]
 
+mod ai;
 mod mcp;
 mod ops;
 mod project;
 mod serve;
 
 use std::collections::BTreeMap;
+use std::io::BufRead;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
@@ -83,6 +85,8 @@ enum Commands {
     Gerber(GerberArgs),
     /// Build a complete manufacturing package (Gerbers, BOM/CPL, PDFs, 2D/3D PNGs, manifest).
     Package(PackageArgs),
+    /// Built-in AI assistant (OpenAI-compatible endpoint) status, setup and chat.
+    Ai(AiArgs),
     /// Serve the embedded Web schematic/PCB editor.
     Serve(ServeArgs),
     /// Run the dedicated MCP stdio server.
@@ -453,6 +457,72 @@ struct PackageArgs {
 }
 
 #[derive(Args)]
+struct AiArgs {
+    #[command(subcommand)]
+    cmd: AiCmd,
+}
+
+#[derive(Subcommand)]
+enum AiCmd {
+    /// Show redacted AI configuration status (API key is never printed).
+    Status,
+    /// Save OpenAI-compatible endpoint/model settings into <project>/.seda/ai.json.
+    Setup(AiSetupArgs),
+    /// Ask the configured AI model a one-shot question with project context.
+    Ask(AiAskArgs),
+    /// Interactive multi-turn AI chat in the terminal (one message per line; /clear, /status, /exit).
+    Chat,
+    /// Print the project system prompt sent to the model.
+    Prompt,
+}
+
+#[derive(Args)]
+struct AiSetupArgs {
+    /// OpenAI-compatible API base URL, e.g. https://api.openai.com/v1 or http://localhost:11434/v1
+    #[arg(long)]
+    base_url: Option<String>,
+    /// Model name, e.g. gpt-4o-mini, llama3.1
+    #[arg(long)]
+    model: Option<String>,
+    /// Chat completions path appended to base URL (default /chat/completions)
+    #[arg(long)]
+    path: Option<String>,
+    /// API key (stored in <project>/.seda/ai.json; prefer SEDA_AI_API_KEY env var)
+    #[arg(long)]
+    api_key: Option<String>,
+    /// Remove the stored API key
+    #[arg(long)]
+    clear_api_key: bool,
+    /// Sampling temperature 0.0..2.0
+    #[arg(long)]
+    temperature: Option<f64>,
+    /// Max response tokens
+    #[arg(long)]
+    max_tokens: Option<u32>,
+    /// HTTP timeout in seconds (1..3600)
+    #[arg(long)]
+    timeout_secs: Option<u64>,
+    /// Extra project-level system instructions
+    #[arg(long)]
+    system_prompt: Option<String>,
+    /// Remove extra system instructions
+    #[arg(long)]
+    clear_system_prompt: bool,
+    /// Reset all file settings before applying the given options
+    #[arg(long)]
+    reset: bool,
+}
+
+#[derive(Args)]
+struct AiAskArgs {
+    /// Prompt text (joined with spaces). If omitted, the prompt is read from stdin.
+    prompt: Vec<String>,
+    /// Print only the plain reply text instead of a JSON envelope
+    #[arg(long)]
+    text: bool,
+}
+
+#[derive(Args)]
 struct ServeArgs {
     #[arg(long, default_value_t = 8765)]
     port: u16,
@@ -511,11 +581,165 @@ fn dispatch(cli: Cli) -> Result<i32, String> {
         Commands::Route(a) => cmd_route(&cli.project, a),
         Commands::Gerber(a) => cmd_gerber(&cli.project, a),
         Commands::Package(a) => cmd_package(&cli.project, a),
+        Commands::Ai(a) => cmd_ai(&cli.project, a),
         Commands::Serve(a) => {
             let ctx = load_project(&cli.project)?;
             serve::cmd_serve(ctx.dir, a.host, a.port, a.no_open)
         }
         Commands::Mcp => Ok(mcp::cmd_mcp()),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// AI assistant
+// ---------------------------------------------------------------------------
+
+fn cmd_ai(project_path: &Path, args: AiArgs) -> Result<i32, String> {
+    match args.cmd {
+        AiCmd::Status => {
+            let ctx = load_project(project_path)?;
+            let summary = ai::config_summary(&ctx.dir);
+            print_json(&summary)?;
+            Ok(0)
+        }
+        AiCmd::Setup(a) => {
+            let ctx = load_project(project_path)?;
+            let mut patch = serde_json::Map::new();
+            if a.reset {
+                patch.insert("reset".into(), json!(true));
+            }
+            if let Some(v) = a.base_url {
+                patch.insert("base_url".into(), json!(v));
+            }
+            if let Some(v) = a.model {
+                patch.insert("model".into(), json!(v));
+            }
+            if let Some(v) = a.path {
+                patch.insert("path".into(), json!(v));
+            }
+            if let Some(v) = a.api_key {
+                patch.insert("api_key".into(), json!(v));
+            }
+            if a.clear_api_key {
+                patch.insert("clear_api_key".into(), json!(true));
+            }
+            if let Some(v) = a.temperature {
+                patch.insert("temperature".into(), json!(v));
+            }
+            if let Some(v) = a.max_tokens {
+                patch.insert("max_tokens".into(), json!(v));
+            }
+            if let Some(v) = a.timeout_secs {
+                patch.insert("timeout_secs".into(), json!(v));
+            }
+            if let Some(v) = a.system_prompt {
+                patch.insert("system_prompt".into(), json!(v));
+            }
+            if a.clear_system_prompt {
+                patch.insert("clear_system_prompt".into(), json!(true));
+            }
+            let summary = ai::save_config(&ctx.dir, &Value::Object(patch))?;
+            print_json(&summary)?;
+            Ok(0)
+        }
+        AiCmd::Ask(a) => {
+            let ctx = load_project(project_path)?;
+            let library = load_library(&ctx)?;
+            let prompt = if a.prompt.is_empty() {
+                let mut s = String::new();
+                std::io::Read::read_to_string(&mut std::io::stdin(), &mut s)
+                    .map_err(|e| format!("cannot read prompt from stdin: {e}"))?;
+                s
+            } else {
+                a.prompt.join(" ")
+            };
+            let prompt = prompt.trim();
+            if prompt.is_empty() {
+                return Err("prompt is empty (pass text arguments or pipe it on stdin)".into());
+            }
+            let messages = json!([{"role": "user", "content": prompt}]);
+            match ai::ask(&ctx.dir, &ctx.project, &library, &messages) {
+                Ok(v) => {
+                    if a.text {
+                        println!("{}", v.get("reply").and_then(|r| r.as_str()).unwrap_or(""));
+                    } else {
+                        print_json(&v)?;
+                    }
+                    Ok(0)
+                }
+                Err(e) => {
+                    if a.text {
+                        eprintln!("error: {e}");
+                    } else {
+                        print_json(&json!({"ok": false, "error": e}))?;
+                    }
+                    Ok(2)
+                }
+            }
+        }
+        AiCmd::Chat => {
+            let ctx = load_project(project_path)?;
+            let library = load_library(&ctx)?;
+            let cfg = ai::load_config(&ctx.dir)?;
+            if !cfg.configured() {
+                return Err(
+                    "AI assistant is not configured. Run `seda ai setup --base-url <url> --model <model>` or set SEDA_AI_BASE_URL and SEDA_AI_MODEL."
+                        .into(),
+                );
+            }
+            eprintln!(
+                "sEDA AI chat ({}, {}) — one message per line; /clear, /status, /exit",
+                cfg.model,
+                cfg.endpoint()
+            );
+            let stdin = std::io::stdin();
+            let mut history: Vec<Value> = Vec::new();
+            for line in stdin.lock().lines() {
+                let line = line.map_err(|e| format!("stdin read failed: {e}"))?;
+                let text = line.trim();
+                if text.is_empty() {
+                    continue;
+                }
+                match text {
+                    "/exit" | "/quit" => break,
+                    "/clear" => {
+                        history.clear();
+                        println!("(history cleared)");
+                        continue;
+                    }
+                    "/status" => {
+                        let summary = ai::config_summary(&ctx.dir);
+                        let pretty = serde_json::to_string_pretty(&summary).unwrap_or_default();
+                        println!("{pretty}");
+                        continue;
+                    }
+                    _ => {}
+                }
+                history.push(json!({"role": "user", "content": text}));
+                match ai::ask(&ctx.dir, &ctx.project, &library, &Value::Array(history.clone())) {
+                    Ok(v) => {
+                        let reply = v
+                            .get("reply")
+                            .and_then(|r| r.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        println!("{reply}");
+                        history.push(json!({"role": "assistant", "content": reply}));
+                    }
+                    Err(e) => {
+                        history.pop();
+                        eprintln!("error: {e}");
+                    }
+                }
+            }
+            Ok(0)
+        }
+        AiCmd::Prompt => {
+            let ctx = load_project(project_path)?;
+            let library = load_library(&ctx)?;
+            print!("{}", ai::build_system_prompt(&ctx.project, &library));
+            Ok(0)
+        }
     }
 }
 
@@ -637,6 +861,10 @@ fn cmd_doctor(project: &Path) -> Result<i32, String> {
         }),
         Err(e) => json!({"loaded": false, "error": e}),
     };
+    let ai_info = match load_project(project) {
+        Ok(ctx) => ai::doctor_summary(&ctx.dir),
+        Err(_) => ai::doctor_summary(project),
+    };
     let value = json!({
         "ok": true,
         "name": "sEDA",
@@ -660,13 +888,18 @@ fn cmd_doctor(project: &Path) -> Result<i32, String> {
             "spcb_route": spcb.is_some(),
             "mcp": true,
             "web_editor": true,
+            "ai_assistant": true,
             "skills": true,
             "cross_platform": ["windows", "macos", "linux"]
         },
+        "ai": ai_info,
         "env": {
             "SEDA_HOME": std::env::var("SEDA_HOME").ok(),
             "SPCB_BIN": std::env::var("SPCB_BIN").ok(),
             "KICAD_CLI": std::env::var("KICAD_CLI").ok(),
+            "SEDA_AI_BASE_URL": std::env::var("SEDA_AI_BASE_URL").ok(),
+            "SEDA_AI_MODEL": std::env::var("SEDA_AI_MODEL").ok(),
+            "SEDA_AI_API_KEY_SET": !std::env::var("SEDA_AI_API_KEY").unwrap_or_default().trim().is_empty(),
         }
     });
     print_json(&value)?;
