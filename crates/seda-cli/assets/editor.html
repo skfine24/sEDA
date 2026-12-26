@@ -46,6 +46,7 @@
     <span class="spacer"></span>
     <button onclick="fitView()">Fit</button>
     <button onclick="syncBoard()">Sync Board</button>
+    <button id="btn-route" onclick="routeBoard()">Route (sPCB)</button>
     <button onclick="saveNow()" class="primary">Save</button>
     <button onclick="checkDrc()">DRC / ERC</button>
     <button onclick="refresh()">Reload</button>
@@ -61,13 +62,14 @@
           <button id="tool-select" class="active" onclick="setTool('select')">Select/Move</button>
           <button id="tool-track" onclick="setTool('track')">Track</button>
           <button id="tool-via" onclick="setTool('via')">Via</button>
+          <button id="tool-zone" onclick="setTool('zone')">Zone</button>
         </div>
         <h3>Net / Layer</h3>
         <div class="row"><label>Net</label><select id="net-select" class="grow"></select></div>
         <div class="row"><label>Layer</label><select id="layer-select" class="grow"></select></div>
         <div class="row"><label>Width</label><input id="track-width" class="grow" type="number" step="0.05" value="0.25"></div>
         <div class="row"><button onclick="finishTrack()">Finish Track</button><button onclick="cancelDraw()">Cancel</button></div>
-        <div style="color:var(--muted);font-size:11px">Track: click points, double-click or right-click to finish. Via: click to place. Select: drag a footprint.</div>
+        <div style="color:var(--muted);font-size:11px">Track: click points, double-click or right-click to finish. Via: click to place. Zone: click two opposite corners (selected net/layer). Select: drag a footprint. Route (sPCB): places and routes the board, imports the plan, saves.</div>
       </div>
       <div id="sch-controls" style="display:none">
         <h3>Schematic Tool</h3>
@@ -75,6 +77,8 @@
           <button id="schtool-select" class="active" onclick="setSchTool('select')">Select/Move</button>
           <button id="schtool-wire" onclick="setSchTool('wire')">Wire</button>
           <button id="schtool-label" onclick="setSchTool('label')">Label</button>
+          <button id="schtool-junction" onclick="setSchTool('junction')">Junction</button>
+          <button id="schtool-nc" onclick="setSchTool('nc')">NC</button>
         </div>
         <div class="row"><label>Label</label><input id="label-name" class="grow" value="VCC"></div>
         <div class="row"><label>Kind</label><select id="label-kind" class="grow"><option value="power">power</option><option value="local">local</option><option value="global">global</option></select></div>
@@ -100,6 +104,7 @@ let view = { pcb: { scale: 12, tx: 40, ty: 40 }, sch: { scale: 4, tx: 40, ty: 40
 let drag = null;
 let pendingTrack = [];
 let pendingWire = [];
+let zoneStart = null;
 let mouseWorld = { x: 0, y: 0 };
 let dpr = window.devicePixelRatio || 1;
 
@@ -113,13 +118,13 @@ function layerColor(name) {
 }
 function setStatus(msg) { document.getElementById('status').textContent = msg; }
 function setTool(t) {
-  tool = t; pendingTrack = [];
-  for (const id of ['select', 'track', 'via']) document.getElementById('tool-' + id).classList.toggle('active', id === t);
+  tool = t; pendingTrack = []; zoneStart = null;
+  for (const id of ['select', 'track', 'via', 'zone']) document.getElementById('tool-' + id).classList.toggle('active', id === t);
   setStatus('PCB tool: ' + t);
 }
 function setSchTool(t) {
   schTool = t; pendingWire = [];
-  for (const id of ['select', 'wire', 'label']) document.getElementById('schtool-' + id).classList.toggle('active', id === t);
+  for (const id of ['select', 'wire', 'label', 'junction', 'nc']) document.getElementById('schtool-' + id).classList.toggle('active', id === t);
   setStatus('Schematic tool: ' + t);
 }
 function setTab(t) {
@@ -283,6 +288,10 @@ function drawPcb() {
     const pts = pendingTrack.concat([mouseWorld]);
     poly(pts, false); ctx.strokeStyle = '#ffffffaa'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 3]); ctx.stroke(); ctx.setLineDash([]);
     for (const p of pendingTrack) { const s = w2s(p); ctx.beginPath(); ctx.arc(s.x, s.y, 3, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill(); }
+  }
+  if (zoneStart) {
+    const rectPts = [zoneStart, { x: mouseWorld.x, y: zoneStart.y }, mouseWorld, { x: zoneStart.x, y: mouseWorld.y }];
+    poly(rectPts, true); ctx.fillStyle = '#f4c54222'; ctx.fill(); ctx.strokeStyle = '#f4c542'; ctx.lineWidth = 1.5; ctx.setLineDash([6, 3]); ctx.stroke(); ctx.setLineDash([]);
   }
   if (drag && drag.kind === 'footprint' && drag.moved && drag.dx !== undefined) {
     const fp = drag.fp;
@@ -457,6 +466,19 @@ canvas.addEventListener('mousedown', (e) => {
     } else if (tool === 'via') {
       w = snap(w, 0.25);
       placeVia(w);
+    } else if (tool === 'zone') {
+      w = snap(w, 0.5);
+      if (!zoneStart) {
+        zoneStart = w; draw(); setStatus('zone first corner ' + w.x + ',' + w.y + ' — click opposite corner');
+      } else {
+        const net = document.getElementById('net-select').value;
+        const layer = document.getElementById('layer-select').value;
+        const a = zoneStart; zoneStart = null;
+        if (!net) { setStatus('select a net first'); draw(); return; }
+        if (Math.abs(w.x - a.x) < 0.5 || Math.abs(w.y - a.y) < 0.5) { setStatus('zone too small'); draw(); return; }
+        const pts = [[a.x, a.y], [w.x, a.y], [w.x, w.y], [a.x, w.y]];
+        command({ cmd: 'add_zone', net, layer, points: pts }, 'zone added (' + net + ', ' + layer + ')');
+      }
     }
   } else {
     if (schTool === 'select') {
@@ -473,6 +495,12 @@ canvas.addEventListener('mousedown', (e) => {
       if (!name) { setStatus('label name is empty'); return; }
       w = snap(w, 1.0);
       command({ cmd: 'add_label', name, x: w.x, y: w.y, kind }, 'label ' + name + ' added');
+    } else if (schTool === 'junction') {
+      w = snap(w, 1.0);
+      command({ cmd: 'add_junction', points: [[w.x, w.y]] }, 'junction added');
+    } else if (schTool === 'nc') {
+      w = snap(w, 1.0);
+      command({ cmd: 'add_nc', points: [[w.x, w.y]] }, 'no-connect added');
     }
   }
 });
@@ -518,7 +546,27 @@ async function placeVia(w) {
   if (!net) { setStatus('select a net first'); return; }
   await command({ cmd: 'add_via', net, x: w.x, y: w.y }, 'via added (' + net + ')');
 }
-function cancelDraw() { pendingTrack = []; pendingWire = []; drag = null; draw(); }
+function cancelDraw() { pendingTrack = []; pendingWire = []; zoneStart = null; drag = null; draw(); }
+async function routeBoard() {
+  const btn = document.getElementById('btn-route');
+  btn.disabled = true;
+  setStatus('routing with sPCB (placement + route + DRC)... this can take a few seconds');
+  try {
+    const res = await api('/api/command', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cmd: 'route', optimize: false, drc: true }) });
+    document.getElementById('check-result').textContent = JSON.stringify(res, null, 2);
+    if (res.ok) {
+      const imp = res.route && res.route.import ? `tracks ${res.route.import.applied_tracks}, vias ${res.route.import.applied_vias}` : '';
+      setStatus('sPCB route completed and saved' + (imp ? ' (' + imp + ')' : ''));
+    } else {
+      setStatus('sPCB route failed: ' + (res.error || (res.route && res.route.spcb_stderr) || 'see check result'));
+    }
+    await refresh();
+  } catch (e) {
+    setStatus('route request failed: ' + e);
+  } finally {
+    btn.disabled = false;
+  }
+}
 async function syncBoard() {
   await command({ cmd: 'sync_board' }, 'board synced from schematic');
 }

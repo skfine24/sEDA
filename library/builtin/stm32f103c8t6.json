@@ -1,0 +1,1079 @@
+{
+  "schema": "seda-part/1",
+  "id": "STM32F103C8T6",
+  "name": "STM32F103C8T6 MCU LQFP-48",
+  "category": "MCU",
+  "description": "ARM Cortex-M3 72 MHz, 64 KB flash, 20 KB RAM, LQFP-48",
+  "mpn": "STM32F103C8T6",
+  "manufacturer": "STMicroelectronics",
+  "datasheet": "",
+  "lifecycle": "active",
+  "ref_prefix": "U",
+  "in_bom": true,
+  "on_board": true,
+  "tags": [
+    "mcu",
+    "arm",
+    "cortex-m3",
+    "stm32",
+    "lqfp-48"
+  ],
+  "symbol": {
+    "body_rect": [
+      -12.7,
+      -31.75,
+      12.7,
+      31.75
+    ],
+    "units": 1,
+    "pins": [
+      {
+        "number": "1",
+        "name": "VBAT",
+        "electrical_type": "power_in",
+        "x": -15.24,
+        "y": 29.21,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "2",
+        "name": "PC13",
+        "electrical_type": "bidirectional",
+        "x": -15.24,
+        "y": 26.67,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "3",
+        "name": "PC14",
+        "electrical_type": "bidirectional",
+        "x": -15.24,
+        "y": 24.13,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "4",
+        "name": "PC15",
+        "electrical_type": "bidirectional",
+        "x": -15.24,
+        "y": 21.59,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "5",
+        "name": "PD0-OSC_IN",
+        "electrical_type": "bidirectional",
+        "x": -15.24,
+        "y": 19.05,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "6",
+        "name": "PD1-OSC_OUT",
+        "electrical_type": "bidirectional",
+        "x": -15.24,
+        "y": 16.51,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "7",
+        "name": "NRST",
+        "electrical_type": "input",
+        "x": -15.24,
+        "y": 13.97,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "8",
+        "name": "VSSA",
+        "electrical_type": "power_in",
+        "x": -15.24,
+        "y": 11.43,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "9",
+        "name": "VDDA",
+        "electrical_type": "power_in",
+        "x": -15.24,
+        "y": 8.89,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "10",
+        "name": "PA0",
+        "electrical_type": "bidirectional",
+        "x": -15.24,
+        "y": 6.35,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "11",
+        "name": "PA1",
+        "electrical_type": "bidirectional",
+        "x": -15.24,
+        "y": 3.81,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "12",
+        "name": "PA2",
+        "electrical_type": "bidirectional",
+        "x": -15.24,
+        "y": 1.27,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "13",
+        "name": "PA3",
+        "electrical_type": "bidirectional",
+        "x": -15.24,
+        "y": -1.27,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "14",
+        "name": "PA4",
+        "electrical_type": "bidirectional",
+        "x": -15.24,
+        "y": -3.81,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "15",
+        "name": "PA5",
+        "electrical_type": "bidirectional",
+        "x": -15.24,
+        "y": -6.35,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "16",
+        "name": "PA6",
+        "electrical_type": "bidirectional",
+        "x": -15.24,
+        "y": -8.89,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "17",
+        "name": "PA7",
+        "electrical_type": "bidirectional",
+        "x": -15.24,
+        "y": -11.43,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "18",
+        "name": "PB0",
+        "electrical_type": "bidirectional",
+        "x": -15.24,
+        "y": -13.97,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "19",
+        "name": "PB1",
+        "electrical_type": "bidirectional",
+        "x": -15.24,
+        "y": -16.51,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "20",
+        "name": "PB2-BOOT1",
+        "electrical_type": "bidirectional",
+        "x": -15.24,
+        "y": -19.05,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "21",
+        "name": "PB10",
+        "electrical_type": "bidirectional",
+        "x": -15.24,
+        "y": -21.59,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "22",
+        "name": "PB11",
+        "electrical_type": "bidirectional",
+        "x": -15.24,
+        "y": -24.13,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "23",
+        "name": "VSS_1",
+        "electrical_type": "power_in",
+        "x": -15.24,
+        "y": -26.67,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "24",
+        "name": "VDD_1",
+        "electrical_type": "power_in",
+        "x": -15.24,
+        "y": -29.21,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "25",
+        "name": "PB12",
+        "electrical_type": "bidirectional",
+        "x": 15.24,
+        "y": -29.21,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "26",
+        "name": "PB13",
+        "electrical_type": "bidirectional",
+        "x": 15.24,
+        "y": -26.67,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "27",
+        "name": "PB14",
+        "electrical_type": "bidirectional",
+        "x": 15.24,
+        "y": -24.13,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "28",
+        "name": "PB15",
+        "electrical_type": "bidirectional",
+        "x": 15.24,
+        "y": -21.59,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "29",
+        "name": "PA8",
+        "electrical_type": "bidirectional",
+        "x": 15.24,
+        "y": -19.05,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "30",
+        "name": "PA9",
+        "electrical_type": "bidirectional",
+        "x": 15.24,
+        "y": -16.51,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "31",
+        "name": "PA10",
+        "electrical_type": "bidirectional",
+        "x": 15.24,
+        "y": -13.97,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "32",
+        "name": "PA11",
+        "electrical_type": "bidirectional",
+        "x": 15.24,
+        "y": -11.43,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "33",
+        "name": "PA12",
+        "electrical_type": "bidirectional",
+        "x": 15.24,
+        "y": -8.89,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "34",
+        "name": "PA13",
+        "electrical_type": "bidirectional",
+        "x": 15.24,
+        "y": -6.35,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "35",
+        "name": "VSS_2",
+        "electrical_type": "power_in",
+        "x": 15.24,
+        "y": -3.81,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "36",
+        "name": "VDD_2",
+        "electrical_type": "power_in",
+        "x": 15.24,
+        "y": -1.27,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "37",
+        "name": "PA14",
+        "electrical_type": "bidirectional",
+        "x": 15.24,
+        "y": 1.27,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "38",
+        "name": "PA15",
+        "electrical_type": "bidirectional",
+        "x": 15.24,
+        "y": 3.81,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "39",
+        "name": "PB3",
+        "electrical_type": "bidirectional",
+        "x": 15.24,
+        "y": 6.35,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "40",
+        "name": "PB4",
+        "electrical_type": "bidirectional",
+        "x": 15.24,
+        "y": 8.89,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "41",
+        "name": "PB5",
+        "electrical_type": "bidirectional",
+        "x": 15.24,
+        "y": 11.43,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "42",
+        "name": "PB6",
+        "electrical_type": "bidirectional",
+        "x": 15.24,
+        "y": 13.97,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "43",
+        "name": "PB7",
+        "electrical_type": "bidirectional",
+        "x": 15.24,
+        "y": 16.51,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "44",
+        "name": "BOOT0",
+        "electrical_type": "input",
+        "x": 15.24,
+        "y": 19.05,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "45",
+        "name": "PB8",
+        "electrical_type": "bidirectional",
+        "x": 15.24,
+        "y": 21.59,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "46",
+        "name": "PB9",
+        "electrical_type": "bidirectional",
+        "x": 15.24,
+        "y": 24.13,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "47",
+        "name": "VSS_3",
+        "electrical_type": "power_in",
+        "x": 15.24,
+        "y": 26.67,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "48",
+        "name": "VDD_3",
+        "electrical_type": "power_in",
+        "x": 15.24,
+        "y": 29.21,
+        "length": 2.54,
+        "orientation": 180.0
+      }
+    ]
+  },
+  "footprints": [
+    {
+      "id": "LQFP-48",
+      "package": "LQFP-48",
+      "description": "LQFP-48 7x7 mm 0.5 mm pitch",
+      "default": true,
+      "pads": [
+        {
+          "number": "1",
+          "name": "VBAT",
+          "x": -4.25,
+          "y": -2.75,
+          "width": 1.2,
+          "height": 0.3,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "2",
+          "name": "PC13",
+          "x": -4.25,
+          "y": -2.25,
+          "width": 1.2,
+          "height": 0.3,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "3",
+          "name": "PC14",
+          "x": -4.25,
+          "y": -1.75,
+          "width": 1.2,
+          "height": 0.3,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "4",
+          "name": "PC15",
+          "x": -4.25,
+          "y": -1.25,
+          "width": 1.2,
+          "height": 0.3,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "5",
+          "name": "PD0-OSC_IN",
+          "x": -4.25,
+          "y": -0.75,
+          "width": 1.2,
+          "height": 0.3,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "6",
+          "name": "PD1-OSC_OUT",
+          "x": -4.25,
+          "y": -0.25,
+          "width": 1.2,
+          "height": 0.3,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "7",
+          "name": "NRST",
+          "x": -4.25,
+          "y": 0.25,
+          "width": 1.2,
+          "height": 0.3,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "8",
+          "name": "VSSA",
+          "x": -4.25,
+          "y": 0.75,
+          "width": 1.2,
+          "height": 0.3,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "9",
+          "name": "VDDA",
+          "x": -4.25,
+          "y": 1.25,
+          "width": 1.2,
+          "height": 0.3,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "10",
+          "name": "PA0",
+          "x": -4.25,
+          "y": 1.75,
+          "width": 1.2,
+          "height": 0.3,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "11",
+          "name": "PA1",
+          "x": -4.25,
+          "y": 2.25,
+          "width": 1.2,
+          "height": 0.3,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "12",
+          "name": "PA2",
+          "x": -4.25,
+          "y": 2.75,
+          "width": 1.2,
+          "height": 0.3,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "13",
+          "name": "PA3",
+          "x": -2.75,
+          "y": 4.25,
+          "width": 0.3,
+          "height": 1.2,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "14",
+          "name": "PA4",
+          "x": -2.25,
+          "y": 4.25,
+          "width": 0.3,
+          "height": 1.2,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "15",
+          "name": "PA5",
+          "x": -1.75,
+          "y": 4.25,
+          "width": 0.3,
+          "height": 1.2,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "16",
+          "name": "PA6",
+          "x": -1.25,
+          "y": 4.25,
+          "width": 0.3,
+          "height": 1.2,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "17",
+          "name": "PA7",
+          "x": -0.75,
+          "y": 4.25,
+          "width": 0.3,
+          "height": 1.2,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "18",
+          "name": "PB0",
+          "x": -0.25,
+          "y": 4.25,
+          "width": 0.3,
+          "height": 1.2,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "19",
+          "name": "PB1",
+          "x": 0.25,
+          "y": 4.25,
+          "width": 0.3,
+          "height": 1.2,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "20",
+          "name": "PB2-BOOT1",
+          "x": 0.75,
+          "y": 4.25,
+          "width": 0.3,
+          "height": 1.2,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "21",
+          "name": "PB10",
+          "x": 1.25,
+          "y": 4.25,
+          "width": 0.3,
+          "height": 1.2,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "22",
+          "name": "PB11",
+          "x": 1.75,
+          "y": 4.25,
+          "width": 0.3,
+          "height": 1.2,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "23",
+          "name": "VSS_1",
+          "x": 2.25,
+          "y": 4.25,
+          "width": 0.3,
+          "height": 1.2,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "24",
+          "name": "VDD_1",
+          "x": 2.75,
+          "y": 4.25,
+          "width": 0.3,
+          "height": 1.2,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "25",
+          "name": "PB12",
+          "x": 4.25,
+          "y": 2.75,
+          "width": 1.2,
+          "height": 0.3,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "26",
+          "name": "PB13",
+          "x": 4.25,
+          "y": 2.25,
+          "width": 1.2,
+          "height": 0.3,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "27",
+          "name": "PB14",
+          "x": 4.25,
+          "y": 1.75,
+          "width": 1.2,
+          "height": 0.3,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "28",
+          "name": "PB15",
+          "x": 4.25,
+          "y": 1.25,
+          "width": 1.2,
+          "height": 0.3,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "29",
+          "name": "PA8",
+          "x": 4.25,
+          "y": 0.75,
+          "width": 1.2,
+          "height": 0.3,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "30",
+          "name": "PA9",
+          "x": 4.25,
+          "y": 0.25,
+          "width": 1.2,
+          "height": 0.3,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "31",
+          "name": "PA10",
+          "x": 4.25,
+          "y": -0.25,
+          "width": 1.2,
+          "height": 0.3,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "32",
+          "name": "PA11",
+          "x": 4.25,
+          "y": -0.75,
+          "width": 1.2,
+          "height": 0.3,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "33",
+          "name": "PA12",
+          "x": 4.25,
+          "y": -1.25,
+          "width": 1.2,
+          "height": 0.3,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "34",
+          "name": "PA13",
+          "x": 4.25,
+          "y": -1.75,
+          "width": 1.2,
+          "height": 0.3,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "35",
+          "name": "VSS_2",
+          "x": 4.25,
+          "y": -2.25,
+          "width": 1.2,
+          "height": 0.3,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "36",
+          "name": "VDD_2",
+          "x": 4.25,
+          "y": -2.75,
+          "width": 1.2,
+          "height": 0.3,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "37",
+          "name": "PA14",
+          "x": 2.75,
+          "y": -4.25,
+          "width": 0.3,
+          "height": 1.2,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "38",
+          "name": "PA15",
+          "x": 2.25,
+          "y": -4.25,
+          "width": 0.3,
+          "height": 1.2,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "39",
+          "name": "PB3",
+          "x": 1.75,
+          "y": -4.25,
+          "width": 0.3,
+          "height": 1.2,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "40",
+          "name": "PB4",
+          "x": 1.25,
+          "y": -4.25,
+          "width": 0.3,
+          "height": 1.2,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "41",
+          "name": "PB5",
+          "x": 0.75,
+          "y": -4.25,
+          "width": 0.3,
+          "height": 1.2,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "42",
+          "name": "PB6",
+          "x": 0.25,
+          "y": -4.25,
+          "width": 0.3,
+          "height": 1.2,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "43",
+          "name": "PB7",
+          "x": -0.25,
+          "y": -4.25,
+          "width": 0.3,
+          "height": 1.2,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "44",
+          "name": "BOOT0",
+          "x": -0.75,
+          "y": -4.25,
+          "width": 0.3,
+          "height": 1.2,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "45",
+          "name": "PB8",
+          "x": -1.25,
+          "y": -4.25,
+          "width": 0.3,
+          "height": 1.2,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "46",
+          "name": "PB9",
+          "x": -1.75,
+          "y": -4.25,
+          "width": 0.3,
+          "height": 1.2,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "47",
+          "name": "VSS_3",
+          "x": -2.25,
+          "y": -4.25,
+          "width": 0.3,
+          "height": 1.2,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "48",
+          "name": "VDD_3",
+          "x": -2.75,
+          "y": -4.25,
+          "width": 0.3,
+          "height": 1.2,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        }
+      ],
+      "courtyard": [
+        {
+          "x": -5.3,
+          "y": -5.3
+        },
+        {
+          "x": 5.3,
+          "y": -5.3
+        },
+        {
+          "x": 5.3,
+          "y": 5.3
+        },
+        {
+          "x": -5.3,
+          "y": 5.3
+        }
+      ],
+      "height_mm": 1.6
+    }
+  ],
+  "default_footprint": "LQFP-48",
+  "sourcing": [
+    {
+      "distributor": "DigiKey",
+      "sku": "",
+      "url": "",
+      "verified": false,
+      "note": "built-in placeholder; verify stock/price before ordering"
+    }
+  ]
+}

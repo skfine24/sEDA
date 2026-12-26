@@ -486,7 +486,121 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
         });
     }
 
-    // 8. Board edge clearance for tracks and vias
+    // 8. Drill hole clearance (PTH/NPTH pad holes and via holes vs copper + each other)
+    {
+        struct Hole {
+            x: f64,
+            y: f64,
+            r: f64,
+            net_key: String,
+            plated: bool,
+            own_label: String,
+            label: String,
+        }
+        let pads = collect_pads(project, library);
+        let mut holes: Vec<Hole> = Vec::new();
+        for (vi, v) in board.vias.iter().enumerate() {
+            let net_key = if v.net.is_empty() {
+                format!("__nc_via_{vi}")
+            } else {
+                v.net.clone()
+            };
+            holes.push(Hole {
+                x: v.x,
+                y: v.y,
+                r: v.drill / 2.0,
+                net_key,
+                plated: true,
+                own_label: format!("via {} (net {})", v.id, v.net),
+                label: format!("via hole {}", v.id),
+            });
+        }
+        for p in &pads {
+            if p.smd || p.drill_mm <= 0.0 {
+                continue;
+            }
+            let net_key = if p.net.is_empty() || !p.plated {
+                format!("__npth_{}_{}", p.reference, p.number)
+            } else {
+                p.net.clone()
+            };
+            holes.push(Hole {
+                x: p.center.x,
+                y: p.center.y,
+                r: p.drill_mm / 2.0,
+                net_key,
+                plated: p.plated,
+                own_label: format!("pad {}.{}", p.reference, p.number),
+                label: format!("hole {}.{}", p.reference, p.number),
+            });
+        }
+        let mut items_out: Vec<String> = Vec::new();
+        let hole_req = project.design_rules.hole_clearance;
+        'holes: for h in &holes {
+            let circle = Shape::Circle {
+                c: Point2::new(h.x, h.y),
+                r: h.r,
+            };
+            for it in &items {
+                if it.layers.is_empty() {
+                    continue;
+                }
+                if it.label == h.own_label {
+                    continue;
+                }
+                if h.plated && it.net_key == h.net_key {
+                    // Same-net copper may legitimately merge into the pad/via copper.
+                    continue;
+                }
+                let d = shape_distance(&circle, &it.shape);
+                if d + 1e-6 < hole_req {
+                    items_out.push(format!(
+                        "{} <-> {}: hole-to-copper {:.3} mm < required {:.3} mm",
+                        h.label,
+                        it.label,
+                        d.max(0.0),
+                        hole_req
+                    ));
+                    if items_out.len() >= 40 {
+                        break 'holes;
+                    }
+                }
+            }
+        }
+        // Hole-to-hole spacing.
+        'pairs: for i in 0..holes.len() {
+            for j in (i + 1)..holes.len() {
+                let a = &holes[i];
+                let b = &holes[j];
+                let d = dist(Point2::new(a.x, a.y), Point2::new(b.x, b.y)) - a.r - b.r;
+                if d + 1e-6 < hole_req {
+                    items_out.push(format!(
+                        "{} <-> {}: hole-to-hole {:.3} mm < required {:.3} mm",
+                        a.label,
+                        b.label,
+                        d.max(0.0),
+                        hole_req
+                    ));
+                    if items_out.len() >= 40 {
+                        break 'pairs;
+                    }
+                }
+            }
+        }
+        let ok = items_out.is_empty();
+        checks.push(DrcCheck {
+            name: "hole_clearance".into(),
+            ok,
+            detail: if ok {
+                format!("{} drill hole(s) respect hole clearance {:.3} mm", holes.len(), hole_req)
+            } else {
+                format!("{} hole clearance violation(s)", items_out.len())
+            },
+            items: items_out,
+        });
+    }
+
+    // 9. Board edge clearance for tracks and vias
     {
         let mut items_out = Vec::new();
         if outline.len() >= 3 {

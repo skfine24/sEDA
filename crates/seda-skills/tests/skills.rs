@@ -48,13 +48,18 @@ fn label_at(project: &mut Project, lib: &Library, name: &str, pin: &str) {
 #[test]
 fn builtin_skills_validate() {
     let skills = builtin_skills();
-    assert_eq!(skills.len(), 3);
+    assert_eq!(skills.len(), 4);
     for s in &skills {
         assert!(validate_skill(s).is_empty(), "{}: {:?}", s.id, validate_skill(s));
     }
     let rf = skills.iter().find(|s| s.id == "rf-short").unwrap();
     assert!(rf.pcb.net_weights.get("RF").copied().unwrap() > 1.0);
     assert_eq!(rf.pcb.via_cost, Some(30.0));
+    let fc = skills.iter().find(|s| s.id == "drone-fc").unwrap();
+    assert_eq!(fc.pcb.via_cost, Some(30.0));
+    assert_eq!(fc.pcb.grid_mm, Some(0.2));
+    assert_eq!(fc.pcb.route_passes, Some(12));
+    assert!(fc.pcb.net_weights.get("ANT").copied().unwrap() >= 4.0);
 }
 
 #[test]

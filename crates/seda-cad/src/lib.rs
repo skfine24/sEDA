@@ -69,7 +69,11 @@ fn resolve_footprint<'a>(sym: &SchSymbol, part: &'a PartDef) -> Option<&'a Footp
 
 fn pad_layers_for(def: &seda_core::FootprintPadDef, fp_side: Side, copper_count: usize) -> Vec<usize> {
     if !def.smd {
-        (0..copper_count).collect()
+        if def.plated {
+            (0..copper_count).collect()
+        } else {
+            Vec::new()
+        }
     } else {
         let effective = match (fp_side, def.layer) {
             (Side::Top, seda_core::FootprintPadSide::Top) => seda_core::FootprintPadSide::Top,

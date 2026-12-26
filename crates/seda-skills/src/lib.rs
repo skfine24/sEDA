@@ -16,6 +16,7 @@ pub const BUILTIN_SKILL_FILES: &[(&str, &str)] = &[
     ("blinky_basics.json", include_str!("../../../skills/blinky_basics.json")),
     ("usb_c_5v_sink.json", include_str!("../../../skills/usb_c_5v_sink.json")),
     ("rf_short.json", include_str!("../../../skills/rf_short.json")),
+    ("drone_fc.json", include_str!("../../../skills/drone_fc.json")),
 ];
 
 fn skill_schema() -> String {

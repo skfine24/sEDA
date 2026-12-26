@@ -55,3 +55,43 @@
 - **Known limitations:** single-sheet schematic; no KiCad import; zones are not filled or
   exported (warned); built-in sourcing entries unverified by design; Web UI is a lightweight
   secondary editor; KiCad bottom-side footprint mirror geometry unvalidated.
+
+## 2026-12-26 — Improvement pass (v0.2.0): LQFP-48 + USB-C parts, hole-clearance DRC, Web route/zone tools, MCP parity, drone-fc skill
+
+- **Summary:**
+  - Library expansion: added built-in `STM32F103C8T6` (48 symbol pins, LQFP-48 48 pads) and
+    `USB_C_16P` (9 logical pins with multi-pad `pin_map` -> 12 SMD pads + 4 THT shield, 16 pads
+    total). Dense USB-C pads use 0.22 mm width at 0.5 mm pitch; routes with `--grid 0.15` under
+    the default 0.2 mm netclass clearance. Built-in parts now 10.
+  - Native DRC: added `hole_clearance` check (plated/NPTH pad holes and via holes vs foreign
+    copper across layers, and hole-to-hole spacing against `design_rules.hole_clearance`).
+    `pad_layers_for` now gives non-plated through-hole pads no copper layers (NPTH).
+  - Web editor: added Junction/NC schematic tools, rectangular Zone PCB tool (selected net/layer),
+    and a `Route (sPCB)` button that runs `seda route --place --drc` in a subprocess and reloads
+    the routed board. `/api/command` gained `add_zone` and `route`.
+  - MCP parity: added `seda_schematic_move`, `seda_schematic_set`, `seda_board_add_zone`,
+    `seda_board_add_text`, `seda_board_remove_track`, `seda_board_remove_via` (36 tools total).
+  - Skills: added built-in `drone-fc` (RF/ANT/CLK/OSC weights, via cost 30, 0.2 mm grid,
+    12 passes, checklist); `skill.pcb.plane_layers` is now passed to sPCB as `--plane-layers`.
+    Built-in skills now 4.
+  - Workspace version bumped to 0.2.0; README updated (PCB CAD/DRC section, library, skills,
+    tools, validation, limitations).
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `library/builtin/stm32f103c8t6.json`, `library/builtin/usb_c_16p.json`,
+  `crates/seda-library/src/builtin.rs`, `crates/seda-library/tests/library.rs`,
+  `crates/seda-cad/src/lib.rs`, `crates/seda-cad/src/drc.rs`,
+  `crates/seda-cad/tests/cad.rs`, `crates/seda-skills/src/lib.rs`,
+  `skills/drone_fc.json`, `skills/usb_c_5v_sink.json`, `crates/seda-skills/tests/skills.rs`,
+  `crates/seda-cli/src/main.rs`, `crates/seda-cli/src/mcp.rs`,
+  `crates/seda-cli/src/serve.rs`, `crates/seda-cli/assets/editor.html`,
+  `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 27 tests pass (core 4, library 3, schematic 4, BOM 2, CAD 5,
+    KiCad 1, Gerber 2, skills 3, CLI/MCP/serve 3).
+  - `seda lib lint`: 0 errors, 7 sourcing warnings; STM32F103C8T6 and USB_C_16P pin/pad counts
+    asserted in tests.
+  - `examples/blinky board check`: all checks pass including `hole_clearance` (3 drill holes).
+  - USB-C fixture (`USB_C_16P` + `AMS1117-3.3` + caps + pull-downs + PWR_FLAG on GND):
+    ERC 0/0, `board sync` 16-pad J1 with VBUS/GND on mapped pads, native DRC pre-route fails only
+    connectivity, `seda route --place --grid 0.15 --passes 12 --drc` -> 3/3 nets, 13 tracks,
+    0 vias, native DRC pass, KiCad 10.0.9 DRC errors 0 / unconnected 0 / parity 0.

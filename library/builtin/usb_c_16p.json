@@ -1,0 +1,384 @@
+{
+  "schema": "seda-part/1",
+  "id": "USB_C_16P",
+  "name": "USB Type-C receptacle 16P",
+  "category": "Connector",
+  "description": "USB 2.0 Type-C receptacle, 16-pin (12 SMD + 4 THT shield), mid-mount style footprint placeholder",
+  "mpn": "TYPE-C-31-M-12",
+  "manufacturer": "Korean Hroparts Elec",
+  "datasheet": "",
+  "lifecycle": "active",
+  "ref_prefix": "J",
+  "in_bom": true,
+  "on_board": true,
+  "tags": [
+    "usb-c",
+    "usb",
+    "type-c",
+    "connector",
+    "16p"
+  ],
+  "symbol": {
+    "body_rect": [
+      -7.62,
+      -10.16,
+      7.62,
+      8.89
+    ],
+    "units": 1,
+    "pins": [
+      {
+        "number": "1",
+        "name": "GND",
+        "electrical_type": "passive",
+        "x": -10.16,
+        "y": 6.35,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "2",
+        "name": "VBUS",
+        "electrical_type": "power_out",
+        "x": -10.16,
+        "y": 3.8099999999999996,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "3",
+        "name": "CC1",
+        "electrical_type": "passive",
+        "x": -10.16,
+        "y": 1.2699999999999996,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "4",
+        "name": "CC2",
+        "electrical_type": "passive",
+        "x": -10.16,
+        "y": -1.2700000000000005,
+        "length": 2.54,
+        "orientation": 0.0
+      },
+      {
+        "number": "5",
+        "name": "D+",
+        "electrical_type": "bidirectional",
+        "x": 10.16,
+        "y": 6.35,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "6",
+        "name": "D-",
+        "electrical_type": "bidirectional",
+        "x": 10.16,
+        "y": 3.8099999999999996,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "7",
+        "name": "SBU1",
+        "electrical_type": "passive",
+        "x": 10.16,
+        "y": 1.2699999999999996,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "8",
+        "name": "SBU2",
+        "electrical_type": "passive",
+        "x": 10.16,
+        "y": -1.2700000000000005,
+        "length": 2.54,
+        "orientation": 180.0
+      },
+      {
+        "number": "9",
+        "name": "SHIELD",
+        "electrical_type": "passive",
+        "x": -10.16,
+        "y": -7.62,
+        "length": 2.54,
+        "orientation": 0.0
+      }
+    ]
+  },
+  "footprints": [
+    {
+      "id": "USB-C-16P-SMD",
+      "package": "USB-C-16P",
+      "description": "USB-C 16P SMD pads + 4 THT shield tabs",
+      "default": true,
+      "pads": [
+        {
+          "number": "1",
+          "name": "GND",
+          "x": -1.25,
+          "y": -1.35,
+          "width": 0.22,
+          "height": 0.9,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "2",
+          "name": "GND",
+          "x": -1.25,
+          "y": 1.35,
+          "width": 0.22,
+          "height": 0.9,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "3",
+          "name": "VBUS",
+          "x": -0.75,
+          "y": -1.35,
+          "width": 0.22,
+          "height": 0.9,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "4",
+          "name": "VBUS",
+          "x": -0.75,
+          "y": 1.35,
+          "width": 0.22,
+          "height": 0.9,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "5",
+          "name": "CC1",
+          "x": -0.25,
+          "y": -1.35,
+          "width": 0.22,
+          "height": 0.9,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "6",
+          "name": "CC2",
+          "x": -0.25,
+          "y": 1.35,
+          "width": 0.22,
+          "height": 0.9,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "7",
+          "name": "D+",
+          "x": 0.25,
+          "y": -1.35,
+          "width": 0.22,
+          "height": 0.9,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "8",
+          "name": "D+",
+          "x": 0.25,
+          "y": 1.35,
+          "width": 0.22,
+          "height": 0.9,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "9",
+          "name": "D-",
+          "x": 0.75,
+          "y": -1.35,
+          "width": 0.22,
+          "height": 0.9,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "10",
+          "name": "D-",
+          "x": 0.75,
+          "y": 1.35,
+          "width": 0.22,
+          "height": 0.9,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "11",
+          "name": "SBU1",
+          "x": 1.25,
+          "y": -1.35,
+          "width": 0.22,
+          "height": 0.9,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "12",
+          "name": "SBU2",
+          "x": 1.25,
+          "y": 1.35,
+          "width": 0.22,
+          "height": 0.9,
+          "shape": "rect",
+          "smd": true,
+          "drill_mm": 0.0,
+          "layer": "top"
+        },
+        {
+          "number": "13",
+          "name": "SHIELD",
+          "x": -4.0,
+          "y": -1.8,
+          "width": 1.4,
+          "height": 1.4,
+          "shape": "circle",
+          "smd": false,
+          "drill_mm": 0.8,
+          "layer": "top",
+          "plated": true
+        },
+        {
+          "number": "14",
+          "name": "SHIELD",
+          "x": 4.0,
+          "y": -1.8,
+          "width": 1.4,
+          "height": 1.4,
+          "shape": "circle",
+          "smd": false,
+          "drill_mm": 0.8,
+          "layer": "top",
+          "plated": true
+        },
+        {
+          "number": "15",
+          "name": "SHIELD",
+          "x": -4.0,
+          "y": 1.8,
+          "width": 1.4,
+          "height": 1.4,
+          "shape": "circle",
+          "smd": false,
+          "drill_mm": 0.8,
+          "layer": "top",
+          "plated": true
+        },
+        {
+          "number": "16",
+          "name": "SHIELD",
+          "x": 4.0,
+          "y": 1.8,
+          "width": 1.4,
+          "height": 1.4,
+          "shape": "circle",
+          "smd": false,
+          "drill_mm": 0.8,
+          "layer": "top",
+          "plated": true
+        }
+      ],
+      "pin_map": {
+        "1": [
+          "1",
+          "2"
+        ],
+        "2": [
+          "3",
+          "4"
+        ],
+        "3": [
+          "5"
+        ],
+        "4": [
+          "6"
+        ],
+        "5": [
+          "7",
+          "8"
+        ],
+        "6": [
+          "9",
+          "10"
+        ],
+        "7": [
+          "11"
+        ],
+        "8": [
+          "12"
+        ],
+        "9": [
+          "13",
+          "14",
+          "15",
+          "16"
+        ]
+      },
+      "courtyard": [
+        {
+          "x": -5.0,
+          "y": -3.1
+        },
+        {
+          "x": 5.0,
+          "y": -3.1
+        },
+        {
+          "x": 5.0,
+          "y": 3.1
+        },
+        {
+          "x": -5.0,
+          "y": 3.1
+        }
+      ],
+      "height_mm": 3.2
+    }
+  ],
+  "default_footprint": "USB-C-16P-SMD",
+  "sourcing": [
+    {
+      "distributor": "DigiKey",
+      "sku": "",
+      "url": "",
+      "verified": false,
+      "note": "built-in placeholder; verify stock/price before ordering"
+    }
+  ]
+}

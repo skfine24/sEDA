@@ -25,6 +25,7 @@
     "notes": ["Verify connector pinout and CC pull-down values against the chosen USB-C receptacle."]
   },
   "notes": [
+    "Built-in library includes USB_C_16P (12 SMD pads + 4 THT shield tabs) with VBUS power_out.",
     "Use 5.1k CC1/CC2 pull-down resistors for a 5V USB-C sink.",
     "Confirm VBUS and GND polarity before manufacturing."
   ]

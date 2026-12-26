@@ -57,8 +57,50 @@ fn points_from_json(v: &Value) -> Result<Vec<seda_core::Point2>, String> {
     Ok(out)
 }
 
+fn run_route_subprocess(project_dir: &Path, optimize: bool, drc: bool) -> Result<Value, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let dir = std::fs::canonicalize(project_dir).unwrap_or_else(|_| project_dir.to_path_buf());
+    let mut args: Vec<String> = vec![
+        "--project".into(),
+        dir.to_string_lossy().to_string(),
+        "route".into(),
+    ];
+    if optimize {
+        args.push("--optimize".into());
+    } else {
+        args.push("--place".into());
+    }
+    if drc {
+        args.push("--drc".into());
+    }
+    let out = std::process::Command::new(exe)
+        .args(&args)
+        .output()
+        .map_err(|e| format!("failed to run route: {e}"))?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let code = out.status.code().unwrap_or(1);
+    match serde_json::from_str::<Value>(stdout.trim()) {
+        Ok(v) => Ok(json!({
+            "ok": code == 0 && v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false),
+            "exit_code": code,
+            "route": v,
+            "stderr": if stderr.trim().is_empty() { Value::Null } else { json!(stderr.trim()) },
+        })),
+        Err(_) => Err(format!("route exited {code}: {}", stderr.trim())),
+    }
+}
+
 fn handle_command(project_dir: &Path, req: &Value) -> Value {
     let cmd = req.get("cmd").and_then(|v| v.as_str()).unwrap_or("");
+    if cmd == "route" {
+        let optimize = req.get("optimize").and_then(|v| v.as_bool()).unwrap_or(false);
+        let drc = req.get("drc").and_then(|v| v.as_bool()).unwrap_or(true);
+        return match run_route_subprocess(project_dir, optimize, drc) {
+            Ok(v) => v,
+            Err(e) => json!({"ok": false, "error": e}),
+        };
+    }
     let result = (|| -> Result<Value, String> {
         let mut ctx = load_project(project_dir)?;
         let lib = load_library(&ctx)?;
@@ -158,6 +200,21 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
                 let n = req.get("layers").and_then(|v| v.as_u64()).ok_or("missing layers")? as usize;
                 seda_cad::set_copper_layers(&mut ctx.project, n)?;
                 json!({"ok": true})
+            }
+            "add_zone" => {
+                let net = req.get("net").and_then(|v| v.as_str()).ok_or("missing net")?;
+                let layer = req.get("layer").and_then(|v| v.as_str()).ok_or("missing layer")?;
+                let pts = points_from_json(req.get("points").unwrap_or(&Value::Null))?;
+                let clearance = req.get("clearance_mm").and_then(|v| v.as_f64());
+                let id = seda_cad::add_zone(
+                    &mut ctx.project,
+                    net,
+                    vec![layer.to_string()],
+                    false,
+                    clearance,
+                    pts,
+                )?;
+                json!({"ok": true, "id": id})
             }
             "check" => {
                 let d = seda_cad::run_drc(&ctx.project, &lib);

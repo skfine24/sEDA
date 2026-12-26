@@ -1417,6 +1417,9 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
     if !merged.fixed.is_empty() {
         spcb_args.extend(["--fixed".into(), merged.fixed.join(",")]);
     }
+    if !merged.plane_layers.is_empty() {
+        spcb_args.extend(["--plane-layers".into(), merged.plane_layers.join(",")]);
+    }
     // `spcb optimize` is routing-only and does not take placement net weights.
     if !args.optimize {
         for (net, weight) in &net_weights {

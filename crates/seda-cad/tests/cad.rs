@@ -125,6 +125,44 @@ fn drc_checks_connectivity_clearance_and_width() {
 }
 
 #[test]
+fn drc_hole_clearance_detects_foreign_track_near_via_hole() {
+    let lib = Library::builtin();
+    let mut project = two_connector_project(&lib);
+    sync_board(&mut project, &lib);
+    move_footprint(&mut project, "J1", Some(10.0), Some(10.0), Some(0.0), None, None).unwrap();
+    move_footprint(&mut project, "J2", Some(30.0), Some(10.0), Some(0.0), None, None).unwrap();
+    add_track(
+        &mut project,
+        "N1",
+        "F.Cu",
+        Some(0.25),
+        vec![Point2::new(10.0, 7.46), Point2::new(30.0, 7.46)],
+    )
+    .unwrap();
+    add_via(&mut project, "N1", 20.0, 12.0, Some(0.8), Some(0.4)).unwrap();
+    let clean = run_drc(&project, &lib);
+    assert!(clean.ok, "{:?}", clean.checks.iter().filter(|c| !c.ok).collect::<Vec<_>>());
+    let hole_check = clean.checks.iter().find(|c| c.name == "hole_clearance").unwrap();
+    assert!(hole_check.ok, "{}", hole_check.detail);
+    // Foreign track passing 0.35 mm from the via center: hole clearance 0.35 - 0.2 - 0.125 = 0.025 < 0.25.
+    add_track(
+        &mut project,
+        "OTHER",
+        "F.Cu",
+        Some(0.25),
+        vec![Point2::new(15.0, 12.35), Point2::new(25.0, 12.35)],
+    )
+    .unwrap();
+    let bad = run_drc(&project, &lib);
+    assert!(!bad.ok);
+    let hole_bad = bad.checks.iter().find(|c| c.name == "hole_clearance").unwrap();
+    assert!(!hole_bad.ok, "{}", hole_bad.detail);
+    assert!(hole_bad.items.iter().any(|i| i.contains("via hole")), "{:?}", hole_bad.items);
+    // Reject invalid via drill >= diameter too.
+    assert!(add_via(&mut project, "N1", 25.0, 25.0, Some(0.5), Some(0.5)).is_err());
+}
+
+#[test]
 fn import_spcb_plans_updates_placement_tracks_and_vias() {
     let lib = Library::builtin();
     let mut project = two_connector_project(&lib);

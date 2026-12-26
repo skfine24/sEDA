@@ -13,8 +13,8 @@ use crate::ops;
 use crate::project::{load_library, load_project, safe_stem, save_project, ProjectCtx};
 use seda_bom::{bom_to_csv, build_bom, BomOptions};
 use seda_cad::{
-    add_track, add_via, move_footprint, render_board_svg, run_drc, set_copper_layers,
-    set_outline_rect, sync_board,
+    add_board_text, add_track, add_via, add_zone, move_footprint, render_board_svg,
+    remove_track, remove_via, run_drc, set_copper_layers, set_outline_rect, sync_board,
 };
 use seda_core::Project;
 use seda_gerber::export_gerber;
@@ -118,6 +118,29 @@ fn tools() -> Value {
             "inputSchema": schema(json!({"project": project, "at": {"type": "string"}}), &["at"])
         },
         {
+            "name": "seda_schematic_move",
+            "description": "Move/rotate a schematic symbol (reference).",
+            "inputSchema": schema(json!({
+                "project": project,
+                "reference": {"type": "string"},
+                "x": {"type": "number"},
+                "y": {"type": "number"},
+                "rotation": {"type": "number"}
+            }), &["reference"])
+        },
+        {
+            "name": "seda_schematic_set",
+            "description": "Update symbol value, footprint variant, DNP or locked state.",
+            "inputSchema": schema(json!({
+                "project": project,
+                "reference": {"type": "string"},
+                "value": {"type": "string"},
+                "footprint": {"type": "string"},
+                "dnp": {"type": "boolean"},
+                "locked": {"type": "boolean"}
+            }), &["reference"])
+        },
+        {
             "name": "seda_erc",
             "description": "Run electrical rule checks (unconnected pins, power drive, output conflicts, floating labels, missing footprint/pin-pad mismatch).",
             "inputSchema": schema(json!({"project": project}), &[])
@@ -194,8 +217,42 @@ fn tools() -> Value {
             }), &["net", "x", "y"])
         },
         {
+            "name": "seda_board_add_zone",
+            "description": "Add a copper zone/keepout polygon (points \"x,y;x,y;...\", layers comma list e.g. \"F.Cu,B.Cu\").",
+            "inputSchema": schema(json!({
+                "project": project,
+                "net": {"type": "string"},
+                "layers": {"type": "string"},
+                "polygon": {"type": "string"},
+                "keepout": {"type": "boolean"},
+                "clearance_mm": {"type": "number"}
+            }), &["net", "layers", "polygon"])
+        },
+        {
+            "name": "seda_board_add_text",
+            "description": "Add a board/silkscreen text item.",
+            "inputSchema": schema(json!({
+                "project": project,
+                "text": {"type": "string"},
+                "x": {"type": "number"},
+                "y": {"type": "number"},
+                "layer": {"type": "string"},
+                "size_mm": {"type": "number"}
+            }), &["text", "x", "y"])
+        },
+        {
+            "name": "seda_board_remove_track",
+            "description": "Remove a track by id.",
+            "inputSchema": schema(json!({"project": project, "id": {"type": "string"}}), &["id"])
+        },
+        {
+            "name": "seda_board_remove_via",
+            "description": "Remove a via by id.",
+            "inputSchema": schema(json!({"project": project, "id": {"type": "string"}}), &["id"])
+        },
+        {
             "name": "seda_board_check",
-            "description": "Run native cross-platform PCB DRC (outline, courtyard, clearance, width, via size, connectivity, board edge).",
+            "description": "Run native cross-platform PCB DRC (outline, courtyard, clearance, width, via size, hole clearance, connectivity, board edge).",
             "inputSchema": schema(json!({"project": project, "strict": {"type": "boolean"}}), &[])
         },
         {
@@ -453,6 +510,32 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
             let res = ops::add_no_connect(&mut ctx.project, at)?;
             Ok(ok_result(finish(&mut ctx, res, true)?))
         }
+        "seda_schematic_move" => {
+            let (mut ctx, _) = open(args)?;
+            let reference = str_arg(args, "reference").ok_or("missing reference")?;
+            let res = ops::move_symbol(
+                &mut ctx.project,
+                &reference,
+                num_arg(args, "x"),
+                num_arg(args, "y"),
+                num_arg(args, "rotation"),
+            )?;
+            Ok(ok_result(finish(&mut ctx, res, true)?))
+        }
+        "seda_schematic_set" => {
+            let (mut ctx, lib) = open(args)?;
+            let reference = str_arg(args, "reference").ok_or("missing reference")?;
+            let res = ops::set_symbol_field(
+                &mut ctx.project,
+                &lib,
+                &reference,
+                str_arg(args, "value"),
+                str_arg(args, "footprint"),
+                bool_arg(args, "dnp"),
+                bool_arg(args, "locked"),
+            )?;
+            Ok(ok_result(finish(&mut ctx, res, true)?))
+        }
         "seda_erc" => {
             let (ctx, lib) = open(args)?;
             let report = run_erc(&ctx.project, &lib);
@@ -545,6 +628,57 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
             let y = num_arg(args, "y").ok_or("missing y")?;
             let id = add_via(&mut ctx.project, &net, x, y, num_arg(args, "diameter"), num_arg(args, "drill"))?;
             Ok(ok_result(finish(&mut ctx, json!({"ok": true, "id": id}), true)?))
+        }
+        "seda_board_add_zone" => {
+            let (mut ctx, _) = open(args)?;
+            let net = str_arg(args, "net").ok_or("missing net")?;
+            let layers_raw = str_arg(args, "layers").ok_or("missing layers")?;
+            let layers: Vec<String> = layers_raw
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            let poly = ops::parse_points(&str_arg(args, "polygon").ok_or("missing polygon")?)?;
+            let id = add_zone(
+                &mut ctx.project,
+                &net,
+                layers,
+                bool_arg(args, "keepout").unwrap_or(false),
+                num_arg(args, "clearance_mm"),
+                poly,
+            )?;
+            Ok(ok_result(finish(&mut ctx, json!({"ok": true, "id": id}), true)?))
+        }
+        "seda_board_add_text" => {
+            let (mut ctx, _) = open(args)?;
+            let text = str_arg(args, "text").ok_or("missing text")?;
+            let x = num_arg(args, "x").ok_or("missing x")?;
+            let y = num_arg(args, "y").ok_or("missing y")?;
+            let id = add_board_text(
+                &mut ctx.project,
+                &text,
+                x,
+                y,
+                str_arg(args, "layer").as_deref(),
+                num_arg(args, "size_mm"),
+            )?;
+            Ok(ok_result(finish(&mut ctx, json!({"ok": true, "id": id}), true)?))
+        }
+        "seda_board_remove_track" => {
+            let (mut ctx, _) = open(args)?;
+            let id = str_arg(args, "id").ok_or("missing id")?;
+            if !remove_track(&mut ctx.project, &id) {
+                return Err(format!("track '{id}' not found"));
+            }
+            Ok(ok_result(finish(&mut ctx, json!({"ok": true, "removed": id}), true)?))
+        }
+        "seda_board_remove_via" => {
+            let (mut ctx, _) = open(args)?;
+            let id = str_arg(args, "id").ok_or("missing id")?;
+            if !remove_via(&mut ctx.project, &id) {
+                return Err(format!("via '{id}' not found"));
+            }
+            Ok(ok_result(finish(&mut ctx, json!({"ok": true, "removed": id}), true)?))
         }
         "seda_board_check" => {
             let (ctx, lib) = open(args)?;

@@ -195,6 +195,8 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         "seda_bom",
         "seda_board_sync",
         "seda_board_add_track",
+        "seda_board_add_zone",
+        "seda_schematic_move",
         "seda_board_check",
         "seda_route",
         "seda_export_gerber",

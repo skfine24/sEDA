@@ -1,0 +1,34 @@
+{
+  "schema": "seda-skill/1",
+  "id": "drone-fc",
+  "version": "1.0.0",
+  "name": "Drone flight-controller routing preferences",
+  "description": "RF/clock-focused placement and routing constraints for drone flight controllers: high RF/ANT/CLK weights, higher via cost, 0.2 mm grid and 12 passes.",
+  "tags": ["drone", "flight-controller", "rf", "clock", "routing"],
+  "parts": {
+    "required": [],
+    "forbidden": []
+  },
+  "checks": [],
+  "pcb": {
+    "net_weights": {"RF": 4.0, "ANT": 4.0, "CLK": 3.0, "OSC": 3.0},
+    "via_cost": 30.0,
+    "grid_mm": 0.2,
+    "route_passes": 12
+  },
+  "bom": {
+    "require_verified": false,
+    "notes": ["Verify connectors, IMU, barometer and RF matching parts against DigiKey stock before release."]
+  },
+  "notes": [
+    "Lock RF connector, antenna and sensor connectors before running placement.",
+    "Keep IMU away from heat sources and board edges; keep RF traces short and over a solid reference plane.",
+    "Run `seda route --place` with locked anchors, then check `seda route --optimize --via-costs 12,30` for via/completion trade-offs."
+  ],
+  "checklist": [
+    "RF/antenna connector and matching network anchored and locked",
+    "Clock crystal close to MCU/IMU with short traces",
+    "Motor/power traces kept away from IMU and RF section",
+    "Decoupling capacitors placed at every MCU/IMU power pin"
+  ]
+}

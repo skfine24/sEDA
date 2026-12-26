@@ -133,7 +133,13 @@ stdout; diagnostics go to stderr.
 ## Independent component library
 
 - Built-in parts (embedded from `library/builtin/*.json`): `R_0603`, `C_0603`, `LED_0603`,
-  `Conn_01x02`, `Conn_01x04`, `AMS1117-3.3`, `ATtiny85-20SU`, `PWR_FLAG` (virtual ERC flag).
+  `Conn_01x02`, `Conn_01x04`, `AMS1117-3.3`, `ATtiny85-20SU`, `STM32F103C8T6` (LQFP-48,
+  48 pins/pads), `USB_C_16P` (USB-C 16P: 12 SMD pads + 4 THT shield, multi-pad pin map),
+  `PWR_FLAG` (virtual ERC flag).
+- Dense fine-pitch parts: `USB_C_16P` uses 0.22 mm wide pads on 0.5 mm pitch; with the default
+  0.2 mm netclass clearance, route it with a fine grid (`seda route --place --grid 0.15`) as
+  validated in the USB-C fixture. Footprints are simplified library placeholders; verify the
+  mechanical land pattern against the chosen connector datasheet before manufacturing.
 - Part schema `seda-part/1`: identity/MPN/manufacturer/lifecycle/ref prefix/BOM+board flags,
   `symbol` (Y-up body rect + pins with electrical type/orientation), `footprints` (package,
   SMD/THT pads with drill/plated, courtyard, pin→pad map, height), sourcing info, alternates.
@@ -156,6 +162,7 @@ Skill packs live in `C:\MCP\sEDA\skills` (embedded) and `<project>/.seda/skills`
 | `blinky-basics` | MCU + 3.3V LDO + LED: required parts/nets, VCC placement weight 2.0 |
 | `usb-c-5v-sink` | USB-C 5V sink: regulator/decoupling requirements, VBUS/VCC weights, via cost 24 |
 | `rf-short` | RF/clock focal routing: RF/ANT weight 4.0, CLK 3.0, via cost 30 |
+| `drone-fc` | Drone FC routing preferences: RF/ANT/CLK/OSC weights, via cost 30, 0.2 mm grid, 12 passes, checklist |
 
 A skill pack declares `parts.required/preferred/forbidden`, `checks`
 (`min_part_count`, `required_net`), `bom` rules (`require_verified`, `forbidden_mpns`) and
@@ -182,6 +189,31 @@ arguments (project defaults → skill → CLI overrides).
    (`--drc`), and returns a structured report. Non-zero exit (2) if routing or any requested
    check is incomplete.
 
+## PCB CAD and native DRC
+
+`board sync` rebuilds footprint snapshots (pads, courtyard, pin→pad map, height) from the
+schematic, keeps existing placement/locks, adds new footprints packed inside the outline and
+removes stale ones. `board move` edits placement/rotation/side/lock; `board add-track`,
+`board add-via`, `board add-zone`, `board add-text` add CAD objects directly and `board
+remove-track`/`remove-via` delete them.
+
+`board check` runs native DRC checks (cross-platform, no KiCad required):
+
+- `outline` — closed outline polygon, non-degenerate cutouts
+- `footprints_inside_outline`, `courtyard_overlap`
+- `track_width` — minimum width rule (+ warning when narrower than netclass width)
+- `via_size` — diameter/drill/annular-ring rules
+- `clearance` — copper-to-copper clearance between different nets on shared layers (pads,
+  track segments, vias; netclass clearance and design-rule floor)
+- `connectivity` — every multi-pad net connected by pads/tracks/vias across layers
+- `hole_clearance` — plated/non-plated pad holes and via holes to foreign copper and
+  hole-to-hole spacing against `design_rules.hole_clearance`
+- `board_edge_clearance` — track/via copper to outline edge; copper outside outline
+
+Non-plated through-hole pads (`plated: false` in library footprints) carry no copper layers,
+are exported as NPTH drills and are checked as NPTH holes. Zones are reported as a DRC warning
+(fill not audited) and are not filled/exported.
+
 ## Gerber / Excellon export
 
 `seda gerber [--out DIR]` writes into `<project>/out/gerbers` by default:
@@ -203,25 +235,29 @@ arguments (project defaults → skill → CLI overrides).
 - `seda serve` binds loopback `127.0.0.1:8765` by default, serves the embedded single-file
   editor and `/api/state`, `/api/command`, `/api/health`. There is no authentication: do not
   bind to a non-loopback host on an untrusted network.
-- The editor supports schematic select/move, wire and label tools; PCB select/move footprint,
-  track and via tools; Save, Sync Board, Fit, DRC/ERC check. All changes go through the same
-  typed commands and autosave.
-- MCP tools (30): `seda_project_new`, `seda_project_info`, `seda_save`,
+- The editor supports schematic select/move, wire, label, junction and NC tools; PCB
+  select/move footprint, track, via and rectangular zone tools; Save, Sync Board, Fit,
+  DRC/ERC check, and a **Route (sPCB)** button that runs placement + routing + KiCad DRC in a
+  subprocess and reloads the routed board. All changes go through the same typed commands and
+  autosave.
+- MCP tools (36): `seda_project_new`, `seda_project_info`, `seda_save`,
   `seda_library_search`, `seda_library_get`, `seda_schematic_describe`,
   `seda_schematic_add_part`, `seda_schematic_connect`, `seda_schematic_wire`,
   `seda_schematic_label`, `seda_schematic_add_junction`, `seda_schematic_add_nc`, `seda_erc`,
   `seda_netlist`, `seda_bom`, `seda_board_sync`, `seda_board_describe`, `seda_board_setup`,
-  `seda_board_move`, `seda_board_add_track`, `seda_board_add_via`, `seda_board_check`,
+  `seda_board_move`, `seda_board_add_track`, `seda_board_add_via`, `seda_board_add_zone`,
+  `seda_board_add_text`, `seda_board_remove_track`, `seda_board_remove_via`, `seda_board_check`,
   `seda_render`, `seda_skill_list`, `seda_skill_show`, `seda_skill_apply`, `seda_skill_add`,
-  `seda_skill_check`, `seda_route`, `seda_export_gerber`.
+  `seda_skill_check`, `seda_route`, `seda_export_gerber`, plus `seda_schematic_move` and
+  `seda_schematic_set`.
   Responses include `content` text and `structuredContent: {ok, output}`; tool errors set
   `isError: true` with structured `{ok:false, error}`.
 
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe)
-cargo test --workspace       # 26 tests
+cargo build --release        # target/release/seda(.exe) (v0.2.0)
+cargo test --workspace       # 27 tests
 ```
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -237,8 +273,15 @@ cargo test --workspace       # 26 tests
   `kicad-cli pcb drc`: 0 errors, 0 unconnected items, 0 schematic parity items (only 2
   silkscreen-over-copper warnings + 7 footprint-library-not-found warnings) →
   `seda gerber` emits 11 files (2 copper, masks, paste, silk, outline, PTH/NPTH drills).
-  Native DRC, ERC and BOM pass. `seda route --optimize --via-costs 12,30 --drc` also succeeds
-  (candidate selection, native DRC pass, KiCad DRC 0 errors / 0 unconnected).
+  Native DRC (including `hole_clearance`: 3 drill holes), ERC and BOM pass.
+  `seda route --optimize --via-costs 12,30 --drc` also succeeds (candidate selection, native
+  DRC pass, KiCad DRC 0 errors / 0 unconnected).
+- **USB-C + LDO fixture (new library parts, KiCad 10.0.9):** `USB_C_16P` (9 symbol pins mapped
+  to 16 pads, 12 SMD + 4 THT shield) + `AMS1117-3.3` + decoupling caps + pull-down resistors:
+  ERC 0 errors/0 warnings after PWR_FLAG on GND; `board sync` creates 16-pad USB-C footprint with
+  VBUS/GND nets on the mapped pads; `seda route --place --grid 0.15 --passes 12 --drc` routes
+  3/3 nets (13 tracks, 0 vias), native DRC passes, KiCad DRC 0 errors / 0 unconnected / 0 parity
+  (warnings only). `STM32F103C8T6` (48 pins, LQFP-48 48 pads) and USB-C pass library lint.
 
 ## Current limitations (honest scope)
 
@@ -251,5 +294,9 @@ cargo test --workspace       # 26 tests
   `lib_footprint_issues` warnings (no errors).
 - Built-in library sourcing entries are unverified placeholders until DigiKey validation is
   performed.
-- Web editor is a lightweight secondary client (select/move, wire/label, track/via); advanced
-  schematic editing, interactive push-and-shove routing and 3D WebGL preview are future work.
+- Web editor is a lightweight secondary client (select/move, wire/label/junction/NC, track/via/
+  rectangular zone, Route button); advanced schematic editing, interactive push-and-shove
+  routing and 3D WebGL preview are future work.
+- Built-in `STM32F103C8T6` and `USB_C_16P` footprints are simplified library placeholders
+  (pin/pad mapping, courtyard and basic geometry); verify the exact land pattern against the
+  manufacturer datasheet before manufacturing.
