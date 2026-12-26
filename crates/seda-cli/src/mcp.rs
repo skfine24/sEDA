@@ -341,6 +341,15 @@ fn tools() -> Value {
                 "out_dir": {"type": "string"},
                 "zone_step_mm": {"type": "number", "description": "Copper zone scanline fill step in mm (default 0.25, range 0.05..2.0)"}
             }), &[])
+        },
+        {
+            "name": "seda_package",
+            "description": "Build a complete manufacturing package: Gerbers/Excellon, BOM (csv/xlsx/jlc), CPL (detailed/jlc SMT), A4 landscape schematic/placement PDFs, 2D/3D PNG images and manifest.json with SHA-256 checksums.",
+            "inputSchema": schema(json!({
+                "project": project,
+                "out_dir": {"type": "string", "description": "Package output directory (default: <project>/out/package)"},
+                "zone_step_mm": {"type": "number", "description": "Copper zone scanline fill step in mm (default 0.25)"}
+            }), &[])
         }
     ])
 }
@@ -876,6 +885,27 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
             if let Some(v) = str_arg(args, "neck_caps") { cli.extend(["--neck-caps".into(), v]); }
             if let Some(v) = str_arg(args, "spcb") { cli.extend(["--spcb".into(), v]); }
             if bool_arg(args, "drc").unwrap_or(false) { cli.push("--drc".into()); }
+            let res = run_current_cli(&cli)?;
+            let is_error = res.get("exit_code").and_then(|v| v.as_i64()).unwrap_or(1) != 0;
+            Ok(json!({
+                "content": [{"type": "text", "text": serde_json::to_string_pretty(&res).unwrap_or_default()}],
+                "isError": is_error,
+                "structuredContent": {"ok": !is_error, "exit_code": res.get("exit_code"), "output": res.get("output")}
+            }))
+        }
+        "seda_package" => {
+            let p = project_path(args);
+            let mut cli: Vec<String> = vec![
+                "--project".into(),
+                p.to_string_lossy().to_string(),
+                "package".into(),
+            ];
+            if let Some(out) = str_arg(args, "out_dir") {
+                cli.extend(["--out".into(), out]);
+            }
+            if let Some(zs) = num_arg(args, "zone_step_mm") {
+                cli.extend(["--zone-step".into(), zs.to_string()]);
+            }
             let res = run_current_cli(&cli)?;
             let is_error = res.get("exit_code").and_then(|v| v.as_i64()).unwrap_or(1) != 0;
             Ok(json!({

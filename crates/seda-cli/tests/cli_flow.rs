@@ -210,6 +210,32 @@ fn full_headless_workflow_from_schematic_to_gerber() {
     assert!(gerber_dir.join("Edge_Cuts.gm1").is_file());
     assert!(gerber_dir.join("NPTH.drl").is_file());
 
+    // Complete manufacturing package
+    let pkg = project.join("out").join("package");
+    let (code, pj, _) = run(Some(&project), &["package", "--out", pkg.to_str().unwrap()]);
+    assert_eq!(code, 0, "{pj}");
+    for f in [
+        "manifest.json",
+        "bom.csv",
+        "bom.xlsx",
+        "bom_jlc.csv",
+        "cpl.csv",
+        "cpl_jlc.csv",
+        "schematic.pdf",
+        "placement.pdf",
+        "board_2d.png",
+        "board_3d.png",
+        "gerbers/F_Cu.gtl",
+        "gerbers/Edge_Cuts.gm1",
+    ] {
+        assert!(pkg.join(f).is_file(), "package missing {f}");
+    }
+    let manifest: Value = serde_json::from_str(&std::fs::read_to_string(pkg.join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(manifest["schema"], "seda-package/1");
+    let pkg_files = manifest["files"].as_array().unwrap();
+    assert!(pkg_files.len() >= 15, "package manifest files: {}", pkg_files.len());
+    assert!(pkg_files.iter().all(|f| f["sha256"].as_str().unwrap().len() == 64));
+
     // Design skill: applying blinky-basics should fail its check (missing parts) but apply itself works.
     let (code, sk, _) = run(Some(&project), &["skill", "apply", "blinky-basics"]);
     assert_eq!(code, 0, "{sk}");
@@ -279,6 +305,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         "seda_board_check",
         "seda_route",
         "seda_export_gerber",
+        "seda_package",
         "seda_skill_apply",
     ] {
         assert!(names.contains(&expected), "missing tool {expected}");

@@ -28,8 +28,12 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   (`seda pos`), 2D top-view PNG and isometric 3D PCB PNG (`seda board image --view 2d|3d`).
   `seda save` additionally writes `out/schematic.pdf`, `out/placement.pdf`, `out/bom.xlsx` and
   `out/cpl.csv` automatically.
+- **Manufacturing package — `seda package [--out DIR] [--zone-step MM]`**: one command builds
+  Gerbers/Excellon (zone-filled), BOM (csv/xlsx/jlc), CPL (detailed + JLC SMT), A4 schematic and
+  placement PDFs, 2D/3D PNGs and a `manifest.json` (`seda-package/1`) with file sizes and
+  SHA-256 checksums.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.6`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.7`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -131,7 +135,7 @@ blinky/
 | PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf` |
 | Skills | `skill list`, `skill show <id>`, `skill add <file>`, `skill apply <id>`, `skill disable <id>`, `skill remove <id>`, `skill check` |
 | Routing | `route [--optimize] [--place] [--grid] [--passes] [--attempts] [--seed] [--via-cost] [--via-costs] [--net-weight NET=W] [--neck-down-width] [--auto-neck-down] [--objective] [--neck-caps] [--spcb PATH] [--drc]` |
-| Export | `gerber [--out DIR] [--zone-step MM]` (Gerber + Excellon, copper zone fill), `sch render`, `board render` (SVG) |
+| Export | `gerber [--out DIR] [--zone-step MM]` (Gerber + Excellon, copper zone fill), `package [--out DIR] [--zone-step MM]` (complete manufacturing package + manifest.json), `sch render`, `board render` (SVG) |
 | Interfaces | `serve [--host 127.0.0.1] [--port 8765] [--no-open]`, `mcp` |
 
 Exit codes: `0` success, `2` design/check failure (ERC error, DRC violation, BOM `--require-verified`
@@ -328,7 +332,9 @@ and are cross-platform.
   vias, courtyard outlines, 5×7 bitmap reference designators and board texts.
 - **3D PCB preview image — `seda board image --view 3d --out board_3d.png`** (build 4+):
   isometric RGB PNG rendered by an in-house z-buffer rasterizer (2× supersampling, flat-shaded
-  faces). Board substrate slab with cutout overlays, top copper tracks/pads/vias, and
+  faces). Board substrate is the actual board outline polygon extruded to board thickness
+  (ear-clipping triangulation for convex/concave outlines; cutouts shown as dark overlays),
+  top copper tracks/pads/vias, and
   procedural component 3D bodies: SMD chips/LEDs with metallic end caps and LED lens, ICs with
   raised lead/solder boxes and pin-1 dimple, pin headers with dark plastic base + gold posts,
   USB-C metal shell with dark opening slot, cylinders, and generic boxes; footprint `body`
@@ -368,15 +374,17 @@ and are cross-platform.
   editor and `/api/state`, `/api/command`, `/api/health`. There is no authentication: do not
   bind to a non-loopback host on an untrusted network.
 - The editor supports schematic select/move, wire, label, junction and NC tools; PCB
-  select/move footprint, track, via and rectangular zone tools; Save, Sync Board, Fit,
-  DRC/ERC check, and a **Route (sPCB)** button that runs placement + routing + KiCad DRC in a
-  subprocess and reloads the routed board. All changes go through the same typed commands and
+  select/move footprint, track, via, rectangular zone and **delete** (click a track or via to
+  remove it; `/api/command` also handles `remove_track`/`remove_via`) tools; Save, Sync Board,
+  Fit, DRC/ERC check, and a **Route (sPCB)** button that runs placement + routing + KiCad DRC in
+  a subprocess and reloads the routed board. All changes go through the same typed commands and
   autosave.
 - `seda_render` supports targets `pcb`/`schematic` (SVG), `pcb_2d`/`pcb_3d` (PNG, optional
   `width`/`height`), `schematic_pdf`, `placement_pdf` and `pos_csv` (CPL CSV with optional
   `format`/`smd_only`); `seda_bom` accepts `format: "xlsx"` (defaults to `out/bom.xlsx`) and
   `"jlc"` (defaults to `out/bom_jlc.csv`) when `out` is omitted.
-- MCP tools (37): `seda_project_new`, `seda_project_info`, `seda_save`,
+- `seda_package` MCP tool builds the complete manufacturing package (same as CLI `package`).
+- MCP tools (38): `seda_project_new`, `seda_project_info`, `seda_save`,
   `seda_library_search`, `seda_library_get`, `seda_schematic_describe`,
   `seda_schematic_add_part`, `seda_schematic_connect`, `seda_schematic_wire`,
   `seda_schematic_label`, `seda_schematic_add_junction`, `seda_schematic_add_nc`, `seda_erc`,
@@ -385,20 +393,20 @@ and are cross-platform.
   `seda_board_add_zone`, `seda_board_add_text`, `seda_board_remove_track`,
   `seda_board_remove_via`, `seda_board_check`,
   `seda_render`, `seda_skill_list`, `seda_skill_show`, `seda_skill_apply`, `seda_skill_add`,
-  `seda_skill_check`, `seda_route`, `seda_export_gerber`, plus `seda_schematic_move` and
-  `seda_schematic_set`.
+  `seda_skill_check`, `seda_route`, `seda_export_gerber`, `seda_package`, plus
+  `seda_schematic_move` and `seda_schematic_set`.
   Responses include `content` text and `structuredContent: {ok, output}`; tool errors set
   `isError: true` with structured `{ok:false, error}`.
 
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.6, build 6)
-cargo test --workspace       # 38 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.7, build 7)
+cargo test --workspace       # 39 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 6 = `0.1.6`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 7 = `0.1.7`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -430,6 +438,13 @@ cargo test --workspace       # 38 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.7 (build 7) package / 3D outline / editor validation:** `cargo test` 39 tests pass.
+  CLI flow builds `seda package --out ...` and verifies `manifest.json` (`seda-package/1`,
+  >=15 files with 64-char SHA-256), `bom.csv`/`bom.xlsx`/`bom_jlc.csv`, `cpl.csv`/`cpl_jlc.csv`,
+  `schematic.pdf`/`placement.pdf`, `board_2d.png`/`board_3d.png`, and `gerbers/F_Cu.gtl` +
+  `Edge_Cuts.gm1`. Export tests add a concave L-shaped outline + cutout 3D render. Editor JS
+  syntax checked with `node --check`; new Delete tool calls `/api/command` `remove_track` /
+  `remove_via`.
 - **v0.1.6 (build 6) manufacturing output validation:** `cargo test` 38 tests pass. New BOM
   tests check LCSC extraction (`DFC_0402WGF1003TCE` -> `C25741`), detailed CSV/Markdown LCSC
   column, JLC BOM header/row and DNP omission. Export tests check detailed POS header/rows,
@@ -480,8 +495,8 @@ cargo test --workspace       # 38 tests
   routing and 3D WebGL preview are future work.
 - PDF drawings use built-in Helvetica Type1 fonts and ASCII text (non-ASCII board/schematic
   text becomes `?`); complex schematics are fit to one A4 landscape page (no auto page split).
-  3D preview is an approximate z-buffer render: board substrate is a rectangular slab (actual
-  board outline is not triangulated; cutouts shown as dark overlays), procedural bodies are
+  3D preview is an approximate z-buffer render: board substrate uses the triangulated outline
+  polygon (cutouts shown as dark overlays rather than true holes), procedural bodies are
   simplified, silkscreen text is not rendered, and external models support STL/OBJ (not STEP)
   in footprint-local mm coordinates. PNG/XLSX output uses uncompressed stored blocks for zero
   dependencies (larger file size).

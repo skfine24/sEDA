@@ -158,6 +158,29 @@ fn pos_csv_detailed_and_jlc_formats() {
 }
 
 #[test]
+fn non_rectangular_outline_renders_in_3d_preview() {
+    let (lib, mut project) = fixture();
+    // Concave L-shaped board outline + a cutout; ear clipping must produce a valid render.
+    project.board.outline = vec![
+        Point2::new(0.0, 0.0),
+        Point2::new(40.0, 0.0),
+        Point2::new(40.0, 15.0),
+        Point2::new(20.0, 15.0),
+        Point2::new(20.0, 35.0),
+        Point2::new(0.0, 35.0),
+    ];
+    project.board.cutouts = vec![vec![
+        Point2::new(4.0, 4.0),
+        Point2::new(10.0, 4.0),
+        Point2::new(10.0, 10.0),
+        Point2::new(4.0, 10.0),
+    ]];
+    let png = board_png_3d(&project, &lib, 320, 240).unwrap();
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+    assert!(png.len() > 1000);
+}
+
+#[test]
 fn external_stl_and_obj_models_render_in_3d_preview() {
     let (lib, mut project) = fixture();
     let stamp = std::time::SystemTime::now()

@@ -81,6 +81,8 @@ enum Commands {
     Route(RouteArgs),
     /// Export Gerber and Excellon files natively.
     Gerber(GerberArgs),
+    /// Build a complete manufacturing package (Gerbers, BOM/CPL, PDFs, 2D/3D PNGs, manifest).
+    Package(PackageArgs),
     /// Serve the embedded Web schematic/PCB editor.
     Serve(ServeArgs),
     /// Run the dedicated MCP stdio server.
@@ -441,6 +443,16 @@ struct GerberArgs {
 }
 
 #[derive(Args)]
+struct PackageArgs {
+    /// Output directory (default: <project>/out/package).
+    #[arg(long)]
+    out: Option<PathBuf>,
+    /// Copper zone scanline fill step in mm (default 0.25).
+    #[arg(long)]
+    zone_step: Option<f64>,
+}
+
+#[derive(Args)]
 struct ServeArgs {
     #[arg(long, default_value_t = 8765)]
     port: u16,
@@ -498,6 +510,7 @@ fn dispatch(cli: Cli) -> Result<i32, String> {
         Commands::Skill(a) => cmd_skill(&cli.project, a),
         Commands::Route(a) => cmd_route(&cli.project, a),
         Commands::Gerber(a) => cmd_gerber(&cli.project, a),
+        Commands::Package(a) => cmd_package(&cli.project, a),
         Commands::Serve(a) => {
             let ctx = load_project(&cli.project)?;
             serve::cmd_serve(ctx.dir, a.host, a.port, a.no_open)
@@ -1798,4 +1811,119 @@ fn cmd_gerber(project_path: &Path, args: GerberArgs) -> Result<i32, String> {
     let report = export_gerber_with_options(&ctx.project, &library, &out, &opts)?;
     print_json(&report)?;
     Ok(if report.ok { 0 } else { 2 })
+}
+
+fn cmd_package(project_path: &Path, args: PackageArgs) -> Result<i32, String> {
+    let ctx = load_project(project_path)?;
+    let library = load_library(&ctx)?;
+    let out = args.out.unwrap_or_else(|| ctx.dir.join("out").join("package"));
+    std::fs::create_dir_all(&out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
+    let mut files: Vec<PathBuf> = Vec::new();
+    let mut warnings: Vec<String> = Vec::new();
+
+    // 1. Gerbers + Excellon drills
+    let gerber_dir = out.join("gerbers");
+    let gopts = GerberOptions {
+        zone_step_mm: args.zone_step.unwrap_or(0.25),
+    };
+    let gerber_report = export_gerber_with_options(&ctx.project, &library, &gerber_dir, &gopts)?;
+    warnings.extend(gerber_report.warnings.clone());
+    for p in gerber_report.files.values() {
+        files.push(PathBuf::from(p));
+    }
+
+    // 2. BOM (detailed CSV, Excel, JLC CSV)
+    let bom = build_bom(&ctx.project, &library, &BomOptions::default());
+    let bom_csv = out.join("bom.csv");
+    write_bytes_file(&bom_csv, bom_to_csv(&bom).as_bytes())?;
+    let bom_xlsx = out.join("bom.xlsx");
+    let xlsx = bom_to_xlsx(&bom)?;
+    write_bytes_file(&bom_xlsx, &xlsx)?;
+    let bom_jlc = out.join("bom_jlc.csv");
+    write_bytes_file(&bom_jlc, bom_to_jlc_csv(&bom).as_bytes())?;
+    files.extend([bom_csv, bom_xlsx, bom_jlc]);
+
+    // 3. CPL / pick-and-place (detailed + JLC SMT)
+    let cpl_csv = out.join("cpl.csv");
+    write_bytes_file(&cpl_csv, pos_to_csv(&ctx.project, &library, false, false).as_bytes())?;
+    let cpl_jlc = out.join("cpl_jlc.csv");
+    write_bytes_file(&cpl_jlc, pos_to_csv(&ctx.project, &library, true, true).as_bytes())?;
+    files.extend([cpl_csv, cpl_jlc]);
+
+    // 4. PDF drawings
+    let sch_pdf = out.join("schematic.pdf");
+    write_bytes_file(&sch_pdf, &schematic_pdf(&ctx.project, &library)?)?;
+    let place_pdf = out.join("placement.pdf");
+    write_bytes_file(&place_pdf, &placement_pdf(&ctx.project, &library)?)?;
+    files.extend([sch_pdf, place_pdf]);
+
+    // 5. 2D / 3D PNG images
+    let png2 = out.join("board_2d.png");
+    write_bytes_file(&png2, &board_png_2d(&ctx.project, &library, 1200, 900)?)?;
+    let png3 = out.join("board_3d.png");
+    write_bytes_file(
+        &png3,
+        &board_png_3d_with_base(&ctx.project, &library, Some(ctx.dir.as_path()), 1200, 900)?,
+    )?;
+    files.extend([png2, png3]);
+
+    // 6. Manifest with SHA-256 checksums
+    let mut entries: Vec<Value> = Vec::new();
+    for path in &files {
+        let rel = path
+            .strip_prefix(&out)
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_else(|_| path.to_string_lossy().to_string());
+        let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        entries.push(json!({
+            "path": rel,
+            "bytes": bytes.len(),
+            "sha256": seda_core::sha256_hex(&bytes),
+        }));
+    }
+    let manifest = json!({
+        "schema": "seda-package/1",
+        "tool_version": env!("CARGO_PKG_VERSION"),
+        "generated_unix": seda_core::now_unix(),
+        "project": ctx.project.name,
+        "revision": ctx.project.revision,
+        "board": {
+            "layers": ctx.project.board.copper_count(),
+            "footprints": ctx.project.board.footprints.len(),
+            "tracks": ctx.project.board.tracks.len(),
+            "vias": ctx.project.board.vias.len(),
+            "zones": ctx.project.board.zones.len(),
+        },
+        "bom_rows": bom.rows.len(),
+        "bom_errors": bom.errors,
+        "bom_warnings": bom.warnings,
+        "gerber": {
+            "files": gerber_report.files.len(),
+            "drills": gerber_report.drills,
+            "copper_features": gerber_report.copper_features,
+            "zones_filled": gerber_report.zones_filled,
+            "zone_features": gerber_report.zone_features,
+            "zone_step_mm": gerber_report.zone_step_mm,
+        },
+        "warnings": warnings,
+        "files": entries,
+    });
+    let manifest_path = out.join("manifest.json");
+    write_bytes_file(&manifest_path, &{
+        let mut s = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
+        s.push('\n');
+        s.into_bytes()
+    })?;
+    print_json(&json!({
+        "ok": true,
+        "out": out,
+        "manifest": manifest_path,
+        "file_count": entries.len() + 1,
+        "bom_rows": bom.rows.len(),
+        "bom_warnings": bom.warnings,
+        "zones_filled": gerber_report.zones_filled,
+        "zone_features": gerber_report.zone_features,
+        "warnings": warnings,
+    }))?;
+    Ok(0)
 }

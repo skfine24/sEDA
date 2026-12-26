@@ -703,6 +703,52 @@ impl Scene {
         }
     }
 
+    fn add_board_outline(&mut self, outline: &[Point2], thickness: f32, top: [u8; 3], side: [u8; 3]) {
+        let tris = triangulate_polygon(outline);
+        if tris.is_empty() {
+            let bb = polygon_bbox(outline).unwrap_or([0.0, 0.0, 1.0, 1.0]);
+            self.add_box(
+                bb[0] as f32,
+                bb[1] as f32,
+                bb[2] as f32,
+                bb[3] as f32,
+                -thickness,
+                0.0,
+                top,
+                side,
+            );
+            return;
+        }
+        let bottom_color = [(top[0] as f32 * 0.55) as u8, (top[1] as f32 * 0.55) as u8, (top[2] as f32 * 0.55) as u8];
+        for t in &tris {
+            let a = outline[t[0]];
+            let b = outline[t[1]];
+            let c = outline[t[2]];
+            let top_tri = [
+                Vec3 { x: a.x as f32, y: a.y as f32, z: 0.0 },
+                Vec3 { x: b.x as f32, y: b.y as f32, z: 0.0 },
+                Vec3 { x: c.x as f32, y: c.y as f32, z: 0.0 },
+            ];
+            let bot_tri = [
+                Vec3 { x: a.x as f32, y: a.y as f32, z: -thickness },
+                Vec3 { x: b.x as f32, y: b.y as f32, z: -thickness },
+                Vec3 { x: c.x as f32, y: c.y as f32, z: -thickness },
+            ];
+            self.add_shaded_triangle(top_tri, top);
+            self.add_shaded_triangle(bot_tri, bottom_color);
+        }
+        let n = outline.len();
+        for i in 0..n {
+            let a = outline[i];
+            let b = outline[(i + 1) % n];
+            let a0 = Vec3 { x: a.x as f32, y: a.y as f32, z: -thickness };
+            let b0 = Vec3 { x: b.x as f32, y: b.y as f32, z: -thickness };
+            let b1 = Vec3 { x: b.x as f32, y: b.y as f32, z: 0.0 };
+            let a1 = Vec3 { x: a.x as f32, y: a.y as f32, z: 0.0 };
+            self.add_quad([a0, b0, b1, a1], side);
+        }
+    }
+
     fn add_mesh(
         &mut self,
         tris: &[[Vec3; 3]],
@@ -739,6 +785,87 @@ impl Scene {
         let depth = y1 * cp + p.z * sp; // larger = closer
         (sx, sy_screen, depth)
     }
+}
+
+fn signed_area(poly: &[Point2]) -> f64 {
+    let mut sum = 0.0;
+    for i in 0..poly.len() {
+        let a = poly[i];
+        let b = poly[(i + 1) % poly.len()];
+        sum += a.x * b.y - b.x * a.y;
+    }
+    sum / 2.0
+}
+
+fn point_in_triangle(p: Point2, a: Point2, b: Point2, c: Point2) -> bool {
+    let cross = |u: Point2, v: Point2| u.x * v.y - u.y * v.x;
+    let d1 = cross(Point2::new(b.x - a.x, b.y - a.y), Point2::new(p.x - a.x, p.y - a.y));
+    let d2 = cross(Point2::new(c.x - b.x, c.y - b.y), Point2::new(p.x - b.x, p.y - b.y));
+    let d3 = cross(Point2::new(a.x - c.x, a.y - c.y), Point2::new(p.x - c.x, p.y - c.y));
+    let neg = d1 < -1e-9 || d2 < -1e-9 || d3 < -1e-9;
+    let pos = d1 > 1e-9 || d2 > 1e-9 || d3 > 1e-9;
+    !(neg && pos)
+}
+
+/// Ear-clipping triangulation for a simple polygon (convex or concave).
+fn triangulate_polygon(poly: &[Point2]) -> Vec<[usize; 3]> {
+    let n = poly.len();
+    if n < 3 {
+        return Vec::new();
+    }
+    let area = signed_area(poly);
+    if area.abs() < 1e-12 {
+        return Vec::new();
+    }
+    let orient = if area > 0.0 { 1.0 } else { -1.0 };
+    let mut idx: Vec<usize> = (0..n).collect();
+    let mut tris: Vec<[usize; 3]> = Vec::new();
+    let mut guard = 0usize;
+    while idx.len() > 3 && guard < n * n + 8 {
+        guard += 1;
+        let mut clipped = false;
+        for i in 0..idx.len() {
+            let prev = idx[(i + idx.len() - 1) % idx.len()];
+            let curr = idx[i];
+            let next = idx[(i + 1) % idx.len()];
+            let a = poly[prev];
+            let b = poly[curr];
+            let c = poly[next];
+            let cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+            if cross * orient <= 1e-10 {
+                continue;
+            }
+            let mut inside = false;
+            for &j in &idx {
+                if j == prev || j == curr || j == next {
+                    continue;
+                }
+                if point_in_triangle(poly[j], a, b, c) {
+                    inside = true;
+                    break;
+                }
+            }
+            if inside {
+                continue;
+            }
+            tris.push([prev, curr, next]);
+            idx.remove(i);
+            clipped = true;
+            break;
+        }
+        if !clipped {
+            break;
+        }
+    }
+    if idx.len() == 3 {
+        tris.push([idx[0], idx[1], idx[2]]);
+    } else if idx.len() > 3 {
+        // Degenerate fallback: fan triangulation of the remaining vertices.
+        for k in 1..idx.len() - 1 {
+            tris.push([idx[0], idx[k], idx[k + 1]]);
+        }
+    }
+    tris
 }
 
 fn circle_pts(cx: f64, cy: f64, r: f64, n: usize) -> Vec<Point2> {
@@ -908,7 +1035,11 @@ fn build_scene(project: &Project, library: &Library, base_dir: Option<&Path>) ->
         pitch: 0.92,
     };
     let thickness = board.thickness_mm as f32;
-    scene.add_box(x0, y0, x1, y1, -thickness, 0.0, [24, 92, 63], [15, 61, 42]);
+    if board.outline.len() >= 3 {
+        scene.add_board_outline(&board.outline, thickness, [24, 92, 63], [15, 61, 42]);
+    } else {
+        scene.add_box(x0, y0, x1, y1, -thickness, 0.0, [24, 92, 63], [15, 61, 42]);
+    }
     // Cutouts shown as dark flat overlays on the board top.
     for cut in &board.cutouts {
         if cut.len() >= 3 {

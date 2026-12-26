@@ -201,6 +201,20 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
                 seda_cad::set_copper_layers(&mut ctx.project, n)?;
                 json!({"ok": true})
             }
+            "remove_track" => {
+                let id = req.get("id").and_then(|v| v.as_str()).ok_or("missing id")?;
+                if !seda_cad::remove_track(&mut ctx.project, id) {
+                    return Err(format!("track '{id}' not found"));
+                }
+                json!({"ok": true, "removed": id})
+            }
+            "remove_via" => {
+                let id = req.get("id").and_then(|v| v.as_str()).ok_or("missing id")?;
+                if !seda_cad::remove_via(&mut ctx.project, id) {
+                    return Err(format!("via '{id}' not found"));
+                }
+                json!({"ok": true, "removed": id})
+            }
             "add_zone" => {
                 let net = req.get("net").and_then(|v| v.as_str()).ok_or("missing net")?;
                 let layer = req.get("layer").and_then(|v| v.as_str()).ok_or("missing layer")?;

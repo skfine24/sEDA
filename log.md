@@ -326,3 +326,30 @@
   LCSC sourcing entry; verify first-article rotation/coordinates in the assembly house's CPL
   convention); board-side and footprint-origin conventions follow sEDA CAD data; sourcing
   entries remain DigiKey-unverified.
+
+## 2026-12-27 — Build 7 (v0.1.7): manufacturing package, actual-outline 3D substrate, Web editor delete tool
+
+- **Version:** `0.1.7` (build 7).
+- **Summary:**
+  - CLI `seda package [--out DIR] [--zone-step MM]`: builds one complete manufacturing package
+    (`out/package` by default): `gerbers/` (zone-filled Gerber + Excellon), `bom.csv`,
+    `bom.xlsx`, `bom_jlc.csv`, `cpl.csv`, `cpl_jlc.csv` (JLC SMT, SMD-only), `schematic.pdf`,
+    `placement.pdf`, `board_2d.png`, `board_3d.png` and `manifest.json` (`seda-package/1`) with
+    project revision, counts, warnings and per-file size/SHA-256. MCP tool `seda_package`
+    wraps the same command (total 38 MCP tools).
+  - 3D preview substrate now uses the triangulated board outline polygon (ear-clipping for
+    simple convex/concave polygons; side walls, top/bottom faces, thickness) instead of the
+    axis-aligned bbox slab; cutouts remain dark overlays.
+  - Web editor: new PCB **Delete** tool (click track/via to remove); `/api/command` adds
+    `remove_track` / `remove_via`.
+  - README/log updated; tests 39.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cli/src/main.rs`, `crates/seda-cli/src/mcp.rs`, `crates/seda-cli/src/serve.rs`,
+  `crates/seda-cli/assets/editor.html`, `crates/seda-cli/tests/cli_flow.rs`,
+  `crates/seda-export/src/image.rs`, `crates/seda-export/tests/export.rs`.
+- **Validation:** `cargo test --workspace`: 39 tests pass (export 7 incl. concave L-shaped
+  outline + cutout 3D render; CLI flow verifies package files + manifest hashes; MCP tool list
+  includes `seda_package`). Editor JS syntax checked with `node --check`.
+- **Known limitations:** package manifest is local only (no signing); 3D cutouts are overlays,
+  not true holes; JLC CPL in package uses SMD-only non-DNP parts; editor Delete handles tracks
+  and vias only.

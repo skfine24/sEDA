@@ -63,13 +63,14 @@
           <button id="tool-track" onclick="setTool('track')">Track</button>
           <button id="tool-via" onclick="setTool('via')">Via</button>
           <button id="tool-zone" onclick="setTool('zone')">Zone</button>
+          <button id="tool-delete" onclick="setTool('delete')">Delete</button>
         </div>
         <h3>Net / Layer</h3>
         <div class="row"><label>Net</label><select id="net-select" class="grow"></select></div>
         <div class="row"><label>Layer</label><select id="layer-select" class="grow"></select></div>
         <div class="row"><label>Width</label><input id="track-width" class="grow" type="number" step="0.05" value="0.25"></div>
         <div class="row"><button onclick="finishTrack()">Finish Track</button><button onclick="cancelDraw()">Cancel</button></div>
-        <div style="color:var(--muted);font-size:11px">Track: click points, double-click or right-click to finish. Via: click to place. Zone: click two opposite corners (selected net/layer). Select: drag a footprint. Route (sPCB): places and routes the board, imports the plan, saves.</div>
+        <div style="color:var(--muted);font-size:11px">Track: click points, double-click or right-click to finish. Via: click to place. Zone: click two opposite corners (selected net/layer). Delete: click a track or via to remove it. Select: drag a footprint. Route (sPCB): places and routes the board, imports the plan, saves.</div>
       </div>
       <div id="sch-controls" style="display:none">
         <h3>Schematic Tool</h3>
@@ -119,7 +120,7 @@ function layerColor(name) {
 function setStatus(msg) { document.getElementById('status').textContent = msg; }
 function setTool(t) {
   tool = t; pendingTrack = []; zoneStart = null;
-  for (const id of ['select', 'track', 'via', 'zone']) document.getElementById('tool-' + id).classList.toggle('active', id === t);
+  for (const id of ['select', 'track', 'via', 'zone', 'delete']) document.getElementById('tool-' + id).classList.toggle('active', id === t);
   setStatus('PCB tool: ' + t);
 }
 function setSchTool(t) {
@@ -401,6 +402,37 @@ function hitFootprint(w) {
   }
   return null;
 }
+function pointSegDist(p, a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  if (len2 < 1e-12) return Math.hypot(p.x - a.x, p.y - a.y);
+  let t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
+}
+function hitTrack(w) {
+  if (!state) return null;
+  const thresh = Math.max(0.35, 7 / v().scale);
+  let best = null, bestD = Infinity;
+  for (const tr of state.board.tracks || []) {
+    const pts = tr.points || [];
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const d = pointSegDist(w, pts[i], pts[i + 1]) - tr.width / 2;
+      if (d <= thresh && d < bestD) { bestD = d; best = tr; }
+    }
+  }
+  return best;
+}
+function hitVia(w) {
+  if (!state) return null;
+  const thresh = Math.max(0.35, 7 / v().scale);
+  let best = null, bestD = Infinity;
+  for (const via of state.board.vias || []) {
+    const d = Math.hypot(w.x - via.x, w.y - via.y) - via.diameter / 2;
+    if (d <= thresh && d < bestD) { bestD = d; best = via; }
+  }
+  return best;
+}
 function hitSymbol(w) {
   if (!state) return null;
   for (const sym of (state.schematic.symbols || []).slice().reverse()) {
@@ -466,6 +498,22 @@ canvas.addEventListener('mousedown', (e) => {
     } else if (tool === 'via') {
       w = snap(w, 0.25);
       placeVia(w);
+    } else if (tool === 'delete') {
+      const via = hitVia(w);
+      const tr = hitTrack(w);
+      if (via && tr) {
+        // choose the closer hit
+        const dv = Math.hypot(w.x - via.x, w.y - via.y) - via.diameter / 2;
+        const dt = (() => { let m = Infinity; for (const t of state.board.tracks) { const pts = t.points || []; for (let i = 0; i + 1 < pts.length; i++) m = Math.min(m, pointSegDist(w, pts[i], pts[i + 1]) - t.width / 2); } return m; })();
+        if (dv <= dt) command({ cmd: 'remove_via', id: via.id }, 'via removed');
+        else command({ cmd: 'remove_track', id: tr.id }, 'track removed');
+      } else if (via) {
+        command({ cmd: 'remove_via', id: via.id }, 'via removed');
+      } else if (tr) {
+        command({ cmd: 'remove_track', id: tr.id }, 'track removed');
+      } else {
+        setStatus('nothing to delete at this point');
+      }
     } else if (tool === 'zone') {
       w = snap(w, 0.5);
       if (!zoneStart) {
