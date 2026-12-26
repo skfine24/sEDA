@@ -103,7 +103,7 @@ blinky/
 | Library | `lib list [--query]`, `lib search <q>`, `lib show <id>`, `lib lint [--part id]`, `lib add <part.json>` |
 | Schematic | `sch describe`, `sch pins [--ref R]`, `sch add-part`, `sch connect --from A.1 --to B.2`, `sch wire --points "x,y;..."`, `sch add-label --name N --at x,y \| --at-pin R.1 --kind local\|global\|power`, `sch add-junction`, `sch add-nc`, `sch move`, `sch set`, `sch render --out file.svg` |
 | Checks/derived | `erc`, `netlist`, `bom [--format json\|csv\|md] [--out file] [--require-verified]` |
-| PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board move REF --x --y --rotation --side --lock/--unlock`, `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg` |
+| PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg` |
 | Skills | `skill list`, `skill show <id>`, `skill add <file>`, `skill apply <id>`, `skill disable <id>`, `skill remove <id>`, `skill check` |
 | Routing | `route [--optimize] [--place] [--grid] [--passes] [--attempts] [--seed] [--via-cost] [--via-costs] [--net-weight NET=W] [--neck-down-width] [--auto-neck-down] [--objective] [--neck-caps] [--spcb PATH] [--drc]` |
 | Export | `gerber [--out DIR]` (Gerber + Excellon), `sch render`, `board render` (SVG) |
@@ -135,7 +135,8 @@ stdout; diagnostics go to stderr.
 - Built-in parts (embedded from `library/builtin/*.json`): `R_0603`, `C_0603`, `LED_0603`,
   `Conn_01x02`, `Conn_01x04`, `AMS1117-3.3`, `ATtiny85-20SU`, `STM32F103C8T6` (LQFP-48,
   48 pins/pads), `USB_C_16P` (USB-C 16P: 12 SMD pads + 4 THT shield, multi-pad pin map),
-  `PWR_FLAG` (virtual ERC flag).
+  `MountingHole_3.2mm` (board-only NPTH hole, no schematic symbol), `PWR_FLAG` (virtual ERC
+  flag).
 - Dense fine-pitch parts: `USB_C_16P` uses 0.22 mm wide pads on 0.5 mm pitch; with the default
   0.2 mm netclass clearance, route it with a fine grid (`seda route --place --grid 0.15`) as
   validated in the USB-C fixture. Footprints are simplified library placeholders; verify the
@@ -181,9 +182,15 @@ arguments (project defaults → skill → CLI overrides).
 3. Runs:
    - `spcb plan --stage all` when `--place` is given, else `spcb plan --stage route`
      (adds `--auto-neck-down` when requested);
-   - or `spcb optimize` (multi-strategy width/grid/seed/via-cost sweep) with `--optimize`.
+   - `spcb optimize` (multi-strategy width/grid/seed/via-cost sweep) with `--optimize`;
+   - `--optimize --place`: a placement-only step (`spcb plan --stage place` into
+     `out/plans/place`) imports the placement, re-exports the placed work board, and then runs
+     `spcb optimize`. The placement step is reported in `placement_step` (its `ok` reflects the
+     produced placement plan; the raw exit code may be 2 because placement-only validation has
+     no routed connectivity yet).
    Net weights from `--net-weight`, project placement and skills are passed to `spcb plan`;
-   `--fixed` receives skill-fixed references (locked footprints are also read from the board).
+   `--fixed` receives skill-fixed references (locked footprints are also read from the board);
+   skill `plane_layers` are passed as `--plane-layers`.
 4. Imports `<name>.placement.json` and `<name>.route.json` from `out/plans` into the native
    board, saves native + KiCad files, runs native DRC and optionally `kicad-cli pcb drc`
    (`--drc`), and returns a structured report. Non-zero exit (2) if routing or any requested
@@ -193,9 +200,10 @@ arguments (project defaults → skill → CLI overrides).
 
 `board sync` rebuilds footprint snapshots (pads, courtyard, pin→pad map, height) from the
 schematic, keeps existing placement/locks, adds new footprints packed inside the outline and
-removes stale ones. `board move` edits placement/rotation/side/lock; `board add-track`,
-`board add-via`, `board add-zone`, `board add-text` add CAD objects directly and `board
-remove-track`/`remove-via` delete them.
+removes stale ones; board-only mechanical footprints added with `board add-footprint` (e.g.
+`MountingHole_3.2mm` NPTH holes) are preserved across sync. `board move` edits
+placement/rotation/side/lock; `board add-track`, `board add-via`, `board add-zone`,
+`board add-text` add CAD objects directly and `board remove-track`/`remove-via` delete them.
 
 `board check` runs native DRC checks (cross-platform, no KiCad required):
 
@@ -206,13 +214,16 @@ remove-track`/`remove-via` delete them.
 - `clearance` — copper-to-copper clearance between different nets on shared layers (pads,
   track segments, vias; netclass clearance and design-rule floor)
 - `connectivity` — every multi-pad net connected by pads/tracks/vias across layers
+- `keepout` — copper primitives overlapping a keepout zone polygon on its layers
 - `hole_clearance` — plated/non-plated pad holes and via holes to foreign copper and
   hole-to-hole spacing against `design_rules.hole_clearance`
 - `board_edge_clearance` — track/via copper to outline edge; copper outside outline
 
 Non-plated through-hole pads (`plated: false` in library footprints) carry no copper layers,
-are exported as NPTH drills and are checked as NPTH holes. Zones are reported as a DRC warning
-(fill not audited) and are not filled/exported.
+are exported as NPTH drills and are checked as NPTH holes. Zones are written to
+`.kicad_pcb` as unfilled KiCad zone/keepout outlines (refill in KiCad before manufacturing);
+copper-zone fill is not audited by native DRC and a warning reports this. Native Gerber export
+still does not fill zones (reported as a warning).
 
 ## Gerber / Excellon export
 
@@ -226,9 +237,11 @@ are exported as NPTH drills and are checked as NPTH holes. Zones are reported as
   decimal, `FMAT,2`).
 - All layers share one coordinate frame shifted so every coordinate is non-negative
   (Y flipped to Gerber Y-up); the report records `coordinate_offset_mm`.
-- All copper layers are written even when empty. Zones are **not** filled/exported; if the
-  board contains zones the report includes a warning. Pad rotations are handled for 0/90/180/270°
-  footprints (width/height swap); arbitrary-angle pad apertures are not rotated.
+- All copper layers are written even when empty. Native Gerber export does **not** fill copper
+  zones (the report warns when zones exist); zone/keepout outlines are exported to
+  `.kicad_pcb` as unfilled KiCad zones, so refill in KiCad and re-export manufacturing files
+  when pours are used. Pad rotations are handled for 0/90/180/270° footprints (width/height
+  swap); arbitrary-angle pad apertures are not rotated.
 
 ## Web editor (`seda serve`) and MCP (`seda mcp`)
 
@@ -240,13 +253,14 @@ are exported as NPTH drills and are checked as NPTH holes. Zones are reported as
   DRC/ERC check, and a **Route (sPCB)** button that runs placement + routing + KiCad DRC in a
   subprocess and reloads the routed board. All changes go through the same typed commands and
   autosave.
-- MCP tools (36): `seda_project_new`, `seda_project_info`, `seda_save`,
+- MCP tools (37): `seda_project_new`, `seda_project_info`, `seda_save`,
   `seda_library_search`, `seda_library_get`, `seda_schematic_describe`,
   `seda_schematic_add_part`, `seda_schematic_connect`, `seda_schematic_wire`,
   `seda_schematic_label`, `seda_schematic_add_junction`, `seda_schematic_add_nc`, `seda_erc`,
   `seda_netlist`, `seda_bom`, `seda_board_sync`, `seda_board_describe`, `seda_board_setup`,
-  `seda_board_move`, `seda_board_add_track`, `seda_board_add_via`, `seda_board_add_zone`,
-  `seda_board_add_text`, `seda_board_remove_track`, `seda_board_remove_via`, `seda_board_check`,
+  `seda_board_move`, `seda_board_add_footprint`, `seda_board_add_track`, `seda_board_add_via`,
+  `seda_board_add_zone`, `seda_board_add_text`, `seda_board_remove_track`,
+  `seda_board_remove_via`, `seda_board_check`,
   `seda_render`, `seda_skill_list`, `seda_skill_show`, `seda_skill_apply`, `seda_skill_add`,
   `seda_skill_check`, `seda_route`, `seda_export_gerber`, plus `seda_schematic_move` and
   `seda_schematic_set`.
@@ -256,8 +270,8 @@ are exported as NPTH drills and are checked as NPTH holes. Zones are reported as
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.2.0)
-cargo test --workspace       # 27 tests
+cargo build --release        # target/release/seda(.exe) (v0.3.0)
+cargo test --workspace       # 30 tests
 ```
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -282,14 +296,25 @@ cargo test --workspace       # 27 tests
   VBUS/GND nets on the mapped pads; `seda route --place --grid 0.15 --passes 12 --drc` routes
   3/3 nets (13 tracks, 0 vias), native DRC passes, KiCad DRC 0 errors / 0 unconnected / 0 parity
   (warnings only). `STM32F103C8T6` (48 pins, LQFP-48 48 pads) and USB-C pass library lint.
+- **v0.3.0 zone / mounting-hole / optimize+place validation (KiCad 10.0.9):** copy of routed
+  `blinky` + `MountingHole_3.2mm` (H1, NPTH 3.2 mm) + GND copper zone on B.Cu + two-layer
+  keepout: `board check` passes all checks; saved `.kicad_pcb` contains `(zone`, `(keepout`,
+  `np_thru_hole`; KiCad DRC 0 errors / 0 unconnected / 0 parity; `spcb inspect` reads
+  8 footprints, 23 pads, 4 nets, 3 zone blocks, 1 via. `seda route --optimize --place --grid
+  0.25 --passes 10 --drc` on a fresh blinky copy: placement step applied 2 moves, optimizer
+  routed 4/4 nets (13 tracks, 1 via), native DRC passes, KiCad DRC ok.
+- **BOM grouping polish:** missing-MPN / unverified-sourcing issues are reported once per
+  grouped BOM row (references aggregated) instead of once per symbol.
 
 ## Current limitations (honest scope)
 
 - Single-sheet schematic (hierarchical sheets, buses and multi-unit symbol UI are future work).
 - No KiCad schematic import; `.kicad_sch`/`.kicad_pcb` are write mirrors. Bottom-side footprints
-  are stored supported but KiCad mirror geometry for bottom footprints has not been validated.
-- Native DRC/Gerber do not fill copper zones; zone outlines are kept in the native project and
-  warned about. Use KiCad for zone fill and final sign-off.
+  are exported with B.Cu pads/layers and were spot-checked against KiCad pad layers/positions,
+  but arbitrary bottom rotations/silk mirroring are not exhaustively validated.
+- Native DRC/Gerber do not fill copper zones. Zone and keepout outlines are exported to
+  `.kicad_pcb` (unfilled) and keepouts are checked natively, but refill zones in KiCad for
+  manufacturing and final sign-off; native Gerber export warns when zones exist.
 - KiCad footprint library entries are not installed, so `kicad-cli drc` reports
   `lib_footprint_issues` warnings (no errors).
 - Built-in library sourcing entries are unverified placeholders until DigiKey validation is

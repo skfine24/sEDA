@@ -15,8 +15,9 @@ use clap::{Args, Parser, Subcommand};
 use serde_json::{json, Value};
 use seda_bom::{bom_to_csv, bom_to_markdown, build_bom, BomOptions};
 use seda_cad::{
-    add_board_text, add_track, add_via, add_zone, board_summary, import_spcb_plans,
-    move_footprint, render_board_svg, run_drc, set_copper_layers, set_outline_rect, sync_board,
+    add_board_footprint, add_board_text, add_track, add_via, add_zone, board_summary,
+    import_spcb_plans, move_footprint, render_board_svg, run_drc, set_copper_layers,
+    set_outline_rect, sync_board,
 };
 use seda_core::{PartDef, Project};
 use seda_gerber::export_gerber;
@@ -250,6 +251,23 @@ enum BoardCmd {
         #[arg(long)]
         unlock: bool,
     },
+    /// Add a board-only library footprint (no schematic symbol, e.g. mounting hole).
+    AddFootprint {
+        #[arg(long)]
+        part: String,
+        #[arg(long = "ref")]
+        reference: Option<String>,
+        #[arg(long)]
+        x: f64,
+        #[arg(long)]
+        y: f64,
+        #[arg(long, default_value_t = 0.0)]
+        rotation: f64,
+        #[arg(long)]
+        side: Option<String>,
+        #[arg(long)]
+        lock: bool,
+    },
     AddTrack {
         #[arg(long)]
         net: String,
@@ -340,7 +358,7 @@ struct RouteArgs {
     /// Use `spcb optimize` (multi-strategy) instead of `spcb plan`.
     #[arg(long)]
     optimize: bool,
-    /// Let sPCB run placement before routing (`spcb plan --stage all`).
+    /// Let sPCB run placement before routing (`spcb plan --stage all`, or a placement step followed by `spcb optimize` when combined with --optimize).
     #[arg(long)]
     place: bool,
     #[arg(long)]
@@ -1030,6 +1048,36 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             move_footprint(&mut ctx.project, &reference, x, y, rotation, side_enum, locked)?;
             result = json!({"ok": true, "reference": reference});
         }
+        BoardCmd::AddFootprint {
+            part,
+            reference,
+            x,
+            y,
+            rotation,
+            side,
+            lock,
+        } => {
+            let side_enum = match side.as_deref() {
+                Some(s) if s.eq_ignore_ascii_case("top") => Some(seda_core::Side::Top),
+                Some(s) if s.eq_ignore_ascii_case("bottom") || s.eq_ignore_ascii_case("back") => {
+                    Some(seda_core::Side::Bottom)
+                }
+                Some(other) => return Err(format!("unknown side '{other}' (top, bottom)")),
+                None => None,
+            };
+            let reference = add_board_footprint(
+                &mut ctx.project,
+                &library,
+                &part,
+                reference.as_deref(),
+                x,
+                y,
+                rotation,
+                side_enum,
+                lock,
+            )?;
+            result = json!({"ok": true, "reference": reference, "part_id": part, "board_only": true});
+        }
         BoardCmd::AddTrack {
             net,
             layer,
@@ -1306,9 +1354,6 @@ fn run_kicad_drc(kicad_cli: &Path, pcb: &Path) -> Result<Value, String> {
 fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
     let mut ctx = load_project(project_path)?;
     let library = load_library(&ctx)?;
-    if args.optimize && args.place {
-        return Err("--optimize (routing only) cannot be combined with --place; use `seda route --place` without --optimize".into());
-    }
     let spcb = find_spcb(args.spcb.as_deref())
         .ok_or_else(|| "spcb executable not found (set SPCB_BIN, --spcb, or build C:\\MCP\\sPCB-Routing)".to_string())?;
     let (skills, skill_warnings) = load_enabled_skills(&ctx.dir, &ctx.project)?;
@@ -1354,10 +1399,74 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
     let soft_penalty = ctx.project.routing.soft_penalty;
     let seed = args.seed.unwrap_or(1);
 
+    // `--optimize --place`: run a placement-only sPCB plan first, import the
+    // placement into the native board, re-export the work board and then run the
+    // multi-strategy optimizer on the placed board.
+    let mut placement_step: Option<Value> = None;
+    if args.optimize && args.place {
+        let place_dir = plans_dir.join("place");
+        std::fs::create_dir_all(&place_dir)
+            .map_err(|e| format!("cannot create {}: {e}", place_dir.display()))?;
+        let place_plan = place_dir.join(format!("{stem}.placement.json"));
+        if place_plan.is_file() {
+            let _ = std::fs::remove_file(&place_plan);
+        }
+        let mut pargs: Vec<String> = vec![
+            "plan".into(),
+            work_pcb.to_string_lossy().to_string(),
+            "--out-dir".into(),
+            place_dir.to_string_lossy().to_string(),
+            "--stage".into(),
+            "place".into(),
+            "--seed".into(),
+            seed.to_string(),
+        ];
+        if let Some(g) = grid {
+            pargs.extend(["--grid".into(), g.to_string()]);
+        }
+        if !merged.fixed.is_empty() {
+            pargs.extend(["--fixed".into(), merged.fixed.join(",")]);
+        }
+        if !merged.plane_layers.is_empty() {
+            pargs.extend(["--plane-layers".into(), merged.plane_layers.join(",")]);
+        }
+        for (net, weight) in &net_weights {
+            pargs.extend(["--net-weight".into(), format!("{net}={weight}")]);
+        }
+        let pout = Command::new(&spcb)
+            .args(&pargs)
+            .output()
+            .map_err(|e| format!("failed to run spcb placement {}: {e}", spcb.display()))?;
+        let pexit = pout.status.code().unwrap_or(1);
+        let pstdout = String::from_utf8_lossy(&pout.stdout).to_string();
+        let pstderr = String::from_utf8_lossy(&pout.stderr).trim().to_string();
+        let psum: Option<Value> = serde_json::from_str(pstdout.trim()).ok();
+        let mut pimport: Option<seda_cad::PlanImportReport> = None;
+        if place_plan.is_file() {
+            let rep = import_spcb_plans(&mut ctx.project, Some(&place_plan), None)?;
+            for w in &rep.warnings {
+                warnings.push(format!("placement step: {w}"));
+            }
+            pimport = Some(rep);
+            // Re-export the placed work board for the optimizer.
+            warnings.extend(write_kicad_pcb(&ctx.project, &library, &work_pcb, false)?);
+            write_kicad_pro(&ctx.project, &work_pro, &stem)?;
+        }
+        placement_step = Some(json!({
+            "ok": place_plan.is_file(),
+            "spcb_exit_code": pexit,
+            "spcb_args": pargs,
+            "spcb_stderr": if pstderr.is_empty() { Value::Null } else { json!(pstderr) },
+            "spcb_summary": psum,
+            "placement_plan": if place_plan.is_file() { Some(place_plan.clone()) } else { None },
+            "import": pimport,
+        }));
+    }
+
     let mut spcb_args: Vec<String> = Vec::new();
     let mut mode = "plan";
     if args.optimize {
-        mode = "optimize";
+        mode = if args.place { "optimize+place" } else { "optimize" };
         spcb_args.push("optimize".into());
         spcb_args.push(work_pcb.to_string_lossy().to_string());
         spcb_args.extend(["--out-dir".into(), plans_dir.to_string_lossy().to_string()]);
@@ -1503,7 +1612,11 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         .as_ref()
         .and_then(|d| d.get("ok").and_then(|x| x.as_bool()))
         .unwrap_or(false);
-    let ok = spcb_exit == 0 && route_ok && unrouted_empty && native_ok && kicad_ok;
+    let placement_ok = placement_step
+        .as_ref()
+        .map(|v| v.get("placement_plan").and_then(|x| x.as_str()).is_some())
+        .unwrap_or(true);
+    let ok = spcb_exit == 0 && route_ok && unrouted_empty && native_ok && kicad_ok && placement_ok;
     let report = json!({
         "ok": ok,
         "mode": mode,
@@ -1515,6 +1628,7 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         "plans_dir": plans_dir,
         "route_plan": if route_path.is_file() { Some(route_path.clone()) } else { None },
         "placement_plan": if placement_path.is_file() { Some(placement_path.clone()) } else { None },
+        "placement_step": placement_step,
         "import": import_report,
         "drc": native_drc,
         "kicad_drc": kicad_drc,

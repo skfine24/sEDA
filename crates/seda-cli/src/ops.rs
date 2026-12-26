@@ -411,7 +411,7 @@ pub fn board_describe(project: &Project, library: &Library) -> Value {
                 "part_id": fp.part_id, "footprint_id": fp.footprint_id,
                 "package": fp.package, "mpn": fp.mpn,
                 "x": fp.x, "y": fp.y, "rotation": fp.rotation,
-                "side": fp.side, "locked": fp.locked,
+                "side": fp.side, "locked": fp.locked, "board_only": fp.board_only,
                 "height_mm": fp.height_mm,
                 "courtyard_world": fp.courtyard_world(),
                 "pads": fp_pads,

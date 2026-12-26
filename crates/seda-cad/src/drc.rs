@@ -46,6 +46,26 @@ struct Item {
     is_pad: bool,
 }
 
+fn shape_overlaps_polygon(shape: &Shape, poly: &[Point2]) -> bool {
+    if poly.len() < 3 {
+        return false;
+    }
+    match shape {
+        Shape::Segment { a, b, .. } => {
+            point_in_polygon(*a, poly)
+                || point_in_polygon(*b, poly)
+                || seg_polygon_distance(*a, *b, poly) <= 1e-6
+        }
+        Shape::Circle { c, r } => {
+            point_in_polygon(*c, poly) || point_polygon_distance(*c, poly) <= *r + 1e-6
+        }
+        Shape::Poly { pts } => {
+            pts.iter().any(|p| point_in_polygon(*p, poly))
+                || polygon_polygon_distance(pts, poly) <= 1e-6
+        }
+    }
+}
+
 fn shape_distance(a: &Shape, b: &Shape) -> f64 {
     match (a, b) {
         (
@@ -486,7 +506,47 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
         });
     }
 
-    // 8. Drill hole clearance (PTH/NPTH pad holes and via holes vs copper + each other)
+    // 8. Keepout zones: no copper primitive may overlap a keepout polygon on its layers.
+    {
+        let mut items_out: Vec<String> = Vec::new();
+        let keepouts: Vec<&seda_core::Zone> = board.zones.iter().filter(|z| z.keepout).collect();
+        for z in &keepouts {
+            let layers: BTreeSet<usize> = if z.layers.is_empty() {
+                (0..board.copper_count()).collect()
+            } else {
+                z.layers.iter().copied().collect()
+            };
+            for it in &items {
+                if it.layers.is_empty() || !it.layers.iter().any(|l| layers.contains(l)) {
+                    continue;
+                }
+                if shape_overlaps_polygon(&it.shape, &z.polygon) {
+                    items_out.push(format!("{} overlaps keepout zone '{}'", it.label, z.id));
+                    if items_out.len() >= 40 {
+                        break;
+                    }
+                }
+            }
+            if items_out.len() >= 40 {
+                break;
+            }
+        }
+        let ok = items_out.is_empty();
+        checks.push(DrcCheck {
+            name: "keepout".into(),
+            ok,
+            detail: if keepouts.is_empty() {
+                "no keepout zones defined".into()
+            } else if ok {
+                format!("{} keepout zone(s) clear of copper", keepouts.len())
+            } else {
+                format!("{} copper item(s) overlap keepout zones", items_out.len())
+            },
+            items: items_out,
+        });
+    }
+
+    // 9. Drill hole clearance (PTH/NPTH pad holes and via holes vs copper + each other)
     {
         struct Hole {
             x: f64,
@@ -519,8 +579,10 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
             if p.smd || p.drill_mm <= 0.0 {
                 continue;
             }
-            let net_key = if p.net.is_empty() || !p.plated {
+            let net_key = if !p.plated {
                 format!("__npth_{}_{}", p.reference, p.number)
+            } else if p.net.is_empty() {
+                format!("__nc_pad_{}_{}", p.reference, p.number)
             } else {
                 p.net.clone()
             };
@@ -600,7 +662,7 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
         });
     }
 
-    // 9. Board edge clearance for tracks and vias
+    // 10. Board edge clearance for tracks and vias
     {
         let mut items_out = Vec::new();
         if outline.len() >= 3 {

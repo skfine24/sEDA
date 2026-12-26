@@ -125,30 +125,7 @@ pub fn build_bom(project: &Project, library: &Library, opts: &BomOptions) -> Bom
         } else {
             sym.value.clone()
         };
-        if part.mpn.trim().is_empty() {
-            let sev = if opts.require_verified { "error" } else { "warning" };
-            push_issue(
-                sev,
-                "missing_mpn",
-                format!("{} ({}) has no MPN", sym.reference, part.id),
-                &mut issues,
-            );
-        }
         let verified = part.sourcing_verified();
-        if !verified {
-            let sev = if opts.require_verified { "error" } else { "warning" };
-            push_issue(
-                sev,
-                "unverified_sourcing",
-                format!(
-                    "{} ({}) MPN '{}' has no verified DigiKey stock/price entry",
-                    sym.reference,
-                    part.id,
-                    if part.mpn.is_empty() { part.id.as_str() } else { part.mpn.as_str() }
-                ),
-                &mut issues,
-            );
-        }
         let key = (part.mpn.clone(), value.clone(), package.clone(), footprint_id.clone());
         let acc = groups.entry(key).or_insert_with(|| Acc {
             value: value.clone(),
@@ -225,6 +202,38 @@ pub fn build_bom(project: &Project, library: &Library, opts: &BomOptions) -> Bom
     });
     for (i, row) in rows.iter_mut().enumerate() {
         row.item = i + 1;
+    }
+    // Report missing MPN / unverified sourcing once per grouped BOM row.
+    for row in &rows {
+        let refs: Vec<String> = row
+            .refs
+            .iter()
+            .chain(row.dnp_refs.iter())
+            .cloned()
+            .collect();
+        let ref_list = refs.join(" ");
+        let sev = if opts.require_verified { "error" } else { "warning" };
+        if row.mpn.trim().is_empty() {
+            push_issue(
+                sev,
+                "missing_mpn",
+                format!("{} ({}) has no MPN", ref_list, row.part_id),
+                &mut issues,
+            );
+        }
+        if !row.sourcing_verified {
+            push_issue(
+                sev,
+                "unverified_sourcing",
+                format!(
+                    "{} ({}) MPN '{}' has no verified DigiKey stock/price entry",
+                    ref_list,
+                    row.part_id,
+                    if row.mpn.is_empty() { row.part_id.as_str() } else { row.mpn.as_str() }
+                ),
+                &mut issues,
+            );
+        }
     }
 
     issues.sort_by(|a, b| a.severity.cmp(&b.severity).then(a.code.cmp(&b.code)).then(a.message.cmp(&b.message)));

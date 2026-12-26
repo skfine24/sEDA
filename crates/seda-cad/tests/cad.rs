@@ -1,6 +1,6 @@
 use seda_cad::{
-    add_track, add_via, collect_pads, import_spcb_plans, move_footprint, run_drc, set_outline_rect,
-    sync_board,
+    add_board_footprint, add_track, add_via, add_zone, collect_pads, import_spcb_plans,
+    move_footprint, run_drc, set_outline_rect, sync_board,
 };
 use seda_core::{LabelKind, NetLabel, Point2, Project, SchSymbol, Side};
 use seda_library::Library;
@@ -160,6 +160,103 @@ fn drc_hole_clearance_detects_foreign_track_near_via_hole() {
     assert!(hole_bad.items.iter().any(|i| i.contains("via hole")), "{:?}", hole_bad.items);
     // Reject invalid via drill >= diameter too.
     assert!(add_via(&mut project, "N1", 25.0, 25.0, Some(0.5), Some(0.5)).is_err());
+}
+
+#[test]
+fn board_only_mounting_hole_survives_sync_and_checks_hole_clearance() {
+    let lib = Library::builtin();
+    let mut project = two_connector_project(&lib);
+    sync_board(&mut project, &lib);
+    move_footprint(&mut project, "J1", Some(10.0), Some(10.0), Some(0.0), None, None).unwrap();
+    move_footprint(&mut project, "J2", Some(30.0), Some(10.0), Some(0.0), None, None).unwrap();
+    add_track(
+        &mut project,
+        "N1",
+        "F.Cu",
+        Some(0.25),
+        vec![Point2::new(10.0, 7.46), Point2::new(30.0, 7.46)],
+    )
+    .unwrap();
+    let reference = add_board_footprint(
+        &mut project,
+        &lib,
+        "MountingHole_3.2mm",
+        Some("H1"),
+        50.0,
+        30.0,
+        0.0,
+        None,
+        true,
+    )
+    .unwrap();
+    assert_eq!(reference, "H1");
+    let h1 = project.board.footprints.iter().find(|f| f.reference == "H1").unwrap();
+    assert!(h1.board_only && h1.locked);
+    assert_eq!(h1.pads.len(), 1);
+    assert!(!h1.pads[0].smd && !h1.pads[0].plated);
+    assert!(h1.pads[0].layers.is_empty(), "NPTH pad must not have copper layers");
+    // Sync from schematic keeps the board-only footprint.
+    let report = sync_board(&mut project, &lib);
+    assert!(project.board.footprints.iter().any(|f| f.reference == "H1"));
+    assert!(!report.removed.contains(&"H1".to_string()));
+    let clean = run_drc(&project, &lib);
+    assert!(clean.ok, "{:?}", clean.checks.iter().filter(|c| !c.ok).collect::<Vec<_>>());
+    // Auto reference for a second mounting hole.
+    let h2 = add_board_footprint(&mut project, &lib, "MountingHole_3.2mm", None, 55.0, 30.0, 0.0, None, false).unwrap();
+    assert_eq!(h2, "H2");
+    // Foreign copper too close to H1 hole (radius 1.6): 1.9 - 1.6 - 0.125 = 0.175 < 0.25.
+    add_track(
+        &mut project,
+        "OTHER",
+        "F.Cu",
+        Some(0.25),
+        vec![Point2::new(45.0, 31.9), Point2::new(55.0, 31.9)],
+    )
+    .unwrap();
+    let bad = run_drc(&project, &lib);
+    assert!(!bad.ok);
+    let hole = bad.checks.iter().find(|c| c.name == "hole_clearance").unwrap();
+    assert!(!hole.ok, "{}", hole.detail);
+    assert!(hole.items.iter().any(|i| i.contains("H1")), "{:?}", hole.items);
+    // Adding a duplicate reference is rejected.
+    assert!(add_board_footprint(&mut project, &lib, "MountingHole_3.2mm", Some("H1"), 5.0, 5.0, 0.0, None, false).is_err());
+}
+
+#[test]
+fn drc_keepout_zone_flags_copper() {
+    let lib = Library::builtin();
+    let mut project = two_connector_project(&lib);
+    sync_board(&mut project, &lib);
+    move_footprint(&mut project, "J1", Some(10.0), Some(10.0), Some(0.0), None, None).unwrap();
+    move_footprint(&mut project, "J2", Some(30.0), Some(10.0), Some(0.0), None, None).unwrap();
+    add_track(
+        &mut project,
+        "N1",
+        "F.Cu",
+        Some(0.25),
+        vec![Point2::new(10.0, 7.46), Point2::new(30.0, 7.46)],
+    )
+    .unwrap();
+    let rect = vec![
+        Point2::new(18.0, 6.0),
+        Point2::new(24.0, 6.0),
+        Point2::new(24.0, 9.0),
+        Point2::new(18.0, 9.0),
+    ];
+    add_zone(&mut project, "", vec!["F.Cu".into()], false, None, rect.clone()).unwrap();
+    let with_zone = run_drc(&project, &lib);
+    assert!(with_zone.ok, "{:?}", with_zone.checks.iter().filter(|c| !c.ok).collect::<Vec<_>>());
+    assert!(with_zone.warnings.iter().any(|w| w.contains("zone")));
+    let kz = run_drc(&project, &lib);
+    let kcheck = kz.checks.iter().find(|c| c.name == "keepout").unwrap();
+    assert!(kcheck.ok, "{}", kcheck.detail);
+    // Add a keepout over the N1 track: copper track overlaps it.
+    add_zone(&mut project, "", vec!["F.Cu".into()], true, None, rect).unwrap();
+    let bad = run_drc(&project, &lib);
+    assert!(!bad.ok);
+    let kbad = bad.checks.iter().find(|c| c.name == "keepout").unwrap();
+    assert!(!kbad.ok, "{}", kbad.detail);
+    assert!(kbad.items.iter().any(|i| i.contains("keepout")), "{:?}", kbad.items);
 }
 
 #[test]

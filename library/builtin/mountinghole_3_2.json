@@ -1,0 +1,40 @@
+{
+  "schema": "seda-part/1",
+  "id": "MountingHole_3.2mm",
+  "name": "Mounting hole 3.2 mm NPTH",
+  "category": "Mechanical",
+  "description": "3.2 mm non-plated mounting hole with 4.2 mm courtyard (board-only footprint, no schematic symbol)",
+  "mpn": "",
+  "manufacturer": "",
+  "datasheet": "",
+  "lifecycle": "",
+  "ref_prefix": "H",
+  "in_bom": false,
+  "on_board": true,
+  "tags": ["mounting-hole", "npth", "mechanical", "hole"],
+  "symbol": {
+    "body_rect": [0.0, 0.0, 0.0, 0.0],
+    "units": 1,
+    "pins": []
+  },
+  "footprints": [
+    {
+      "id": "MountingHole_3.2mm",
+      "package": "NPTH-3.2mm",
+      "description": "3.2 mm NPTH mounting hole",
+      "default": true,
+      "pads": [
+        {"number": "", "name": "", "x": 0.0, "y": 0.0, "width": 3.2, "height": 3.2, "shape": "circle", "smd": false, "drill_mm": 3.2, "plated": false}
+      ],
+      "courtyard": [
+        {"x": -2.1, "y": -2.1},
+        {"x": 2.1, "y": -2.1},
+        {"x": 2.1, "y": 2.1},
+        {"x": -2.1, "y": 2.1}
+      ],
+      "height_mm": 0.0
+    }
+  ],
+  "default_footprint": "MountingHole_3.2mm",
+  "sourcing": []
+}

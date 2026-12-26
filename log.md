@@ -95,3 +95,52 @@
     ERC 0/0, `board sync` 16-pad J1 with VBUS/GND on mapped pads, native DRC pre-route fails only
     connectivity, `seda route --place --grid 0.15 --passes 12 --drc` -> 3/3 nets, 13 tracks,
     0 vias, native DRC pass, KiCad 10.0.9 DRC errors 0 / unconnected 0 / parity 0.
+
+## 2026-12-26 — Improvement pass 2 (v0.3.0): board-only mounting holes, KiCad zone/keepout export, DRC keepout + optimize+place, BOM issue grouping
+
+- **Summary:**
+  - Library: added `MountingHole_3.2mm` (board-only NPTH footprint, no schematic pins, not in
+    BOM; pad layers empty, drill 3.2 mm). Built-in parts now 11.
+  - PCB CAD: `BoardFootprint.board_only` flag; new `add_board_footprint` (`seda board
+    add-footprint --part ID [--ref H1] --x --y [--rotation] [--side] [--lock]`, MCP
+    `seda_board_add_footprint`). `board sync` preserves board-only footprints and rejects
+    reference collisions. NPTH pads are exported as `np_thru_hole` without pintype, no copper
+    flashes, and appear in `NPTH.drl`.
+  - KiCad export: zones and keepouts are now written to `.kicad_pcb` as unfilled KiCad zone
+    blocks (one per layer, copper zone with net/clearance/fill settings, keepout with
+    `(keepout (tracks not_allowed) ...)`); warning updated to require KiCad refill. Zone nets
+    are added to the net table.
+  - Native DRC: added `keepout` check (copper primitives overlapping keepout polygons on their
+    layers). Copper-zone fill remains unaudited (warning). NPTH hole net keys now match pad
+    item keys for plated empty-net pads.
+  - Routing: `seda route --optimize --place` is now supported: placement step runs
+    `spcb plan --stage place` into `out/plans/place`, imports placement, re-exports the placed
+    work board, then runs `spcb optimize`; report gains `placement_step` (`ok` + raw exit code +
+    plan path + import report) and mode `optimize+place`.
+  - BOM: missing-MPN and unverified-sourcing issues are aggregated once per grouped BOM row
+    (reference list in the message) instead of once per symbol.
+  - Workspace version bumped to 0.3.0; README updated (library, PCB CAD/DRC, zones, routing,
+    MCP tools 37, validation, limitations).
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `library/builtin/mountinghole_3_2.json`, `crates/seda-core/src/model.rs`,
+  `crates/seda-library/src/builtin.rs`, `crates/seda-library/tests/library.rs`,
+  `crates/seda-cad/src/lib.rs`, `crates/seda-cad/src/drc.rs`,
+  `crates/seda-cad/tests/cad.rs`, `crates/seda-kicad/src/lib.rs`,
+  `crates/seda-kicad/tests/kicad.rs`, `crates/seda-bom/src/lib.rs`,
+  `crates/seda-cli/src/main.rs`, `crates/seda-cli/src/ops.rs`,
+  `crates/seda-cli/src/mcp.rs`, `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 30 tests pass (core 4, library 3, schematic 4, BOM 2, CAD 7,
+    KiCad 2, Gerber 2, skills 3, CLI/MCP/serve 3).
+  - Blinky copy + H1 mounting hole + B.Cu GND copper zone + two-layer keepout:
+    `board check` passes all checks (incl. `keepout`, `hole_clearance` with 4 holes); saved
+    `.kicad_pcb` contains `(zone`, `(keepout`, `np_thru_hole`; KiCad 10.0.9 DRC 0 errors /
+    0 unconnected / 0 parity (warnings only: 8 lib_footprint_issues + 2 silk_over_copper);
+    `spcb inspect` parses 8 footprints, 23 pads, 4 nets, 3 zone blocks, 1 via.
+  - `seda route --optimize --place --grid 0.25 --passes 10 --drc` on fresh blinky copy: exit 0
+    (`ok: true`, mode `optimize+place`), placement step produced/imported placement (2 moves;
+    raw placement plan exit 2 due placement-only connectivity check, `placement_step.ok=true`),
+    optimizer routed 4/4 nets (13 tracks, 1 via), native DRC pass, KiCad DRC ok.
+- **Known limitations:** native Gerber still does not fill zones; KiCad export zones are
+  unfilled and need KiCad refill; mounting-hole footprints are board-only (not in schematic/BOM);
+  bottom-side arbitrary rotations still need broader validation.

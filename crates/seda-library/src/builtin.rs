@@ -13,5 +13,6 @@ pub const BUILTIN_FILES: &[(&str, &str)] = &[
     ("attiny85.json", include_str!("../../../library/builtin/attiny85.json")),
     ("stm32f103c8t6.json", include_str!("../../../library/builtin/stm32f103c8t6.json")),
     ("usb_c_16p.json", include_str!("../../../library/builtin/usb_c_16p.json")),
+    ("mountinghole_3_2.json", include_str!("../../../library/builtin/mountinghole_3_2.json")),
     ("pwr_flag.json", include_str!("../../../library/builtin/pwr_flag.json")),
 ];

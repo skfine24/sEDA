@@ -113,6 +113,11 @@ pub fn write_kicad_pcb(
             net_names.insert(v.net.clone());
         }
     }
+    for z in &board.zones {
+        if !z.net.is_empty() {
+            net_names.insert(z.net.clone());
+        }
+    }
     let mut net_ids: BTreeMap<String, usize> = BTreeMap::new();
     for (i, n) in net_names.iter().enumerate() {
         net_ids.insert(n.clone(), i + 1);
@@ -310,7 +315,9 @@ pub fn write_kicad_pcb(
             if net_id != 0 {
                 let _ = writeln!(s, "\t\t\t(net {} \"{}\")", net_id, escape_sexpr(&net));
             }
-            let _ = writeln!(s, "\t\t\t(pintype \"passive\")");
+            if pad_kind != "np_thru_hole" {
+                let _ = writeln!(s, "\t\t\t(pintype \"passive\")");
+            }
             let _ = writeln!(
                 s,
                 "\t\t\t(uuid \"{}\")",
@@ -376,9 +383,68 @@ pub fn write_kicad_pcb(
             );
         }
     }
+    // Zones: exported as unfilled KiCad zone outlines/keepouts (KiCad must refill
+    // copper zones before manufacturing; native Gerber export does not fill them).
     if !board.zones.is_empty() {
+        for z in &board.zones {
+            let layers: Vec<usize> = if z.layers.is_empty() {
+                (0..count).collect()
+            } else {
+                z.layers.clone()
+            };
+            for layer_idx in layers {
+                let Some(layer_name) = board.layer_name(layer_idx).map(|s| s.to_string()) else {
+                    continue;
+                };
+                let net_id = net_ids.get(&z.net).copied().unwrap_or(0);
+                let _ = writeln!(s, "\t(zone");
+                let _ = writeln!(s, "\t\t(net {})", if z.keepout { 0 } else { net_id });
+                let _ = writeln!(
+                    s,
+                    "\t\t(net_name \"{}\")",
+                    if z.keepout { String::new() } else { escape_sexpr(&z.net) }
+                );
+                let _ = writeln!(s, "\t\t(layer \"{}\")", layer_name);
+                let _ = writeln!(
+                    s,
+                    "\t\t(uuid \"{}\")",
+                    uuid_for(&format!("zone:{}:{}:{}:{}", project.name, z.id, layer_idx, layer_name))
+                );
+                let _ = writeln!(s, "\t\t(hatch edge 0.5)");
+                if z.keepout {
+                    let _ = writeln!(s, "\t\t(connect_pads\n\t\t\t(clearance 0)\n\t\t)");
+                    let _ = writeln!(s, "\t\t(min_thickness 0.25)");
+                    let _ = writeln!(
+                        s,
+                        "\t\t(keepout\n\t\t\t(tracks not_allowed)\n\t\t\t(vias not_allowed)\n\t\t\t(pads not_allowed)\n\t\t\t(copperpour not_allowed)\n\t\t\t(footprints allowed)\n\t\t)"
+                    );
+                    let _ = writeln!(s, "\t\t(fill\n\t\t\t(thermal_gap 0.5)\n\t\t\t(thermal_bridge_width 0.5)\n\t\t\t(island_removal_mode 0)\n\t\t)");
+                } else {
+                    let _ = writeln!(
+                        s,
+                        "\t\t(connect_pads yes\n\t\t\t(clearance {})\n\t\t)",
+                        fmt_num(z.clearance_mm)
+                    );
+                    let _ = writeln!(s, "\t\t(min_thickness 0.25)");
+                    let _ = writeln!(
+                        s,
+                        "\t\t(fill yes\n\t\t\t(thermal_gap 0.5)\n\t\t\t(thermal_bridge_width 0.5)\n\t\t\t(island_removal_mode 0)\n\t\t)"
+                    );
+                }
+                let _ = writeln!(s, "\t\t(polygon");
+                let pts: String = z
+                    .polygon
+                    .iter()
+                    .map(|p| format!("(xy {} {})", fmt_num(p.x), fmt_num(p.y)))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let _ = writeln!(s, "\t\t\t(pts\n\t\t\t\t{}\n\t\t\t)", pts);
+                let _ = writeln!(s, "\t\t)");
+                let _ = writeln!(s, "\t)");
+            }
+        }
         warnings.push(format!(
-            "{} zone(s) are not exported to .kicad_pcb in this build (native zone fill is not implemented)",
+            "{} zone(s) exported to .kicad_pcb as unfilled outlines/keepouts; refill zones in KiCad before manufacturing (native Gerber export does not fill zones)",
             board.zones.len()
         ));
     }

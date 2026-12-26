@@ -533,6 +533,10 @@ pub struct BoardFootprint {
     pub model: Option<String>,
     #[serde(default = "default_true")]
     pub silk_ref: bool,
+    /// True for mechanical board-only footprints (e.g. mounting holes) that are
+    /// added directly on the PCB and have no schematic symbol.
+    #[serde(default)]
+    pub board_only: bool,
 }
 
 impl BoardFootprint {

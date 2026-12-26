@@ -13,8 +13,9 @@ use crate::ops;
 use crate::project::{load_library, load_project, safe_stem, save_project, ProjectCtx};
 use seda_bom::{bom_to_csv, build_bom, BomOptions};
 use seda_cad::{
-    add_board_text, add_track, add_via, add_zone, move_footprint, render_board_svg,
-    remove_track, remove_via, run_drc, set_copper_layers, set_outline_rect, sync_board,
+    add_board_footprint, add_board_text, add_track, add_via, add_zone, move_footprint,
+    render_board_svg, remove_track, remove_via, run_drc, set_copper_layers, set_outline_rect,
+    sync_board,
 };
 use seda_core::Project;
 use seda_gerber::export_gerber;
@@ -194,6 +195,20 @@ fn tools() -> Value {
             }), &["reference"])
         },
         {
+            "name": "seda_board_add_footprint",
+            "description": "Add a board-only library footprint without a schematic symbol (e.g. MountingHole_3.2mm NPTH).",
+            "inputSchema": schema(json!({
+                "project": project,
+                "part": {"type": "string"},
+                "reference": {"type": "string"},
+                "x": {"type": "number"},
+                "y": {"type": "number"},
+                "rotation": {"type": "number"},
+                "side": {"type": "string", "enum": ["top", "bottom"]},
+                "locked": {"type": "boolean"}
+            }), &["part", "x", "y"])
+        },
+        {
             "name": "seda_board_add_track",
             "description": "Add a manual track/polyline on a copper layer. Points: \"x,y;x,y;...\".",
             "inputSchema": schema(json!({
@@ -252,7 +267,7 @@ fn tools() -> Value {
         },
         {
             "name": "seda_board_check",
-            "description": "Run native cross-platform PCB DRC (outline, courtyard, clearance, width, via size, hole clearance, connectivity, board edge).",
+            "description": "Run native cross-platform PCB DRC (outline, courtyard, clearance, width, via size, keepout, hole clearance, connectivity, board edge).",
             "inputSchema": schema(json!({"project": project, "strict": {"type": "boolean"}}), &[])
         },
         {
@@ -612,6 +627,34 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                 bool_arg(args, "locked"),
             )?;
             Ok(ok_result(finish(&mut ctx, json!({"ok": true, "reference": reference}), true)?))
+        }
+        "seda_board_add_footprint" => {
+            let (mut ctx, lib) = open(args)?;
+            let part = str_arg(args, "part").ok_or("missing part")?;
+            let x = num_arg(args, "x").ok_or("missing x")?;
+            let y = num_arg(args, "y").ok_or("missing y")?;
+            let side = match str_arg(args, "side").as_deref() {
+                Some(s) if s.eq_ignore_ascii_case("bottom") => Some(seda_core::Side::Bottom),
+                Some(s) if s.eq_ignore_ascii_case("top") => Some(seda_core::Side::Top),
+                Some(other) => return Err(format!("unknown side '{other}'")),
+                None => None,
+            };
+            let reference = add_board_footprint(
+                &mut ctx.project,
+                &lib,
+                &part,
+                str_arg(args, "reference").as_deref(),
+                x,
+                y,
+                num_arg(args, "rotation").unwrap_or(0.0),
+                side,
+                bool_arg(args, "locked").unwrap_or(false),
+            )?;
+            Ok(ok_result(finish(
+                &mut ctx,
+                json!({"ok": true, "reference": reference, "part_id": part, "board_only": true}),
+                true,
+            )?))
         }
         "seda_board_add_track" => {
             let (mut ctx, _) = open(args)?;

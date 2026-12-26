@@ -17,6 +17,7 @@ fn builtin_library_loads_and_lints_without_errors() {
         "ATtiny85-20SU",
         "STM32F103C8T6",
         "USB_C_16P",
+        "MountingHole_3.2mm",
         "PWR_FLAG",
     ] {
         assert!(lib.get(id).is_some(), "missing builtin part {id}");
@@ -51,6 +52,14 @@ fn search_and_pin_pad_mapping() {
     assert_eq!(ufp.pads.len(), 16);
     assert_eq!(ufp.pads_for_pin("2"), vec!["3", "4"]);
     assert_eq!(ufp.pads_for_pin("9"), vec!["13", "14", "15", "16"]);
+    // Board-only mechanical mounting hole: NPTH pad, no schematic pins, not in BOM.
+    let hole = lib.get("MountingHole_3.2mm").unwrap();
+    assert!(hole.on_board && !hole.in_bom);
+    assert!(hole.symbol.pins.is_empty());
+    let hfp = hole.default_footprint().unwrap();
+    assert_eq!(hfp.pads.len(), 1);
+    assert!(!hfp.pads[0].smd && !hfp.pads[0].plated && hfp.pads[0].drill_mm == 3.2);
+    assert!(lib.lint().iter().all(|i| i.part_id != "MountingHole_3.2mm"));
 }
 
 #[test]

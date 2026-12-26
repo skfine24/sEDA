@@ -134,7 +134,77 @@ pub fn instantiate_footprint(
         height_mm: def.height_mm,
         model: def.model.clone(),
         silk_ref: true,
+        board_only: false,
     }
+}
+
+/// Add a board-only footprint from the library (no schematic symbol required),
+/// e.g. an NPTH mounting hole. The reference is auto-assigned from the part's
+/// reference prefix when omitted.
+#[allow(clippy::too_many_arguments)]
+pub fn add_board_footprint(
+    project: &mut Project,
+    library: &Library,
+    part_id: &str,
+    reference: Option<&str>,
+    x: f64,
+    y: f64,
+    rotation: f64,
+    side: Option<Side>,
+    locked: bool,
+) -> Result<String, String> {
+    let part = library
+        .get(part_id)
+        .ok_or_else(|| format!("unknown library part '{part_id}'"))?;
+    if !part.on_board {
+        return Err(format!("part '{part_id}' is not a board part (on_board=false)"));
+    }
+    let def = part
+        .default_footprint()
+        .ok_or_else(|| format!("part '{part_id}' has no footprint"))?;
+    if !(x.is_finite() && y.is_finite() && rotation.is_finite()) {
+        return Err("position/rotation must be finite".into());
+    }
+    let reference = match reference {
+        Some(r) if !r.trim().is_empty() => r.trim().to_string(),
+        _ => {
+            let prefix = if part.ref_prefix.trim().is_empty() { "H" } else { part.ref_prefix.as_str() };
+            let mut max_n = 0u64;
+            for fp in &project.board.footprints {
+                if let Some(rest) = fp.reference.strip_prefix(prefix) {
+                    if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
+                        if let Ok(n) = rest.parse::<u64>() {
+                            max_n = max_n.max(n);
+                        }
+                    }
+                }
+            }
+            format!("{prefix}{}", max_n + 1)
+        }
+    };
+    if project.board.footprints.iter().any(|f| f.reference == reference) {
+        return Err(format!("footprint reference '{reference}' already exists on the board"));
+    }
+    let sym = SchSymbol {
+        id: format!("board-only:{reference}"),
+        part_id: part.id.clone(),
+        reference: reference.clone(),
+        value: part.name.clone(),
+        footprint_id: def.id.clone(),
+        x,
+        y,
+        rotation,
+        unit: 1,
+        dnp: false,
+        locked,
+    };
+    let side = side.unwrap_or(Side::Top);
+    let mut fp = instantiate_footprint(&sym, part, def, project.board.copper_count(), side, x, y);
+    fp.board_only = true;
+    fp.id = seda_core::stable_id(&format!("bp:{}:{}:{}", project.name, reference, project.board.footprints.len()));
+    fp.locked = locked;
+    project.board.footprints.push(fp);
+    Ok(reference)
 }
 
 /// Rebuild board footprint snapshots from the schematic, preserving existing
@@ -179,11 +249,23 @@ pub fn sync_board(project: &mut Project, library: &Library) -> BoardSyncReport {
                 .push(format!("{}: duplicate reference; only the first symbol is synced", sym.reference));
             continue;
         }
+        if project
+            .board
+            .footprints
+            .iter()
+            .any(|f| f.reference == sym.reference && f.board_only)
+        {
+            report.warnings.push(format!(
+                "{}: reference collides with a board-only footprint; schematic symbol not synced",
+                sym.reference
+            ));
+            continue;
+        }
         if let Some(existing) = project
             .board
             .footprints
             .iter_mut()
-            .find(|f| f.reference == sym.reference)
+            .find(|f| f.reference == sym.reference && !f.board_only)
         {
             let side = existing.side;
             let pads = def
@@ -247,9 +329,14 @@ pub fn sync_board(project: &mut Project, library: &Library) -> BoardSyncReport {
     project
         .board
         .footprints
-        .retain(|fp| wanted.contains(&fp.reference));
+        .retain(|fp| wanted.contains(&fp.reference) || fp.board_only);
     for old in old_refs {
-        if !wanted.contains(&old) {
+        let kept_board_only = project
+            .board
+            .footprints
+            .iter()
+            .any(|f| f.reference == old && f.board_only);
+        if !wanted.contains(&old) && !kept_board_only {
             report.removed.push(old);
         }
     }

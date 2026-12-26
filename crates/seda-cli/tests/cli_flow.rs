@@ -95,6 +95,20 @@ fn full_headless_workflow_from_schematic_to_gerber() {
     let (code, drc, _) = run(Some(&project), &["board", "check"]);
     assert_eq!(code, 0, "native DRC should pass: {drc}");
     assert_eq!(drc["ok"], true);
+    assert!(drc["checks"].as_array().unwrap().iter().any(|c| c["name"] == "keepout"));
+
+    // Board-only NPTH mounting hole (no schematic symbol, survives save).
+    let (code, hole, _) = run(
+        Some(&project),
+        &["board", "add-footprint", "--part", "MountingHole_3.2mm", "--ref", "H1", "--x", "55", "--y", "35", "--lock"],
+    );
+    assert_eq!(code, 0, "{hole}");
+    assert_eq!(hole["board_only"], true);
+    let (code, bd, _) = run(Some(&project), &["board", "describe"]);
+    assert_eq!(code, 0);
+    let h1 = bd["footprints"].as_array().unwrap().iter().find(|f| f["reference"] == "H1").unwrap();
+    assert_eq!(h1["board_only"], true);
+    assert_eq!(h1["pads"][0]["plated"], false);
 
     // Render + save + derived artifacts.
     let board_svg = project.join("out").join("board.svg");
@@ -121,7 +135,9 @@ fn full_headless_workflow_from_schematic_to_gerber() {
     let native: Value = serde_json::from_str(&std::fs::read_to_string(project.join("flow.seda.json")).unwrap()).unwrap();
     assert_eq!(native["schema"], "seda/1");
     assert_eq!(native["board"]["footprints"][1]["locked"], true);
-    assert!(std::fs::read_to_string(project.join("flow.kicad_pcb")).unwrap().contains("(locked yes)"));
+    let flow_pcb = std::fs::read_to_string(project.join("flow.kicad_pcb")).unwrap();
+    assert!(flow_pcb.contains("(locked yes)"));
+    assert!(flow_pcb.contains("np_thru_hole"), "mounting hole must export as NPTH pad");
 
     // Gerber export
     let gerber_dir = project.join("out").join("gerbers");
@@ -196,6 +212,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         "seda_board_sync",
         "seda_board_add_track",
         "seda_board_add_zone",
+        "seda_board_add_footprint",
         "seda_schematic_move",
         "seda_board_check",
         "seda_route",
