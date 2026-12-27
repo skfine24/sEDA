@@ -71,6 +71,19 @@
   .waiver-row { display:flex; gap:4px; align-items:center; font-size:11px; padding:2px 0; border-bottom:1px dashed #21262d; }
   .waiver-row span { flex:1; min-width:0; word-break:break-word; }
   details#rules-box h3 { margin:8px 0 4px; }
+  #check-view { font-size:11px; }
+  .check-summary { margin-bottom:5px; font-size:11px; color:var(--muted); }
+  .chk-row { padding:4px 0; border-bottom:1px dashed #21262d; }
+  .chk-head { display:flex; gap:5px; align-items:center; flex-wrap:wrap; }
+  .badge { padding:0 5px; border-radius:8px; font-size:10px; font-weight:700; }
+  .badge.ok { background:#12361f; color:var(--ok); }
+  .badge.err { background:#3a1d1d; color:var(--err); }
+  .chk-detail { color:var(--muted); word-break:break-word; }
+  .chk-items { margin:3px 0 0 8px; padding:0; list-style:none; }
+  .chk-items li { margin:2px 0; display:flex; gap:4px; align-items:flex-start; }
+  .chk-items li span { flex:1; min-width:0; word-break:break-word; color:#ffb4ad; }
+  .waive-btn { font-size:10px; padding:1px 5px; flex:none; }
+  .chk-waived { color:var(--muted); font-size:11px; margin-top:4px; word-break:break-word; }
 </style>
 </head>
 <body>
@@ -180,6 +193,7 @@
       <h3>Inspect</h3>
       <pre id="info">loading...</pre>
       <h3>Check Result</h3>
+      <div id="check-view"></div>
       <pre id="check-result">not run</pre>
     </aside>
     <section id="ai-panel">
@@ -1405,17 +1419,119 @@ async function syncBoard() {
 async function saveNow() {
   await command({ cmd: 'save' }, 'saved native + KiCad files');
 }
+function statusBadge(ok, okText, errText) {
+  const b = document.createElement('span');
+  b.className = 'badge ' + (ok ? 'ok' : 'err');
+  b.textContent = ok ? (okText || 'PASS') : (errText || 'FAIL');
+  return b;
+}
+function renderDrcCheckView(drc) {
+  const view = document.getElementById('check-view');
+  if (!view) return;
+  view.innerHTML = '';
+  if (!drc) return;
+  const summary = document.createElement('div');
+  summary.className = 'check-summary';
+  summary.appendChild(statusBadge(!!drc.ok, 'DRC PASS', 'DRC FAIL'));
+  const sum = document.createElement('span');
+  sum.textContent = ' ' + (drc.errors || 0) + ' failed check(s), ' + (drc.waived_count || 0) + ' waived item(s)';
+  summary.appendChild(sum);
+  view.appendChild(summary);
+  for (const c of drc.checks || []) {
+    const row = document.createElement('div');
+    row.className = 'chk-row';
+    const head = document.createElement('div');
+    head.className = 'chk-head';
+    head.appendChild(statusBadge(!!c.ok, 'PASS', 'FAIL'));
+    const name = document.createElement('strong');
+    name.textContent = c.name || '';
+    head.appendChild(name);
+    const det = document.createElement('span');
+    det.className = 'chk-detail';
+    det.textContent = c.detail || '';
+    head.appendChild(det);
+    row.appendChild(head);
+    if (c.items && c.items.length) {
+      const ul = document.createElement('ul');
+      ul.className = 'chk-items';
+      for (const item of c.items) {
+        const li = document.createElement('li');
+        const s = document.createElement('span');
+        s.textContent = item;
+        const wb = document.createElement('button');
+        wb.className = 'waive-btn';
+        wb.textContent = 'Waive';
+        wb.title = 'Add an audited DRC waiver for this item';
+        wb.addEventListener('click', () => waiveDrcItem(c.name, item));
+        li.appendChild(s);
+        li.appendChild(wb);
+        ul.appendChild(li);
+      }
+      row.appendChild(ul);
+    }
+    view.appendChild(row);
+  }
+  if (drc.waived && drc.waived.length) {
+    const w = document.createElement('div');
+    w.className = 'chk-waived';
+    w.textContent = 'Waived: ' + drc.waived.map(x => x.check + ' [' + (x.waiver_id || '') + ']' + (x.reason ? ' ' + x.reason : '')).join('; ');
+    view.appendChild(w);
+  }
+}
+function renderErcCheckView(erc) {
+  const view = document.getElementById('check-view');
+  if (!view) return;
+  view.innerHTML = '';
+  if (!erc) return;
+  const summary = document.createElement('div');
+  summary.className = 'check-summary';
+  summary.appendChild(statusBadge(!!erc.ok, 'ERC PASS', 'ERC FAIL'));
+  const sum = document.createElement('span');
+  sum.textContent = ' ' + (erc.errors || 0) + ' error(s), ' + (erc.warnings || 0) + ' warning(s)';
+  summary.appendChild(sum);
+  view.appendChild(summary);
+  for (const v of erc.violations || []) {
+    const row = document.createElement('div');
+    row.className = 'chk-row';
+    const head = document.createElement('div');
+    head.className = 'chk-head';
+    head.appendChild(statusBadge(v.severity !== 'error', 'warn', 'err'));
+    const t = document.createElement('span');
+    t.textContent = '[' + (v.code || '') + '] ' + (v.message || '');
+    head.appendChild(t);
+    row.appendChild(head);
+    view.appendChild(row);
+  }
+}
+async function waiveDrcItem(checkName, item) {
+  const reason = prompt('Reason for waiving this DRC item:\n' + item, '');
+  if (reason === null) return;
+  const res = await api('/api/command', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cmd: 'waiver_add', check: checkName, contains: item, reason })
+  });
+  if (!res.ok) {
+    setStatus('waive failed: ' + (res.error || 'error'));
+    return;
+  }
+  setStatus('waiver added (' + res.id + ')');
+  await refresh();
+  await checkDrc();
+}
 async function checkDrc() {
   setStatus('running DRC...');
   if (tab === 'pcb') {
     const res = await api('/api/command', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cmd: 'check' }) });
     document.getElementById('check-result').textContent = JSON.stringify(res, null, 2);
+    renderDrcCheckView(res.drc);
     setStatus(res.ok ? 'native PCB DRC passed' : 'native PCB DRC reported errors');
     updateInfo();
   } else {
     await refresh();
     const erc = state ? state.schematic.erc : null;
     document.getElementById('check-result').textContent = JSON.stringify(erc, null, 2);
+    renderErcCheckView(erc);
     setStatus(erc && erc.ok ? 'ERC passed' : 'ERC reported errors');
   }
 }

@@ -756,3 +756,31 @@
   net outline area (overlapping courtyards/board cutouts not clipped); net track length is
   plain 2D segment sum (no impedance/delay/length-matching rules); DRC summary in stats is
   computed live per call.
+
+## 2026-12-27 — Build 19 (v0.1.19): Web UI formatted DRC/ERC result view with click-to-waive
+
+- **Version:** `0.1.19` (build 19).
+- **Summary:**
+  - Web UI: new `#check-view` rendered above the raw JSON in Check Result. `checkDrc()` now
+    calls `renderDrcCheckView` (summary badge DRC PASS/FAIL + failed check/waived counts; one
+    row per check with PASS/FAIL badge, name, detail; failing items list with per-item
+    **Waive** buttons) and `renderErcCheckView` (ERC PASS/FAIL badge, error/warning counts,
+    `[code] message` rows with warn/err badges). Waived items audit line shows
+    `check [waiver_id] reason`.
+  - `waiveDrcItem(checkName, item)` prompts for a reason, posts `/api/command` `waiver_add`
+    with the full item text as `contains`, refreshes state (rules/waiver list) and re-runs DRC
+    so the item moves to the waived audit line; status reports the new waiver id.
+  - CSS for check rows/badges/items/waive buttons; safe DOM textContent rendering; raw JSON
+    remains in `#check-result`.
+  - README/log updated; version 0.1.19; tests 60.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cli/assets/editor.html`, `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 60 tests pass (HTTP serve test checks new editor markers
+    `check-view`, `renderDrcCheckView`, `renderErcCheckView`, `waiveDrcItem`, `waive-btn`;
+    existing waiver_add/waiver_remove HTTP paths covered there too). Editor JS `node --check`
+    passes. No headless browser run.
+- **Known limitations:** formatted view rendering/prompt flow is verified statically (no
+  browser test); bulk waiver creation uses the sidebar form/CLI/MCP; waiver `contains` stores
+  the full item string (exact substring match, robust to detail changes but brittle if DRC
+  message wording changes).

@@ -43,7 +43,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   checksums, plus two upload-ready archives: `gerbers.zip` (flat Gerber/Excellon files for the
   fab) and `package.zip` (every listed file + manifest, for archiving/hand-off).
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.18`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.19`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -585,6 +585,14 @@ and are cross-platform.
   buttons, plus an add form (check name input with datalist of all 15 check names and `*`,
   item substring, reason, **Add Waiver**). All rows use safe textContent rendering; fields are
   repopulated from state after every refresh/command.
+- **Formatted Check Result view**: clicking **DRC / ERC** renders a readable report above the
+  raw JSON (`#check-view`): a summary badge (DRC/ERC PASS or FAIL) with failed-check and waived
+  counts, one row per check (`PASS`/`FAIL` badge, check name, detail), and for failing checks an
+  item list where every violation has a **Waive** button. Clicking **Waive** asks for an audit
+  reason (`prompt`) and sends `/api/command` `waiver_add` with `check = check.name`,
+  `contains = <full item text>`, `reason`; on success the editor refreshes state/waiver list and
+  re-runs DRC automatically so the item moves into the `waived` audit line. ERC results list
+  `[code] message` rows with warn/err badges. Raw JSON remains in `#check-result`.
 - **AI Assistant panel** (right side, toggled by **AI Chat** in the header, open by default):
   shows readiness pill (`ready · <model>` or `not configured`), settings form (Base URL, Model
   with datalist + **Load models** button, Path, API key password field, temperature, timeout,
@@ -634,12 +642,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.18, build 18)
+cargo build --release        # target/release/seda(.exe) (v0.1.19, build 19)
 cargo test --workspace       # 60 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 18 = `0.1.18`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 19 = `0.1.19`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -674,6 +682,12 @@ cargo test --workspace       # 60 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.19 (build 19) Web UI formatted DRC/ERC result + click-to-waive validation:** `cargo
+  test` 60 tests pass. HTTP serve test asserts new editor HTML markers (`check-view`,
+  `renderDrcCheckView`, `renderErcCheckView`, `waiveDrcItem`, `waive-btn`); editor JS
+  `node --check` passes. The view uses existing `/api/command` `check` and `waiver_add`
+  commands (covered by the same HTTP test), then refreshes state and re-runs DRC; UI rendering
+  itself is verified statically (no headless browser in tests).
 - **v0.1.18 (build 18) board statistics / design-quality metrics validation:** `cargo test` 60
   tests pass. `seda-cad` test `board_stats_reports_net_lengths_and_layers` builds a 60×40 mm
   board with two connectors, a 20 mm F.Cu N1 track and a through via and checks: board layers 2,
@@ -855,8 +869,9 @@ cargo test --workspace       # 60 tests
   is endpoint-only (mid-track gaps are caught by clearance/connectivity); intentional stubs
   can be suppressed with audited DRC waivers (recorded in the report `waived` list), but
   waiver matching is substring-based rather than structured item ids (the Web UI sidebar can
-  edit rules and add/remove waivers, but has no DRC item picker yet). Tracks with an empty net
-  are treated as graphic copper and skipped.
+  edit rules, add/remove waivers, and waive individual DRC result items from the formatted
+  Check Result view with a prompted reason; bulk waivers are still done via the add form,
+  CLI or MCP). Tracks with an empty net are treated as graphic copper and skipped.
 - KiCad footprint library entries are not installed, so `kicad-cli drc` reports
   `lib_footprint_issues` warnings (no errors).
 - Built-in library sourcing entries are unverified placeholders until DigiKey validation is

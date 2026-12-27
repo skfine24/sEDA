@@ -1180,6 +1180,11 @@ fn serve_http_editing_commands_and_library_search() {
         "waiver_remove",
         "rule-hole-to-board-edge",
         "waiver-check-list",
+        "check-view",
+        "renderDrcCheckView",
+        "renderErcCheckView",
+        "waiveDrcItem",
+        "waive-btn",
     ] {
         assert!(html.contains(marker), "editor HTML missing {marker}");
     }
