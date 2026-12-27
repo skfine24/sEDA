@@ -247,7 +247,13 @@ fn drc_keepout_zone_flags_copper() {
     add_zone(&mut project, "", vec!["F.Cu".into()], false, None, rect.clone()).unwrap();
     let with_zone = run_drc(&project, &lib);
     assert!(with_zone.ok, "{:?}", with_zone.checks.iter().filter(|c| !c.ok).collect::<Vec<_>>());
-    assert!(with_zone.warnings.iter().any(|w| w.contains("zone")));
+    let zfill = with_zone
+        .checks
+        .iter()
+        .find(|c| c.name == "zone_fill")
+        .expect("zone_fill check");
+    assert!(zfill.ok, "{}", zfill.detail);
+    assert!(zfill.detail.contains("copper zone"), "{}", zfill.detail);
     let kz = run_drc(&project, &lib);
     let kcheck = kz.checks.iter().find(|c| c.name == "keepout").unwrap();
     assert!(kcheck.ok, "{}", kcheck.detail);
@@ -258,6 +264,142 @@ fn drc_keepout_zone_flags_copper() {
     let kbad = bad.checks.iter().find(|c| c.name == "keepout").unwrap();
     assert!(!kbad.ok, "{}", kbad.detail);
     assert!(kbad.items.iter().any(|i| i.contains("keepout")), "{:?}", kbad.items);
+}
+
+#[test]
+fn drc_zone_fill_connects_same_net_pads_and_reports_empty_fill() {
+    let lib = Library::builtin();
+    let mut project = two_connector_project(&lib);
+    sync_board(&mut project, &lib);
+    move_footprint(&mut project, "J1", Some(10.0), Some(10.0), Some(0.0), None, None).unwrap();
+    move_footprint(&mut project, "J2", Some(30.0), Some(10.0), Some(0.0), None, None).unwrap();
+    // Without copper: net N1 pads are disconnected.
+    let before = run_drc(&project, &lib);
+    assert!(!before.ok);
+    let conn = before.checks.iter().find(|c| c.name == "connectivity").unwrap();
+    assert!(!conn.ok, "{}", conn.detail);
+    let zf = before.checks.iter().find(|c| c.name == "zone_fill").unwrap();
+    assert!(zf.ok, "{}", zf.detail);
+    assert!(zf.detail.contains("no copper zones"), "{}", zf.detail);
+    // Add a full-board F.Cu zone for N1; the pour must connect J1.1 and J2.1.
+    let zone = vec![
+        Point2::new(2.0, 2.0),
+        Point2::new(58.0, 2.0),
+        Point2::new(58.0, 38.0),
+        Point2::new(2.0, 38.0),
+    ];
+    add_zone(&mut project, "N1", vec!["F.Cu".into()], false, Some(0.3), zone).unwrap();
+    let after = run_drc(&project, &lib);
+    let zf = after.checks.iter().find(|c| c.name == "zone_fill").unwrap();
+    assert!(zf.ok, "{}", zf.detail);
+    assert!(zf.detail.contains("pour region"), "{}", zf.detail);
+    let conn = after.checks.iter().find(|c| c.name == "connectivity").unwrap();
+    assert!(conn.ok, "{}: {:?}", conn.detail, conn.items);
+    assert!(conn.detail.contains("zone fill layer"), "{}", conn.detail);
+    assert!(after.ok, "{:?}", after.checks.iter().filter(|c| !c.ok).collect::<Vec<_>>());
+    assert!(after.warnings.iter().all(|w| !w.contains("does not audit zone")), "{:?}", after.warnings);
+
+    // A copper zone fully covered by a keepout on its layer cannot fill -> zone_fill error.
+    let mut p2 = two_connector_project(&lib);
+    sync_board(&mut p2, &lib);
+    move_footprint(&mut p2, "J1", Some(10.0), Some(10.0), Some(0.0), None, None).unwrap();
+    move_footprint(&mut p2, "J2", Some(30.0), Some(10.0), Some(0.0), None, None).unwrap();
+    let blocked = vec![
+        Point2::new(20.0, 20.0),
+        Point2::new(30.0, 20.0),
+        Point2::new(30.0, 30.0),
+        Point2::new(20.0, 30.0),
+    ];
+    add_zone(&mut p2, "N1", vec!["F.Cu".into()], false, Some(0.3), blocked.clone()).unwrap();
+    add_zone(&mut p2, "", vec!["F.Cu".into()], true, None, blocked).unwrap();
+    let bad = run_drc(&p2, &lib);
+    let zf = bad.checks.iter().find(|c| c.name == "zone_fill").unwrap();
+    assert!(!zf.ok, "blocked zone should fail fill audit: {}", zf.detail);
+    assert!(
+        zf.items.iter().any(|i| i.contains("no copper fill possible")),
+        "{:?}",
+        zf.items
+    );
+}
+
+#[test]
+fn drc_schematic_parity_and_outline_geometry_checks() {
+    let lib = Library::builtin();
+    let mut project = Project::new("parity");
+    set_outline_rect(&mut project, 0.0, 0.0, 60.0, 40.0).unwrap();
+    add_symbol(&mut project, &lib, "R_0603", "R1", 25.0, 40.0);
+    // Symbol not synced yet -> parity reports missing footprint.
+    let d0 = run_drc(&project, &lib);
+    let p0 = d0.checks.iter().find(|c| c.name == "schematic_parity").unwrap();
+    assert!(!p0.ok, "{}", p0.detail);
+    assert!(
+        p0.items.iter().any(|i| i.contains("R1") && i.contains("missing")),
+        "{:?}",
+        p0.items
+    );
+    // After sync parity passes.
+    sync_board(&mut project, &lib);
+    let d1 = run_drc(&project, &lib);
+    let p1 = d1.checks.iter().find(|c| c.name == "schematic_parity").unwrap();
+    assert!(p1.ok, "{}: {:?}", p1.detail, p1.items);
+    // Stale board value (schematic changed without sync) -> parity issue.
+    project.schematic.symbols[0].value = "22k".into();
+    let d2 = run_drc(&project, &lib);
+    let p2 = d2.checks.iter().find(|c| c.name == "schematic_parity").unwrap();
+    assert!(!p2.ok);
+    assert!(
+        p2.items.iter().any(|i| i.contains("value") && i.contains("22k")),
+        "{:?}",
+        p2.items
+    );
+    sync_board(&mut project, &lib);
+    // Extra non-board-only footprint not in schematic -> parity issue.
+    let mut extra = project.board.footprints[0].clone();
+    extra.reference = "R2".into();
+    extra.board_only = false;
+    project.board.footprints.push(extra);
+    let d3 = run_drc(&project, &lib);
+    let p3 = d3.checks.iter().find(|c| c.name == "schematic_parity").unwrap();
+    assert!(!p3.ok);
+    assert!(
+        p3.items.iter().any(|i| i.contains("R2") && i.contains("not in schematic")),
+        "{:?}",
+        p3.items
+    );
+    project.board.footprints.retain(|f| f.reference != "R2");
+    // Board-only footprints are ignored by parity.
+    add_board_footprint(&mut project, &lib, "MountingHole_3.2mm", Some("H1"), 50.0, 30.0, 0.0, None, false).unwrap();
+    let d4 = run_drc(&project, &lib);
+    let p4 = d4.checks.iter().find(|c| c.name == "schematic_parity").unwrap();
+    assert!(p4.ok, "{}: {:?}", p4.detail, p4.items);
+
+    // Self-intersecting outline (bow-tie) is reported.
+    project.board.outline = vec![
+        Point2::new(0.0, 0.0),
+        Point2::new(60.0, 40.0),
+        Point2::new(60.0, 0.0),
+        Point2::new(0.0, 40.0),
+    ];
+    let d5 = run_drc(&project, &lib);
+    let o5 = d5.checks.iter().find(|c| c.name == "outline").unwrap();
+    assert!(!o5.ok, "{}", o5.detail);
+    assert!(o5.items.iter().any(|i| i.contains("intersects")), "{:?}", o5.items);
+    // Cutout extending outside outline is reported.
+    set_outline_rect(&mut project, 0.0, 0.0, 60.0, 40.0).unwrap();
+    project.board.cutouts = vec![vec![
+        Point2::new(50.0, 30.0),
+        Point2::new(70.0, 30.0),
+        Point2::new(70.0, 36.0),
+        Point2::new(50.0, 36.0),
+    ]];
+    let d6 = run_drc(&project, &lib);
+    let o6 = d6.checks.iter().find(|c| c.name == "outline").unwrap();
+    assert!(!o6.ok, "{}", o6.detail);
+    assert!(
+        o6.items.iter().any(|i| i.contains("cutout") && i.contains("outside")),
+        "{:?}",
+        o6.items
+    );
 }
 
 #[test]

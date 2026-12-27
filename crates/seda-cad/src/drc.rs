@@ -5,11 +5,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use seda_core::{
     dist, point_in_polygon, point_polygon_distance, point_seg_distance, polygon_area,
-    polygon_polygon_distance, seg_polygon_distance, seg_seg_distance, Point2, Project,
+    polygon_polygon_distance, seg_polygon_distance, seg_seg_distance, segments_intersect,
+    Point2, Project,
 };
 use seda_library::Library;
 
-use crate::{collect_pads, pad_net_map};
+use crate::{collect_pads, pad_net_map, zone_fill_runs};
+
+/// Scanline fill step used by the native DRC zone audit (matches the Gerber default).
+const DRC_ZONE_STEP_MM: f64 = 0.25;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DrcCheck {
@@ -93,7 +97,7 @@ fn shape_distance(a: &Shape, b: &Shape) -> f64 {
     }
 }
 
-fn build_items(project: &Project, library: &Library, warnings: &mut Vec<String>) -> Vec<Item> {
+fn build_items(project: &Project, library: &Library) -> Vec<Item> {
     let copper_count = project.board.copper_count();
     let pads = collect_pads(project, library);
     let mut items: Vec<Item> = Vec::new();
@@ -161,12 +165,6 @@ fn build_items(project: &Project, library: &Library, warnings: &mut Vec<String>)
             is_pad: false,
         });
     }
-    if !project.board.zones.is_empty() {
-        warnings.push(format!(
-            "{} copper zone(s) are present: native DRC does not audit zone fills; use KiCad DRC after refill",
-            project.board.zones.len()
-        ));
-    }
     items
 }
 
@@ -199,31 +197,173 @@ fn layer_intersects(a: &Item, b: &Item) -> bool {
     a.layers.iter().any(|l| b.layers.contains(l))
 }
 
+#[derive(Debug, Clone)]
+struct ZoneFillLayer {
+    zone_net: String,
+    layer: usize,
+    step_mm: f64,
+    runs: Vec<(f64, f64, f64)>,
+    run_region: Vec<usize>,
+    region_count: usize,
+}
+
+fn shape_bbox(shape: &Shape) -> [f64; 4] {
+    match shape {
+        Shape::Circle { c, r } => [c.x - r, c.y - r, c.x + r, c.y + r],
+        Shape::Segment { a, b, r } => [
+            a.x.min(b.x) - r,
+            a.y.min(b.y) - r,
+            a.x.max(b.x) + r,
+            a.y.max(b.y) + r,
+        ],
+        Shape::Poly { pts } => {
+            let mut bb = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+            for p in pts {
+                bb[0] = bb[0].min(p.x);
+                bb[1] = bb[1].min(p.y);
+                bb[2] = bb[2].max(p.x);
+                bb[3] = bb[3].max(p.y);
+            }
+            bb
+        }
+    }
+}
+
+fn bbox_intersects(a: [f64; 4], b: [f64; 4], gap: f64) -> bool {
+    a[0] <= b[2] + gap && b[0] <= a[2] + gap && a[1] <= b[3] + gap && b[1] <= a[3] + gap
+}
+
+/// Group scanline fill runs of one zone/layer into connected pour regions. Each run is a
+/// filled strip `[x0-step/2, x1+step/2] x [y-step/2, y+step/2]`; runs on adjacent rows are
+/// connected when their x intervals overlap within one step (touching filled cells).
+fn zone_fill_regions(runs: &[(f64, f64, f64)], step: f64) -> (Vec<usize>, usize) {
+    if runs.is_empty() {
+        return (Vec::new(), 0);
+    }
+    let mut dsu = Dsu::new(runs.len());
+    let mut row_start = 0usize;
+    while row_start < runs.len() {
+        let y = runs[row_start].0;
+        let mut row_end = row_start + 1;
+        while row_end < runs.len() && (runs[row_end].0 - y).abs() < 1e-9 {
+            row_end += 1;
+        }
+        if row_start > 0 {
+            let mut prev_start = row_start - 1;
+            while prev_start > 0
+                && (runs[prev_start - 1].0 - runs[prev_start].0).abs() < 1e-9
+            {
+                prev_start -= 1;
+            }
+            for i in row_start..row_end {
+                let (yi, ax0, ax1) = runs[i];
+                for j in prev_start..row_start {
+                    let (yj, bx0, bx1) = runs[j];
+                    if (yi - yj).abs() <= step * 1.5 + 1e-9
+                        && ax0 <= bx1 + step + 1e-9
+                        && bx0 <= ax1 + step + 1e-9
+                    {
+                        dsu.union(i, j);
+                    }
+                }
+            }
+        }
+        row_start = row_end;
+    }
+    let mut roots: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut out = Vec::with_capacity(runs.len());
+    for i in 0..runs.len() {
+        let r = dsu.find(i);
+        let next = roots.len();
+        let region = *roots.entry(r).or_insert(next);
+        out.push(region);
+    }
+    (out, roots.len())
+}
+
+/// Pour regions of a zone/layer whose filled strips touch the given copper shape.
+fn fill_regions_touching(shape: &Shape, fill: &ZoneFillLayer) -> BTreeSet<usize> {
+    let mut out = BTreeSet::new();
+    let sbb = shape_bbox(shape);
+    let half = fill.step_mm / 2.0;
+    for (i, &(y, x0, x1)) in fill.runs.iter().enumerate() {
+        let rbb = [x0 - half, y - half, x1 + half, y + half];
+        if !bbox_intersects(sbb, rbb, 0.02) {
+            continue;
+        }
+        let rect = vec![
+            Point2::new(x0 - half, y - half),
+            Point2::new(x1 + half, y - half),
+            Point2::new(x1 + half, y + half),
+            Point2::new(x0 - half, y + half),
+        ];
+        if shape_distance(shape, &Shape::Poly { pts: rect }) <= 0.02 {
+            out.insert(fill.run_region[i]);
+        }
+    }
+    out
+}
+
 pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
     let mut checks: Vec<DrcCheck> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();
     let board = &project.board;
     let outline = &board.outline;
 
-    // 1. Outline
+    // 1. Outline (closed simple polygon, cutouts inside outline and non-degenerate)
     {
+        let mut items: Vec<String> = Vec::new();
         let mut ok = outline.len() >= 3 && polygon_area(outline) > 0.5;
-        let mut detail = if ok {
-            format!("board outline: {} vertices, area {:.1} mm^2", outline.len(), polygon_area(outline))
+        let base_detail = if ok {
+            format!(
+                "board outline: {} vertices, area {:.1} mm^2",
+                outline.len(),
+                polygon_area(outline)
+            )
         } else {
             "board outline is missing or degenerate (needs >= 3 non-collinear points)".into()
         };
-        for (i, cut) in board.cutouts.iter().enumerate() {
-            if cut.len() < 3 || polygon_area(cut) <= 0.01 {
-                ok = false;
-                detail = format!("cutout #{i} is degenerate");
+        if outline.len() >= 3 {
+            let n = outline.len();
+            for i in 0..n {
+                let a = outline[i];
+                let b = outline[(i + 1) % n];
+                for j in (i + 1)..n {
+                    if j == (i + 1) % n || i == (j + 1) % n {
+                        continue; // adjacent edges share a vertex
+                    }
+                    let c = outline[j];
+                    let d = outline[(j + 1) % n];
+                    if segments_intersect(a, b, c, d) {
+                        items.push(format!("outline edge {} intersects edge {}", i, j));
+                    }
+                }
+            }
+            for (i, cut) in board.cutouts.iter().enumerate() {
+                if cut.len() < 3 || polygon_area(cut) <= 0.01 {
+                    items.push(format!("cutout #{i} is degenerate"));
+                    continue;
+                }
+                if cut.iter().any(|p| !point_in_polygon(*p, outline)) {
+                    items.push(format!("cutout #{i} extends outside the board outline"));
+                }
             }
         }
+        if !items.is_empty() {
+            ok = false;
+        }
+        let detail = if !ok && items.is_empty() {
+            base_detail
+        } else if !items.is_empty() {
+            format!("{} outline issue(s): {}", items.len(), items.join("; "))
+        } else {
+            base_detail
+        };
         checks.push(DrcCheck {
             name: "outline".into(),
             ok,
             detail,
-            items: vec![],
+            items,
         });
     }
 
@@ -252,6 +392,107 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
                 format!("{} footprint(s) inside outline", board.footprints.len())
             } else {
                 format!("{} footprint(s) outside outline", items.len())
+            },
+            items,
+        });
+    }
+
+    // 2b. Schematic <-> board parity (missing/extra/stale footprints)
+    {
+        let mut items: Vec<String> = Vec::new();
+        let mut board_by_ref: BTreeMap<&str, &seda_core::BoardFootprint> = BTreeMap::new();
+        let mut seen_board: BTreeSet<&str> = BTreeSet::new();
+        for fp in &board.footprints {
+            if !seen_board.insert(fp.reference.as_str()) {
+                items.push(format!("duplicate board footprint reference '{}'", fp.reference));
+            }
+            board_by_ref.insert(fp.reference.as_str(), fp);
+        }
+        let mut expected_refs: BTreeSet<String> = BTreeSet::new();
+        let mut synced = 0usize;
+        for sym in &project.schematic.symbols {
+            let Some(part) = library.get(&sym.part_id) else {
+                items.push(format!(
+                    "symbol {}: unknown library part '{}'",
+                    sym.reference, sym.part_id
+                ));
+                continue;
+            };
+            if !part.on_board {
+                continue;
+            }
+            if !expected_refs.insert(sym.reference.clone()) {
+                items.push(format!(
+                    "duplicate schematic symbol reference '{}'",
+                    sym.reference
+                ));
+                continue;
+            }
+            let default_fp = part
+                .default_footprint()
+                .map(|f| f.id.clone())
+                .unwrap_or_default();
+            let want_fp = if sym.footprint_id.trim().is_empty() {
+                default_fp
+            } else {
+                sym.footprint_id.clone()
+            };
+            let Some(fp) = board_by_ref.get(sym.reference.as_str()) else {
+                items.push(format!(
+                    "{}: missing on board (run `board sync`)",
+                    sym.reference
+                ));
+                continue;
+            };
+            if fp.board_only {
+                items.push(format!(
+                    "{}: board has a board-only footprint with the same reference",
+                    sym.reference
+                ));
+                continue;
+            }
+            let mut matched = true;
+            if fp.part_id != part.id {
+                items.push(format!(
+                    "{}: board part '{}' differs from schematic '{}' (run `board sync`)",
+                    sym.reference, fp.part_id, part.id
+                ));
+                matched = false;
+            }
+            if fp.footprint_id != want_fp {
+                items.push(format!(
+                    "{}: board footprint '{}' differs from schematic '{}' (run `board sync`)",
+                    sym.reference, fp.footprint_id, want_fp
+                ));
+                matched = false;
+            }
+            if fp.value != sym.value {
+                items.push(format!(
+                    "{}: board value '{}' differs from schematic '{}' (run `board sync`)",
+                    sym.reference, fp.value, sym.value
+                ));
+                matched = false;
+            }
+            if matched {
+                synced += 1;
+            }
+        }
+        for fp in &board.footprints {
+            if !fp.board_only && !expected_refs.contains(&fp.reference) {
+                items.push(format!(
+                    "footprint {}: on board but not in schematic (board-only flag not set)",
+                    fp.reference
+                ));
+            }
+        }
+        let ok = items.is_empty();
+        checks.push(DrcCheck {
+            name: "schematic_parity".into(),
+            ok,
+            detail: if ok {
+                format!("{synced} schematic symbol(s) match board footprints")
+            } else {
+                format!("{} schematic/board parity issue(s)", items.len())
             },
             items,
         });
@@ -367,7 +608,96 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
     }
 
     // Build geometric items once for clearance/connectivity/edge.
-    let items = build_items(project, library, &mut warnings);
+    let items = build_items(project, library);
+
+    // 5b. Zone fill audit: run the same scanline fill engine as native Gerber export.
+    let mut zone_fills: Vec<ZoneFillLayer> = Vec::new();
+    {
+        let mut items_out: Vec<String> = Vec::new();
+        let pads = collect_pads(project, library);
+        let copper_count = board.copper_count();
+        let mut zone_count = 0usize;
+        let mut filled_layers = 0usize;
+        let mut region_total = 0usize;
+        let mut run_total = 0usize;
+        for z in &board.zones {
+            if z.keepout {
+                continue;
+            }
+            zone_count += 1;
+            if z.polygon.len() < 3 {
+                items_out.push(format!("zone '{}': polygon has fewer than 3 points", z.id));
+                continue;
+            }
+            let layers: Vec<usize> = if z.layers.is_empty() {
+                (0..copper_count).collect()
+            } else {
+                z.layers.clone()
+            };
+            if layers.is_empty() {
+                items_out.push(format!("zone '{}': no copper layer assigned", z.id));
+                continue;
+            }
+            for l in layers {
+                if l >= copper_count {
+                    items_out.push(format!(
+                        "zone '{}': layer index {l} is outside the {copper_count}-layer stack",
+                        z.id
+                    ));
+                    continue;
+                }
+                let layer_name = board.layer_name(l).unwrap_or("?").to_string();
+                match zone_fill_runs(project, library, &pads, l, z, DRC_ZONE_STEP_MM) {
+                    Ok(runs) => {
+                        if runs.is_empty() {
+                            items_out.push(format!(
+                                "zone '{}' on {layer_name}: no copper fill possible (blocked by clearance/keepout/outline, or smaller than {:.2} mm fill step)",
+                                z.id, DRC_ZONE_STEP_MM
+                            ));
+                            continue;
+                        }
+                        let (run_region, region_count) = zone_fill_regions(&runs, DRC_ZONE_STEP_MM);
+                        filled_layers += 1;
+                        region_total += region_count;
+                        run_total += runs.len();
+                        zone_fills.push(ZoneFillLayer {
+                            zone_net: z.net.clone(),
+                            layer: l,
+                            step_mm: DRC_ZONE_STEP_MM,
+                            runs,
+                            run_region,
+                            region_count,
+                        });
+                    }
+                    Err(e) => {
+                        items_out.push(format!(
+                            "zone '{}' on {layer_name}: fill audit failed: {e}",
+                            z.id
+                        ));
+                    }
+                }
+            }
+        }
+        let ok = items_out.is_empty();
+        checks.push(DrcCheck {
+            name: "zone_fill".into(),
+            ok,
+            detail: if zone_count == 0 {
+                "no copper zones defined".into()
+            } else if ok {
+                format!(
+                    "{zone_count} copper zone(s), {filled_layers} filled layer(s), {region_total} pour region(s), {run_total} scanline run(s) at {:.2} mm step",
+                    DRC_ZONE_STEP_MM
+                )
+            } else {
+                format!(
+                    "{} zone fill issue(s) across {zone_count} copper zone(s)",
+                    items_out.len()
+                )
+            },
+            items: items_out,
+        });
+    }
 
     // 6. Copper clearance
     {
@@ -410,7 +740,7 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
         });
     }
 
-    // 7. Connectivity (multi-pad nets)
+    // 7. Connectivity (multi-pad nets, tracks/vias/pads and copper zone fill regions)
     {
         let mut items_out = Vec::new();
         let mut by_net: BTreeMap<String, Vec<usize>> = BTreeMap::new();
@@ -437,8 +767,22 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
                 items_out.push(format!("net '{net}': {} pad(s) have no copper", pad_list.len()));
                 continue;
             };
-            // Restrict DSU to this net's item indices.
-            let mut dsu = Dsu::new(idx_list.len());
+            // One extra DSU node per connected pour region of the zone fills on this net.
+            let mut fills_for_net: Vec<usize> = Vec::new();
+            let mut region_node: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+            let mut pseudo_count = 0usize;
+            for (fi, fill) in zone_fills.iter().enumerate() {
+                if fill.zone_net != *net {
+                    continue;
+                }
+                fills_for_net.push(fi);
+                for r in 0..fill.region_count {
+                    region_node.insert((fi, r), idx_list.len() + pseudo_count);
+                    pseudo_count += 1;
+                }
+            }
+            // Restrict DSU to this net's item indices plus zone-fill region nodes.
+            let mut dsu = Dsu::new(idx_list.len() + pseudo_count);
             for a in 0..idx_list.len() {
                 for b in (a + 1)..idx_list.len() {
                     let ia = &items[idx_list[a]];
@@ -448,6 +792,21 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
                     }
                     if shape_distance(&ia.shape, &ib.shape) <= 0.01 {
                         dsu.union(a, b);
+                    }
+                }
+            }
+            // Union same-net copper items with every filled pour region they touch.
+            for (pos, &item_idx) in idx_list.iter().enumerate() {
+                let item = &items[item_idx];
+                for &fi in &fills_for_net {
+                    let fill = &zone_fills[fi];
+                    if !item.layers.contains(&fill.layer) {
+                        continue;
+                    }
+                    for r in fill_regions_touching(&item.shape, fill) {
+                        if let Some(&node) = region_node.get(&(fi, r)) {
+                            dsu.union(pos, node);
+                        }
                     }
                 }
             }
@@ -498,9 +857,19 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
             name: "connectivity".into(),
             ok,
             detail: if ok {
-                format!("{checked_nets} multi-pad net(s) connected (zone-only nets not counted)")
+                if zone_fills.is_empty() {
+                    format!("{checked_nets} multi-pad net(s) connected by copper")
+                } else {
+                    format!(
+                        "{checked_nets} multi-pad net(s) connected (tracks/vias/pads + {} zone fill layer(s))",
+                        zone_fills.len()
+                    )
+                }
             } else {
-                format!("{} net(s) not fully connected by tracks/vias", items_out.len())
+                format!(
+                    "{} net(s) not fully connected by tracks/vias/zone fills",
+                    items_out.len()
+                )
             },
             items: items_out,
         });
@@ -751,5 +1120,29 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
         errors,
         checks,
         warnings,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zone_fill_regions_splits_and_joins_runs() {
+        let runs = vec![
+            (0.0, 0.0, 2.0),
+            (0.25, 0.0, 2.0),
+            (0.25, 5.0, 6.0),
+            (0.5, 0.0, 1.0),
+            (0.5, 5.0, 6.0),
+            (0.75, 10.0, 11.0),
+        ];
+        let (regions, count) = zone_fill_regions(&runs, 0.25);
+        assert_eq!(count, 3);
+        assert_eq!(regions[0], regions[1]);
+        assert_eq!(regions[1], regions[3]);
+        assert_eq!(regions[2], regions[4]);
+        assert_ne!(regions[0], regions[2], "same-row runs separated by a blocked gap stay separate");
+        assert_ne!(regions[0], regions[5], "a far row does not connect");
     }
 }

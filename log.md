@@ -523,3 +523,45 @@
 - **Known limitations:** tools are read-only (no file edits or mutating commands from chat);
   tool data/behavior depends on model function-calling support; loops capped at 6 rounds / 16
   calls and 16k chars per result (large outputs may be truncated).
+
+## 2026-12-27 — Build 12 (v0.1.12): native DRC zone-fill audit, zone-aware connectivity, schematic parity, outline geometry
+
+- **Version:** `0.1.12` (build 12).
+- **Summary:**
+  - Moved the scanline copper fill engine from `seda-gerber` into `seda-cad`
+    (`crates/seda-cad/src/zone_fill.rs`, re-exported as `seda_cad::zone_fill_runs`); the
+    Gerber exporter now calls the shared function (old `seda-gerber/src/zone_fill.rs` deleted).
+  - Native DRC `zone_fill` check: audits every non-keepout copper zone at the 0.25 mm Gerber
+    default step — valid polygon (>=3 points), layer indices inside the copper stack, and
+    non-empty fill (fully blocked by keepout/outline/clearance or smaller than the step fails
+    with an item). Detail reports zone / filled-layer / pour-region / scanline-run counts.
+    Removed the old "native DRC does not audit zone fills" warning.
+  - Native DRC `connectivity` now includes zone fill: scanline runs are grouped into connected
+    pour regions (DSU over adjacent rows with x-interval overlap within one step, so separate
+    islands stay separate); same-net pads/tracks/vias on the zone layer touching filled strips
+    are unioned with the region node. Zone-only nets pass when the pour connects their pads;
+    disconnected groups still fail. Detail reports included zone fill layers.
+  - Native DRC `outline` check expanded: non-adjacent edge self-intersections (bow-tie
+    outlines), degenerate cutouts and cutouts extending outside the outline are reported as
+    items instead of only a generic message.
+  - New native DRC `schematic_parity` check: on-board schematic symbols must exist on the board
+    with matching part id, resolved footprint id and value; reports missing footprints (run
+    `board sync`), stale snapshots, extra non-board-only board footprints, duplicate references
+    and unknown library parts. Board-only footprints are ignored.
+  - README/log updated; version 0.1.12; tests 53.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cad/src/lib.rs`, `crates/seda-cad/src/drc.rs`,
+  `crates/seda-cad/src/zone_fill.rs` (moved from seda-gerber),
+  `crates/seda-cad/tests/cad.rs`, `crates/seda-gerber/src/lib.rs`,
+  `crates/seda-gerber/src/zone_fill.rs` (deleted).
+- **Validation:**
+  - `cargo test --workspace`: 53 tests pass (seda-cad unit 1 pour-region grouping; cad 10 incl.
+    zone fill connectivity/empty-fill and parity/outline tests; ai unit 7; cli_flow 7; bom 3;
+    core 4; export 7; gerber 3; kicad 2; library 3; schematic 4; skills 3).
+  - `seda-gerber` zone tests pass with the relocated fill engine (4-layer zones filled, step
+    sensitivity, keepout suppression, validation). `examples/blinky board check` passes with
+    the new checks (7 schematic symbols match board footprints; all checks ok).
+- **Known limitations:** DRC zone audit uses the native scanline approximation (0.25 mm grid,
+  solid connection, no thermal relief, 4M sample cap per zone/layer) and does not read back
+  KiCad-refilled pours; `schematic_parity` compares part/footprint ids and value only, not
+  stale pad geometry (run `board sync` after library footprint changes).

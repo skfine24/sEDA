@@ -13,8 +13,6 @@ use seda_cad::collect_pads;
 use seda_core::{write_text_atomic, PadShape, Project, Side};
 use seda_library::Library;
 
-mod zone_fill;
-
 /// Options for native Gerber export.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct GerberOptions {
@@ -430,7 +428,7 @@ pub fn export_gerber_with_options(
             if l >= count {
                 continue;
             }
-            match zone_fill::zone_fill_runs(project, library, &pads, l, z, opts.zone_step_mm) {
+            match seda_cad::zone_fill_runs(project, library, &pads, l, z, opts.zone_step_mm) {
                 Ok(runs) => {
                     if runs.is_empty() {
                         continue;

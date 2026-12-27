@@ -1,4 +1,4 @@
-//! Scanline copper zone fill for native Gerber export.
+//! Scanline copper zone fill shared by native Gerber export and DRC zone audit.
 //!
 //! The fill is a solid-connection pour approximation: the zone polygon is
 //! sampled on a square grid (`step_mm`), each accepted sample becomes a
@@ -8,7 +8,7 @@
 //! clearance) are excluded. Same-net copper is not excluded (solid connection),
 //! and no thermal-relief spokes are generated.
 
-use seda_cad::{pad_net_map, PadCopper};
+use crate::{pad_net_map, PadCopper};
 use seda_core::{
     dist, point_in_polygon, point_polygon_distance, point_seg_distance, polygon_bbox, Point2,
     Project, Zone,

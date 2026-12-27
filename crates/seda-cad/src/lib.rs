@@ -3,6 +3,7 @@
 
 pub mod drc;
 pub mod render;
+pub mod zone_fill;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,6 +17,7 @@ use seda_schematic::extract_netlist;
 
 pub use drc::{run_drc, DrcCheck, DrcReport};
 pub use render::render_board_svg;
+pub use zone_fill::zone_fill_runs;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PadCopper {
