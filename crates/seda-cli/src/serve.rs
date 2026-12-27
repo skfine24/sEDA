@@ -385,13 +385,16 @@ fn handle_ai_chat_stream(stream: &mut TcpStream, project_dir: &Path, req: &Value
         let library = load_library(&ctx)?;
         let cfg = ai::load_config(&ctx.dir)?;
         let messages = extract_chat_messages(req)?;
-        ai::ask_stream_with_config(&cfg, &ctx.project, &library, &messages, &mut |delta| {
+        ai::ask_stream_with_config(&cfg, &ctx.project, &library, &messages, &mut |ev| {
             if !started {
                 start_sse(stream).map_err(|e| format!("client write failed: {e}"))?;
                 started = true;
             }
-            send_sse(stream, &json!({"delta": delta}))
-                .map_err(|e| format!("client write failed: {e}"))
+            let payload = match ev {
+                ai::StreamEvent::Delta(d) => json!({"delta": d}),
+                ai::StreamEvent::Tool(name) => json!({"tool": name}),
+            };
+            send_sse(stream, &payload).map_err(|e| format!("client write failed: {e}"))
         })
     })();
     if !started && start_sse(stream).is_err() {
@@ -405,6 +408,7 @@ fn handle_ai_chat_stream(stream: &mut TcpStream, project_dir: &Path, req: &Value
                 "reply": v.get("reply").cloned().unwrap_or(Value::Null),
                 "model": v.get("model").cloned().unwrap_or(Value::Null),
                 "usage": v.get("usage").cloned().unwrap_or(Value::Null),
+                "tools_used": v.get("tools_used").cloned().unwrap_or(Value::Null),
             }),
         ),
         Err(e) => send_sse(stream, &json!({"error": e})),

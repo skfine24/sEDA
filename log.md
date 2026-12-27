@@ -484,3 +484,42 @@
   no undo/redo, schematic delete, reference rename or symbol add in the Web UI; layer
   visibility/selection are page-memory only; `add_footprint` creates board-only footprints
   using the part's default footprint.
+
+## 2026-12-27 — Build 11 (v0.1.11): AI read-only project tools (function calling) with tool loop and fallback
+
+- **Version:** `0.1.11` (build 11).
+- **Summary:**
+  - `ai.rs`: added OpenAI-compatible function-calling support with eight read-only project
+    tools: `seda_erc`, `seda_drc`, `seda_bom`, `seda_netlist`, `seda_board`, `seda_schematic`,
+    `seda_search_library` (`query`, `limit` 1..30), `seda_get_part` (`id`). Tools execute
+    locally against the native project/library and return JSON truncated to 16,000 chars.
+  - Tool loop in both `ask_with_config` (non-streaming CLI/MCP) and `ask_stream_with_config`
+    (Web UI SSE): system prompt + history -> model tool_calls -> local execution -> `tool`
+    messages -> repeat until final content; caps of 6 rounds / 16 tool calls; invalid tool args
+    or unknown parts are returned as `{"error": ...}` tool results. Final responses include
+    `tools_used` when tools ran.
+  - Streaming parser accumulates `delta.tool_calls` fragments (id/name/arguments by index);
+    `StreamEvent::{Delta, Tool}` callback replaces the old delta-only callback; serve.rs
+    forwards `{"tool": "<name>"}` SSE events. Plain JSON responses with `tool_calls` are also
+    handled.
+  - Automatic fallback: if a request with `tools` fails with an HTTP error (e.g. 400 model
+    without function calling), the request is retried once without `tools` and plain chat
+    continues (verified for CLI and streaming).
+  - System prompt now tells the model it may call the read-only tools for exact details.
+  - Web UI: shows `Using project tool: <name>...` in the streaming bubble and
+    `AI is calling project tool: <name>` in the status bar while tools run.
+  - README/log updated; version 0.1.11; tests 51.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cli/src/ai.rs`, `crates/seda-cli/src/serve.rs`,
+  `crates/seda-cli/assets/editor.html`, `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 51 tests pass (ai unit 7 incl. all 8 tools + normalization/
+    truncation; cli_flow 7 incl. `ai_tool_calling_cli_web_and_no_tools_fallback`; cad 8;
+    bom 3; core 4; export 7; gerber 3; kicad 2; library 3; schematic 4; skills 3).
+  - Integration test verifies 8 tool specs + `tool_choice:auto` in request bodies, CLI tool
+    round-trip with `tools_used`, echoed assistant `tool_calls` + real `tool` message result,
+    SSE `tool` event + deltas + done, and no-tools fallback for CLI and web streaming.
+  - Editor JS `node --check` passes.
+- **Known limitations:** tools are read-only (no file edits or mutating commands from chat);
+  tool data/behavior depends on model function-calling support; loops capped at 6 rounds / 16
+  calls and 16k chars per result (large outputs may be truncated).

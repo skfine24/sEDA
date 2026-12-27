@@ -13,9 +13,12 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
 - **Built-in AI assistant** (`seda ai`, Web UI AI panel, MCP `seda_ai_*` tools): chat with any
   OpenAI-compatible `/chat/completions` endpoint (OpenAI, OpenRouter, Ollama, LM Studio, vLLM)
   with compiled project context (layers, footprints, nets, ERC, native DRC, BOM) attached
-  automatically. The Web UI streams replies token-by-token (SSE passthrough), can stop
-  generation, discovers endpoint models (`/models`) and persists chat history in the browser.
-  Advisory only; API keys are never returned by status endpoints.
+  automatically. The model can call eight **read-only project tools** through function calling
+  (ERC, DRC, BOM, netlist, board, schematic, library search, part details); endpoints that
+  reject the `tools` field automatically fall back to plain chat. The Web UI streams replies
+  token-by-token (SSE passthrough), shows tool activity, can stop generation, discovers
+  endpoint models (`/models`) and persists chat history in the browser. Advisory only (tools
+  cannot modify files); API keys are never returned by status endpoints.
 - **Single self-contained executable** (`seda.exe` on Windows, `seda` on macOS/Linux). No
   Python, Node or KiCad installation is required for schematic/BOM/PCB CAD/native DRC/routing
   plan import/Gerber export. KiCad is optional for cross-validation (`kicad-cli pcb drc`).
@@ -39,7 +42,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   placement PDFs, 2D/3D PNGs and a `manifest.json` (`seda-package/1`) with file sizes and
   SHA-256 checksums.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.10`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.11`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -394,10 +397,26 @@ and are cross-platform.
   `seda_ai_ask`) send `stream:false`; the Web UI sends `stream:true` and receives streamed
   content deltas (`choices[0].delta.content`, plus array-part and legacy text forms) as SSE.
   If an upstream ignores `stream:true` and returns plain JSON, the reply is delivered once.
+- **Read-only project tools (function calling)**: every chat/completion request (CLI `ai ask`/
+  `ai chat`, MCP `seda_ai_ask`, Web UI) advertises eight `tools` with `tool_choice: "auto"`:
+  `seda_erc` (full ERC violations), `seda_drc` (every DRC check + items), `seda_bom` (grouped
+  rows, LCSC, DNP, sourcing flags, issues), `seda_netlist` (nets, pins, pin maps),
+  `seda_board` (summary, footprints with placement/side/lock/value/MPN, tracks, vias, zones,
+  design rules), `seda_schematic` (symbols + counts + applied skills), `seda_search_library`
+  (`query`, optional `limit` 1..30) and `seda_get_part` (`id`; summary, symbol pins, footprints
+  with pin maps and default flag). Tool calls are executed **locally** against the native
+  project (never remote), results are JSON capped at 16,000 chars, and the conversation loops
+  (max 6 rounds / 16 tool calls) until the model answers. Invalid tool arguments/unknown parts
+  are returned to the model as `{"error": ...}` tool messages. Tool activity is reported as
+  `{"tool": "<name>"}` SSE events in the Web UI; final responses include `tools_used`. If an
+  endpoint rejects the `tools` field (HTTP error, e.g. 400 model not supporting tools), the
+  request is retried once without tools and plain chat continues. Non-streaming CLI/MCP replies
+  are single JSON; streaming loops emit content deltas as they arrive.
 - **Streaming & model discovery**: `POST /api/ai/chat` with `stream:true` returns chunked
-  `text/event-stream` events (`{"delta":"..."}` per chunk, then `{"done":true,"reply","model",
-  "usage"}` or `{"error":"..."}`); errors before the first delta (missing config, upstream
-  HTTP error) are also delivered as SSE error events. `seda ai models` / `GET /api/ai/models` /
+  `text/event-stream` events (`{"tool":"..."}` while a project tool runs, `{"delta":"..."}` per
+  content chunk, then `{"done":true,"reply","model","usage","tools_used"}` or
+  `{"error":"..."}`); errors before the first delta (missing config, upstream HTTP error) are
+  also delivered as SSE error events. `seda ai models` / `GET /api/ai/models` /
   MCP `seda_ai_models` call `<root>/models` (root = base URL without a trailing
   `/chat/completions`), handling OpenAI `{data:[{id}]}` and Ollama-style `{models:[{name}]}`,
   returning sorted unique ids. The Web UI **Load models** button fills a model suggestion list
@@ -466,12 +485,14 @@ and are cross-platform.
   (user/assistant/error bubbles, safe textContent rendering), quick prompts (**Design review**,
   **ERC/BOM status**, **Next steps**), input box (Enter sends, Shift+Enter newline), Send,
   **Stop** (aborts the fetch; partial streamed text is kept with `…`) and Clear.
-  Replies stream token-by-token into the assistant bubble (`▍` cursor); if the stream fails or
-  ends early the pending user message is restored to the input when no text arrived. A partial
-  reply is kept and the error bubble is shown. "Not configured" errors auto-open the settings
-  form. Chat history is persisted in browser `localStorage` per project (`seda.ai.chat.<name>`,
-  last 40 messages) and restored on reload; **Clear** removes the stored conversation. The panel
-  is plain HTML/CSS/JS (no external assets).
+  Replies stream token-by-token into the assistant bubble (`▍` cursor); while a read-only
+  project tool runs, the bubble shows `Using project tool: <name>...` and the status bar shows
+  `AI is calling project tool: <name>`. If the stream fails or ends early the pending user
+  message is restored to the input when no text arrived. A partial reply is kept and the error
+  bubble is shown. "Not configured" errors auto-open the settings form. Chat history is
+  persisted in browser `localStorage` per project (`seda.ai.chat.<name>`, last 40 messages) and
+  restored on reload; **Clear** removes the stored conversation. The panel is plain HTML/CSS/JS
+  (no external assets).
 - `seda_render` supports targets `pcb`/`schematic` (SVG), `pcb_2d`/`pcb_3d` (PNG, optional
   `width`/`height`), `schematic_pdf`, `placement_pdf` and `pos_csv` (CPL CSV with optional
   `format`/`smd_only`); `seda_bom` accepts `format: "xlsx"` (defaults to `out/bom.xlsx`) and
@@ -479,8 +500,9 @@ and are cross-platform.
 - `seda_package` MCP tool builds the complete manufacturing package (same as CLI `package`).
 - AI MCP tools: `seda_ai_status` (redacted config summary), `seda_ai_setup` (same fields as
   `seda ai setup`, including `reset`/`clear_api_key`/`clear_system_prompt`), `seda_ai_ask`
-  (`prompt` one-shot or `messages` history; returns `{ok, reply, model, usage}`), `seda_ai_models`
-  (upstream model ids via `GET <root>/models`).
+  (`prompt` one-shot or `messages` history; returns `{ok, reply, model, usage, tools_used?}` and
+  can call the read-only project tools), `seda_ai_models` (upstream model ids via
+  `GET <root>/models`).
 - MCP tools (44): `seda_project_new`, `seda_project_info`, `seda_save`,
   `seda_library_search`, `seda_library_get`, `seda_schematic_describe`,
   `seda_schematic_add_part`, `seda_schematic_connect`, `seda_schematic_wire`,
@@ -501,12 +523,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.10, build 10)
-cargo test --workspace       # 48 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.11, build 11)
+cargo test --workspace       # 51 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 10 = `0.1.10`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 11 = `0.1.11`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -541,6 +563,18 @@ cargo test --workspace       # 48 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.11 (build 11) AI read-only project tools validation:** `cargo test` 51 tests pass.
+  Unit tests: tool specs advertise all 8 tools; `execute_tool` covers `seda_erc` / `seda_drc` /
+  `seda_bom` / `seda_netlist` / `seda_board` / `seda_schematic` / `seda_search_library` /
+  `seda_get_part` (including R_0603 pins/footprints, limit clamping, unknown part/tool errors);
+  tool-call normalization (id/name/argument fragments, object arguments, empty name skipped),
+  assistant tool_calls message shape and 16k result truncation. Integration test with mock
+  server (supports tool-call SSE/JSON rounds and a `no-tools-model` returning HTTP 400 when
+  `tools` is present) verifies: CLI `ai ask --text` and JSON `tools_used: ["seda_erc"]`;
+  request bodies advertise 8 tools + `tool_choice:auto`; round 2 echoes assistant
+  `tool_calls` and a `tool` message carrying the real ERC JSON (`ok=true, errors=0`); web
+  streaming emits `{"tool":"seda_erc"}` then deltas and done with `tools_used`; fallback for
+  CLI and web stream retries without `tools` after HTTP 400 and returns the normal reply.
 - **v0.1.10 (build 10) Web editor inspector / layers / library-add validation:** `cargo test`
   48 tests pass. New `seda-cad` test checks `set_footprint_fields` (value trim/mirror to
   schematic symbol, MPN update/clear, empty value and missing ref errors) and `remove_footprint`
@@ -637,15 +671,20 @@ cargo test --workspace       # 48 tests
   reference rename, label/wire edit), multi-select, interactive push-and-shove routing and 3D
   WebGL preview are future work. Removing a synced footprint does not remove its schematic
   symbol; Sync Board re-adds it. Layer visibility and selection are page-memory only.
-- Built-in AI assistant is advisory chat only: it cannot call sEDA tools or edit project files
-  from the chat. The Web UI streams replies (SSE) with Stop; CLI/MCP calls are non-streaming.
-  It requires an external OpenAI-compatible endpoint; no model is bundled. Model discovery
-  assumes the endpoint exposes `<root>/models` (custom non-standard paths may not be listable).
-  File API keys are stored in plaintext in `.seda/ai.json`; Web UI chat history is kept in
-  browser `localStorage` (plaintext, last 40 messages per project) and conversations are sent
-  to the configured endpoint, so do not send secrets in prompts. System prompts truncate long
-  footprint/net lists (60 footprints, 50 nets, first 6 BOM/DRC items). Upstream reasoning fields
-  (`reasoning_content`) are not displayed.
+- Built-in AI assistant can call **read-only** project tools (ERC, DRC, BOM, netlist, board,
+  schematic, library search, part details) but still cannot edit project files or invoke
+  mutating CLI/MCP commands from chat; edit requests must be applied by the user/agent. Tools
+  depend on model function-calling support; if the endpoint rejects `tools` it falls back to
+  plain chat (and no tool data is fetched beyond the compiled system prompt). Tool loops are
+  capped at 6 rounds / 16 calls and 16k chars per result; large BOM/board/netlist results may be
+  truncated. The Web UI streams replies (SSE) with Stop and tool events; CLI/MCP calls are
+  non-streaming. It requires an external OpenAI-compatible endpoint; no model is bundled. Model
+  discovery assumes the endpoint exposes `<root>/models` (custom non-standard paths may not be
+  listable). File API keys are stored in plaintext in `.seda/ai.json`; Web UI chat history is
+  kept in browser `localStorage` (plaintext, last 40 messages per project) and conversations
+  are sent to the configured endpoint, so do not send secrets in prompts. System prompts
+  truncate long footprint/net lists (60 footprints, 50 nets, first 6 BOM/DRC items). Upstream
+  reasoning fields (`reasoning_content`) are not displayed.
 - PDF drawings use built-in Helvetica Type1 fonts and ASCII text (non-ASCII board/schematic
   text becomes `?`); complex schematics are fit to one A4 landscape page (no auto page split).
   3D preview is an approximate z-buffer render: board substrate uses the triangulated outline

@@ -120,7 +120,30 @@ fn http_request(port: u16, method: &str, path: &str, body: Option<&str>) -> (u16
     (status, body)
 }
 
+fn mock_json_response(status: &str, body: &Value) -> String {
+    let text = body.to_string();
+    format!(
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        text.len(),
+        text
+    )
+}
+
+fn mock_sse_response(events: &[String]) -> String {
+    let mut out = String::from(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
+    );
+    for ev in events {
+        let frame = format!("data: {ev}\n\n");
+        out.push_str(&format!("{:x}\r\n{}\r\n", frame.len(), frame));
+    }
+    out.push_str("0\r\n\r\n");
+    out
+}
+
 /// Minimal OpenAI-compatible mock endpoint for tests (one request per connection).
+/// Supports plain chat, chunked SSE, `/models`, tool-call rounds (user prompt containing
+/// `TOOL_TRIGGER` calls `seda_erc`) and a `no-tools-model` that rejects the `tools` field.
 struct MockAi {
     port: u16,
     requests: Arc<Mutex<Vec<Value>>>,
@@ -206,46 +229,97 @@ impl MockAi {
                         let req_method = first_parts.first().copied().unwrap_or("");
                         let req_path = first_parts.get(1).copied().unwrap_or("");
                         let model_name = body.get("model").and_then(|v| v.as_str()).unwrap_or("mock");
+                        let messages = body
+                            .get("messages")
+                            .and_then(|m| m.as_array())
+                            .cloned()
+                            .unwrap_or_default();
+                        let last_msg = messages.last();
+                        let last_role = last_msg
+                            .and_then(|m| m.get("role"))
+                            .and_then(|r| r.as_str())
+                            .unwrap_or("");
+                        let last_content = last_msg
+                            .and_then(|m| m.get("content"))
+                            .and_then(|c| c.as_str())
+                            .unwrap_or("");
+                        let has_tools = body
+                            .get("tools")
+                            .and_then(|t| t.as_array())
+                            .map(|a| !a.is_empty())
+                            .unwrap_or(false);
+                        let want_stream = body.get("stream").and_then(|v| v.as_bool()).unwrap_or(false);
+                        let plain_reply = |text: &str| -> String {
+                            if want_stream {
+                                mock_sse_response(&[
+                                    json!({"model": model_name, "choices": [{"delta": {"role": "assistant", "content": text}}]}).to_string(),
+                                    json!({"choices": [{"delta": {}, "finish_reason": "stop"}], "usage": {"total_tokens": 7}}).to_string(),
+                                    "[DONE]".to_string(),
+                                ])
+                            } else {
+                                mock_json_response(
+                                    "200 OK",
+                                    &json!({
+                                        "model": model_name,
+                                        "choices": [{"message": {"role": "assistant", "content": text}}],
+                                        "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+                                    }),
+                                )
+                            }
+                        };
                         let resp = if req_method == "GET" && req_path.ends_with("/models") {
-                            let list = json!({
-                                "object": "list",
-                                "data": [{"id": "mock-model", "object": "model"}, {"id": "mock-model-2"}, {"id": "llama-test"}]
-                            })
-                            .to_string();
-                            format!(
-                                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                                list.len(),
-                                list
+                            mock_json_response(
+                                "200 OK",
+                                &json!({
+                                    "object": "list",
+                                    "data": [{"id": "mock-model", "object": "model"}, {"id": "mock-model-2"}, {"id": "llama-test"}]
+                                }),
                             )
-                        } else if body.get("stream").and_then(|v| v.as_bool()).unwrap_or(false) {
-                            let events = [
+                        } else if model_name == "no-tools-model" && has_tools {
+                            mock_json_response(
+                                "400 Bad Request",
+                                &json!({"error": {"message": "tools are not supported by this model"}}),
+                            )
+                        } else if has_tools && last_role == "user" && last_content.contains("TOOL_TRIGGER") {
+                            let call = json!({
+                                "id": "call_erc_1", "type": "function",
+                                "function": {"name": "seda_erc", "arguments": "{}"}
+                            });
+                            if want_stream {
+                                mock_sse_response(&[
+                                    json!({"model": model_name, "choices": [{"delta": {"role": "assistant", "tool_calls": [{"index": 0, "id": "call_erc_1", "type": "function", "function": {"name": "seda_erc", "arguments": ""}}]}}]}).to_string(),
+                                    json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{}"}}]}}]}).to_string(),
+                                    json!({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}).to_string(),
+                                    "[DONE]".to_string(),
+                                ])
+                            } else {
+                                mock_json_response(
+                                    "200 OK",
+                                    &json!({
+                                        "model": model_name,
+                                        "choices": [{"message": {"role": "assistant", "content": null, "tool_calls": [call]}, "finish_reason": "tool_calls"}],
+                                        "usage": {"total_tokens": 3}
+                                    }),
+                                )
+                            }
+                        } else if has_tools && last_role == "tool" {
+                            let tool_val: Value = serde_json::from_str(last_content).unwrap_or(Value::Null);
+                            let answer = format!(
+                                "TOOL ANSWER: erc ok={} errors={}",
+                                tool_val.get("ok").cloned().unwrap_or(Value::Null),
+                                tool_val.get("errors").cloned().unwrap_or(Value::Null)
+                            );
+                            plain_reply(&answer)
+                        } else if want_stream {
+                            mock_sse_response(&[
                                 json!({"model": model_name, "choices": [{"delta": {"role": "assistant"}}]}).to_string(),
                                 json!({"choices": [{"delta": {"content": "MOCK "}}]}).to_string(),
                                 json!({"choices": [{"delta": {"content": format!("STREAM: {user_text}")}}]}).to_string(),
                                 json!({"choices": [{"delta": {}, "finish_reason": "stop"}], "usage": {"total_tokens": 7}}).to_string(),
                                 "[DONE]".to_string(),
-                            ];
-                            let mut out = String::from(
-                                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
-                            );
-                            for ev in events {
-                                let frame = format!("data: {ev}\n\n");
-                                out.push_str(&format!("{:x}\r\n{}\r\n", frame.len(), frame));
-                            }
-                            out.push_str("0\r\n\r\n");
-                            out
+                            ])
                         } else {
-                            let reply = json!({
-                                "model": model_name,
-                                "choices": [{"message": {"role": "assistant", "content": format!("MOCK REPLY: {user_text}")}}],
-                                "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
-                            })
-                            .to_string();
-                            format!(
-                                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                                reply.len(),
-                                reply
-                            )
+                            plain_reply(&format!("MOCK REPLY: {user_text}"))
                         };
                         let _ = stream.write_all(resp.as_bytes());
                         let _ = stream.flush();
@@ -1120,5 +1194,172 @@ fn serve_http_editing_commands_and_library_search() {
     assert_eq!(lib["ok"], true, "{lib_body}");
     let _ = child.kill();
     let _ = child.wait();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn ai_tool_calling_cli_web_and_no_tools_fallback() {
+    let dir = temp_dir("ai-tools");
+    let project = dir.join("p");
+    let project_s = project.to_string_lossy().to_string();
+    let (code, _, err) = run(None, &["new", &project_s, "--name", "aitools"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = run(Some(&project), &["sch", "add-part", "--part", "R_0603", "--ref", "R1", "--value", "10k"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = run(Some(&project), &["sch", "add-nc", "--at", "R1.1"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = run(Some(&project), &["sch", "add-nc", "--at", "R1.2"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, erc, _) = run(Some(&project), &["erc"]);
+    assert_eq!(code, 0, "{erc}");
+    assert_eq!(erc["ok"], true);
+    assert_eq!(erc["errors"], 0);
+
+    let mock = MockAi::start();
+    let base = format!("http://127.0.0.1:{}/v1", mock.port);
+    let (code, setup, err) = run(
+        Some(&project),
+        &["ai", "setup", "--base-url", &base, "--model", "mock-model", "--api-key", "tool-secret"],
+    );
+    assert_eq!(code, 0, "{err} {setup}");
+
+    // CLI one-shot: tool call round-trip (non-streaming).
+    let (code, out, err) = run(Some(&project), &["ai", "ask", "--text", "TOOL_TRIGGER check ERC"]);
+    assert_eq!(code, 0, "{err} {out}");
+    assert_eq!(out["raw"].as_str().unwrap().trim(), "TOOL ANSWER: erc ok=true errors=0");
+
+    // CLI JSON envelope includes tools_used.
+    let (code, ask, err) = run(Some(&project), &["ai", "ask", "TOOL_TRIGGER again"]);
+    assert_eq!(code, 0, "{err} {ask}");
+    assert_eq!(ask["ok"], true);
+    assert_eq!(ask["reply"], "TOOL ANSWER: erc ok=true errors=0");
+    let used: Vec<&str> = ask["tools_used"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(used, vec!["seda_erc"]);
+
+    let reqs = mock.take_requests();
+    assert_eq!(reqs.len(), 4, "requests: {reqs:?}");
+    // Round 1: request advertises 8 tools, sends the trigger prompt.
+    let tools = reqs[0]["body"]["tools"].as_array().unwrap();
+    assert!(tools.iter().any(|t| t["function"]["name"] == "seda_erc"), "{tools:?}");
+    assert_eq!(tools.len(), 8);
+    assert_eq!(reqs[0]["body"]["tool_choice"], "auto");
+    assert_eq!(reqs[0]["body"]["messages"][1]["content"], "TOOL_TRIGGER check ERC");
+    // Round 2: assistant tool_calls echoed + tool result message with real ERC output.
+    let msgs = reqs[1]["body"]["messages"].as_array().unwrap();
+    assert_eq!(msgs.len(), 4, "{msgs:?}");
+    assert_eq!(msgs[2]["role"], "assistant");
+    assert_eq!(msgs[2]["tool_calls"][0]["id"], "call_erc_1");
+    assert_eq!(msgs[2]["tool_calls"][0]["function"]["name"], "seda_erc");
+    assert_eq!(msgs[3]["role"], "tool");
+    assert_eq!(msgs[3]["tool_call_id"], "call_erc_1");
+    let tool_result: Value = serde_json::from_str(msgs[3]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(tool_result["ok"], true);
+    assert_eq!(tool_result["errors"], 0);
+    assert_eq!(reqs[3]["body"]["messages"][3]["role"], "tool");
+
+    // Web streaming tool loop emits tool event + deltas + done with tools_used.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let mut serve_cmd = Command::new(BIN);
+    strip_ai_env(&mut serve_cmd);
+    let mut child = serve_cmd
+        .args(["--project", &project_s, "serve", "--host", "127.0.0.1", "--port", &port.to_string(), "--no-open"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn seda serve");
+    let mut ready = false;
+    for _ in 0..60 {
+        std::thread::sleep(Duration::from_millis(100));
+        if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            ready = true;
+            break;
+        }
+    }
+    assert!(ready, "serve did not start on port {port}");
+    let stream_req = json!({"messages": [{"role": "user", "content": "TOOL_TRIGGER via web"}], "stream": true}).to_string();
+    let (st, stream_body) = http_request(port, "POST", "/api/ai/chat", Some(&stream_req));
+    assert_eq!(st, 200);
+    let mut tools_seen: Vec<String> = Vec::new();
+    let mut deltas = String::new();
+    let mut done: Option<Value> = None;
+    for block in stream_body.split("\n\n") {
+        let block = block.trim();
+        if block.is_empty() {
+            continue;
+        }
+        let data = block
+            .strip_prefix("data:")
+            .unwrap_or_else(|| panic!("bad SSE block: {block:?}"))
+            .trim();
+        let ev: Value = serde_json::from_str(data).unwrap_or_else(|e| panic!("bad SSE JSON {data:?}: {e}"));
+        assert!(ev.get("error").is_none(), "unexpected error event {ev}");
+        if let Some(t) = ev.get("tool").and_then(|v| v.as_str()) {
+            tools_seen.push(t.to_string());
+        }
+        if let Some(d) = ev.get("delta").and_then(|v| v.as_str()) {
+            deltas.push_str(d);
+        }
+        if ev.get("done").and_then(|v| v.as_bool()).unwrap_or(false) {
+            done = Some(ev);
+        }
+    }
+    assert_eq!(tools_seen, vec!["seda_erc"]);
+    assert_eq!(deltas, "TOOL ANSWER: erc ok=true errors=0");
+    let done = done.expect("done event");
+    assert_eq!(done["reply"], "TOOL ANSWER: erc ok=true errors=0");
+    assert_eq!(done["tools_used"][0], "seda_erc");
+
+    // Fallback: model that rejects the tools field -> retried without tools (CLI + web stream).
+    let (code, setup2, err) = run(Some(&project), &["ai", "setup", "--model", "no-tools-model"]);
+    assert_eq!(code, 0, "{err} {setup2}");
+    let (code, out, err) = run(Some(&project), &["ai", "ask", "--text", "fallback please"]);
+    assert_eq!(code, 0, "{err} {out}");
+    assert_eq!(out["raw"].as_str().unwrap().trim(), "MOCK REPLY: fallback please");
+    let fallback_req = json!({"messages": [{"role": "user", "content": "web stream fallback"}], "stream": true}).to_string();
+    let (st, fb_body) = http_request(port, "POST", "/api/ai/chat", Some(&fallback_req));
+    assert_eq!(st, 200);
+    let mut fb_deltas = String::new();
+    let mut fb_done: Option<Value> = None;
+    for block in fb_body.split("\n\n") {
+        let block = block.trim();
+        if block.is_empty() {
+            continue;
+        }
+        let data = block.strip_prefix("data:").unwrap_or("").trim();
+        let ev: Value = serde_json::from_str(data).unwrap_or(Value::Null);
+        if let Some(d) = ev.get("delta").and_then(|v| v.as_str()) {
+            fb_deltas.push_str(d);
+        }
+        if ev.get("done").and_then(|v| v.as_bool()).unwrap_or(false) {
+            fb_done = Some(ev);
+        }
+    }
+    assert_eq!(fb_deltas, "MOCK STREAM: web stream fallback");
+    assert_eq!(
+        fb_done.expect("fallback done")["reply"],
+        "MOCK STREAM: web stream fallback"
+    );
+    let _ = child.kill();
+    let _ = child.wait();
+
+    let reqs = mock.take_requests();
+    assert_eq!(reqs.len(), 10, "requests: {reqs:?}");
+    assert_eq!(reqs[4]["body"]["stream"], true);
+    assert!(reqs[4]["body"].get("tools").is_some());
+    assert_eq!(reqs[5]["body"]["messages"].as_array().unwrap().last().unwrap()["role"], "tool");
+    assert_eq!(reqs[6]["body"]["model"], "no-tools-model");
+    assert!(reqs[6]["body"].get("tools").is_some());
+    assert!(reqs[7]["body"].get("tools").is_none(), "retry must omit tools");
+    assert!(reqs[8]["body"].get("tools").is_some());
+    assert_eq!(reqs[8]["body"]["stream"], true);
+    assert!(reqs[9]["body"].get("tools").is_none());
+    assert_eq!(reqs[9]["body"]["stream"], true);
     let _ = std::fs::remove_dir_all(&dir);
 }

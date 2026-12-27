@@ -758,6 +758,7 @@ let aiMessages = [];
 let aiBusy = false;
 let aiError = null;
 let aiStreamText = '';
+let aiToolLog = '';
 let aiAbort = null;
 let aiHistoryProject = null;
 const AI_MAX_STORED = 40;
@@ -922,7 +923,7 @@ function renderAiMessages() {
     bubble.className = 'msg assistant' + (aiStreamText ? ' streaming' : '');
     const span = document.createElement('span');
     span.id = 'ai-stream-text';
-    span.textContent = aiStreamText || 'Thinking...';
+    span.textContent = aiStreamText || (aiToolLog ? ('Using project tool: ' + aiToolLog + '...') : 'Thinking...');
     bubble.appendChild(span);
     box.appendChild(bubble);
   }
@@ -961,6 +962,7 @@ async function sendAiMessage() {
   input.value = '';
   aiError = null;
   aiStreamText = '';
+  aiToolLog = '';
   setAiBusy(true);
   const controller = new AbortController();
   aiAbort = controller;
@@ -969,6 +971,11 @@ async function sendAiMessage() {
   const st = { text: '', done: false, reply: '', model: '', error: null };
   const applyEvent = (ev) => {
     if (!ev || typeof ev !== 'object') return;
+    if (typeof ev.tool === 'string' && ev.tool) {
+      aiToolLog = ev.tool;
+      setStatus('AI is calling project tool: ' + ev.tool);
+      if (!aiStreamText) renderAiMessages();
+    }
     if (typeof ev.delta === 'string') {
       updateAiStream(ev.delta);
       st.text += ev.delta;
@@ -1065,6 +1072,7 @@ async function sendAiMessage() {
   } finally {
     aiAbort = null;
     aiStreamText = '';
+    aiToolLog = '';
     setAiBusy(false);
     saveAiChatHistory();
     renderAiMessages();

@@ -6,6 +6,7 @@
 //! `<project>/.seda/ai.json`. API keys are never returned by config summary
 //! endpoints and never written to logs.
 
+use std::collections::BTreeMap;
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -302,7 +303,8 @@ pub fn build_system_prompt(project: &Project, library: &Library) -> String {
     let mut s = String::new();
     s.push_str("You are the built-in AI design assistant inside sEDA, a standalone AI-first EDA tool (schematic capture + ERC, BOM, PCB CAD + native DRC, Gerber/Excellon export, KiCad-compatible mirrors, design skills and sPCB-Routing integration).\n");
     s.push_str("Answer in the user's language (Korean if the user writes in Korean). Be concise, technically accurate and specific. If you are unsure or lack data, say so.\n");
-    s.push_str("You are chatting inside the sEDA Web UI. You can explain issues, review the design, and suggest exact sEDA CLI or MCP commands; you cannot directly modify project files from chat, so tell the user or agent what to run. Never invent MPN stock, prices or DRC results.\n\n");
+    s.push_str("You are chatting inside the sEDA Web UI. You can explain issues, review the design, and suggest exact sEDA CLI or MCP commands; you cannot directly modify project files from chat, so tell the user or agent what to run. Never invent MPN stock, prices or DRC results.\n");
+    s.push_str("You may call read-only project tools (seda_erc, seda_drc, seda_bom, seda_netlist, seda_board, seda_schematic, seda_search_library, seda_get_part) to fetch exact details that are not in the summary below. Tools cannot modify the project. Use them when needed instead of guessing, and cite their results.\n\n");
     s.push_str("Current project context:\n");
     s.push_str(&format!(
         "- Project: {} (revision {}, {} copper layer(s): {}, thickness {:.2} mm)\n",
@@ -514,14 +516,322 @@ fn not_configured_message() -> String {
         .to_string()
 }
 
-/// Build the chat-completions request body (shared by non-streaming and streaming calls).
-fn build_chat_body(
+const MAX_TOOL_ROUNDS: usize = 6;
+const MAX_TOOL_CALLS: usize = 16;
+const MAX_TOOL_RESULT_CHARS: usize = 16_000;
+
+/// Read-only project tools offered to the model (OpenAI function-calling schema).
+pub fn tool_specs() -> Value {
+    let no_args = json!({"type": "object", "properties": {}, "required": []});
+    json!([
+        {"type": "function", "function": {
+            "name": "seda_erc",
+            "description": "Run native electrical rule checks (ERC) on the current schematic and return ok, error/warning counts and all violation details.",
+            "parameters": no_args
+        }},
+        {"type": "function", "function": {
+            "name": "seda_drc",
+            "description": "Run native PCB DRC and return ok, error count, warnings and every check with its detailed items (connectivity, clearance, hole clearance, keepout, etc.).",
+            "parameters": no_args
+        }},
+        {"type": "function", "function": {
+            "name": "seda_bom",
+            "description": "Build the grouped bill of materials: rows with references, value, MPN, LCSC, manufacturer, package, footprint, DNP and sourcing flags, plus issues/errors/warnings.",
+            "parameters": no_args
+        }},
+        {"type": "function", "function": {
+            "name": "seda_netlist",
+            "description": "Return the extracted schematic netlist: every net with its connected pins (REF.pin) and pin-to-net mapping.",
+            "parameters": no_args
+        }},
+        {"type": "function", "function": {
+            "name": "seda_board",
+            "description": "Return the PCB layout state: board summary, footprints with placement/rotation/side/lock/value/MPN, tracks, vias, zones, outline bbox and design rules.",
+            "parameters": no_args
+        }},
+        {"type": "function", "function": {
+            "name": "seda_schematic",
+            "description": "Return the schematic state: all symbols with reference/value/part/footprint/position/rotation/DNP/lock and counts of wires, labels, junctions and no-connects.",
+            "parameters": no_args
+        }},
+        {"type": "function", "function": {
+            "name": "seda_search_library",
+            "description": "Search the embedded and project component libraries by keyword (id, name, MPN, category, package, tags). Returns up to `limit` part summaries.",
+            "parameters": json!({
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Search keywords (empty lists parts)"},
+                    "limit": {"type": "integer", "description": "Max results (1..30, default 15)"}
+                },
+                "required": ["query"]
+            })
+        }},
+        {"type": "function", "function": {
+            "name": "seda_get_part",
+            "description": "Get full library part details by part id: summary, symbol pins (number/name/electrical type/position) and footprints with packages, pad counts and pin maps.",
+            "parameters": json!({
+                "type": "object",
+                "properties": {"id": {"type": "string", "description": "Library part id, e.g. R_0603 or DFC_0402WGF1003TCE"}},
+                "required": ["id"]
+            })
+        }}
+    ])
+}
+
+fn tool_result_text(value: &Value) -> String {
+    let text = serde_json::to_string(value).unwrap_or_else(|_| value.to_string());
+    if text.chars().count() > MAX_TOOL_RESULT_CHARS {
+        truncate(&text, MAX_TOOL_RESULT_CHARS)
+    } else {
+        text
+    }
+}
+
+/// Execute one read-only project tool. Returns a JSON value (truncated by the caller when sent
+/// to the model). Unknown tools or bad arguments return `Err`.
+pub fn execute_tool(
+    name: &str,
+    args: &Value,
+    project: &Project,
+    library: &Library,
+) -> Result<Value, String> {
+    match name {
+        "seda_erc" => {
+            let report = run_erc(project, library);
+            Ok(json!({
+                "ok": report.ok,
+                "errors": report.errors,
+                "warnings": report.warnings,
+                "violations": report.violations,
+            }))
+        }
+        "seda_drc" => {
+            let report = seda_cad::run_drc(project, library);
+            Ok(json!({
+                "ok": report.ok,
+                "errors": report.errors,
+                "warnings": report.warnings,
+                "checks": report.checks,
+            }))
+        }
+        "seda_bom" => {
+            let report = build_bom(project, library, &BomOptions::default());
+            Ok(json!({
+                "ok": report.ok,
+                "errors": report.errors,
+                "warnings": report.warnings,
+                "total_components": report.total_components,
+                "rows": report.rows.iter().map(|r| json!({
+                    "item": r.item, "quantity": r.quantity, "refs": r.refs, "dnp_refs": r.dnp_refs,
+                    "value": r.value, "part_id": r.part_id, "mpn": r.mpn, "lcsc": r.lcsc,
+                    "manufacturer": r.manufacturer, "package": r.package, "footprint_id": r.footprint_id,
+                    "description": r.description, "lifecycle": r.lifecycle,
+                    "sourcing_verified": r.sourcing_verified, "sourcing_note": r.sourcing_note,
+                    "alternates": r.alternates,
+                })).collect::<Vec<_>>(),
+                "issues": report.issues,
+            }))
+        }
+        "seda_netlist" => {
+            let netlist = extract_netlist(project, library);
+            Ok(json!({
+                "nets": netlist.nets.iter().map(|n| json!({
+                    "name": n.name,
+                    "named": n.named,
+                    "labels": n.labels,
+                    "pins": n.pins.iter().map(|p| json!({
+                        "key": p.key, "reference": p.reference, "pin": p.pin,
+                        "name": p.name, "electrical_type": p.electrical_type,
+                    })).collect::<Vec<_>>(),
+                })).collect::<Vec<_>>(),
+                "pin_nets": netlist.pin_nets,
+                "warnings": netlist.warnings,
+            }))
+        }
+        "seda_board" => {
+            let board = &project.board;
+            let footprints: Vec<Value> = board
+                .footprints
+                .iter()
+                .map(|fp| {
+                    json!({
+                        "reference": fp.reference, "value": fp.value, "part_id": fp.part_id,
+                        "footprint_id": fp.footprint_id, "package": fp.package, "mpn": fp.mpn,
+                        "x": fp.x, "y": fp.y, "rotation": fp.rotation, "side": fp.side,
+                        "locked": fp.locked, "board_only": fp.board_only,
+                        "pads": fp.pads.len(),
+                    })
+                })
+                .collect();
+            let tracks: Vec<Value> = board
+                .tracks
+                .iter()
+                .map(|t| {
+                    json!({
+                        "net": t.net, "layer": board.layer_name(t.layer), "width": t.width,
+                        "points": t.points, "locked": t.locked,
+                    })
+                })
+                .collect();
+            let vias: Vec<Value> = board
+                .vias
+                .iter()
+                .map(|v| {
+                    json!({
+                        "net": v.net, "x": v.x, "y": v.y, "diameter": v.diameter,
+                        "drill": v.drill, "layers": v.layer_span(board.copper_count()),
+                    })
+                })
+                .collect();
+            let zones: Vec<Value> = board
+                .zones
+                .iter()
+                .map(|z| {
+                    json!({
+                        "id": z.id, "net": z.net,
+                        "layers": z.layers.iter().map(|&i| board.layer_name(i).unwrap_or("?").to_string()).collect::<Vec<_>>(),
+                        "keepout": z.keepout, "clearance_mm": z.clearance_mm,
+                        "vertices": z.polygon.len(),
+                    })
+                })
+                .collect();
+            Ok(json!({
+                "summary": seda_cad::board_summary(project),
+                "outline_bbox": board.outline_bbox(),
+                "thickness_mm": board.thickness_mm,
+                "layers": board.copper_layers,
+                "footprints": footprints,
+                "tracks": tracks,
+                "vias": vias,
+                "zones": zones,
+                "texts": board.texts.len(),
+                "design_rules": project.design_rules,
+            }))
+        }
+        "seda_schematic" => {
+            let symbols: Vec<Value> = project
+                .schematic
+                .symbols
+                .iter()
+                .map(|s| {
+                    json!({
+                        "reference": s.reference, "value": s.value, "part_id": s.part_id,
+                        "footprint_id": s.footprint_id, "x": s.x, "y": s.y,
+                        "rotation": s.rotation, "unit": s.unit, "dnp": s.dnp, "locked": s.locked,
+                    })
+                })
+                .collect();
+            Ok(json!({
+                "name": project.name,
+                "revision": project.revision,
+                "symbols": symbols,
+                "counts": {
+                    "wires": project.schematic.wires.len(),
+                    "labels": project.schematic.labels.len(),
+                    "junctions": project.schematic.junctions.len(),
+                    "no_connects": project.schematic.no_connects.len(),
+                    "texts": project.schematic.texts.len(),
+                },
+                "applied_skills": project.applied_skills,
+            }))
+        }
+        "seda_search_library" => {
+            let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("").trim();
+            let limit = args
+                .get("limit")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(15)
+                .clamp(1, 30) as usize;
+            let matched = library.search(query);
+            let total = matched.len();
+            let parts: Vec<Value> = matched
+                .into_iter()
+                .take(limit)
+                .map(seda_library::part_summary)
+                .collect();
+            Ok(json!({"query": query, "total": total, "parts": parts}))
+        }
+        "seda_get_part" => {
+            let id = args
+                .get("id")
+                .and_then(|v| v.as_str())
+                .ok_or("missing part id argument")?;
+            let part = library
+                .get(id)
+                .ok_or_else(|| format!("unknown library part '{id}'"))?;
+            let mut out = seda_library::part_summary(part);
+            out["pins"] = json!(part
+                .symbol
+                .pins
+                .iter()
+                .map(|p| json!({
+                    "number": p.number, "name": p.name,
+                    "electrical_type": p.electrical_type, "x": p.x, "y": p.y,
+                }))
+                .collect::<Vec<_>>());
+            let default_id = part.default_footprint().map(|f| f.id.clone()).unwrap_or_default();
+            out["footprints"] = json!(part
+                .footprints
+                .iter()
+                .map(|f| json!({
+                    "id": f.id, "package": f.package, "pads": f.pads.len(),
+                    "pin_map": f.pin_map, "default": f.id == default_id,
+                }))
+                .collect::<Vec<_>>());
+            Ok(out)
+        }
+        other => Err(format!("unknown project tool '{other}'")),
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+struct ToolCall {
+    id: String,
+    name: String,
+    arguments: String,
+}
+
+fn normalize_tool_calls(raw: &[Value]) -> Vec<ToolCall> {
+    let mut out = Vec::new();
+    for tc in raw {
+        let id = tc.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let name = tc
+            .pointer("/function/name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let arguments = match tc.pointer("/function/arguments") {
+            Some(Value::String(s)) => s.clone(),
+            Some(Value::Null) | None => String::new(),
+            Some(other) => other.to_string(),
+        };
+        if !name.is_empty() {
+            out.push(ToolCall { id, name, arguments });
+        }
+    }
+    out
+}
+
+fn assistant_tool_message(content: Value, calls: &[ToolCall]) -> Value {
+    let tool_calls: Vec<Value> = calls
+        .iter()
+        .map(|c| {
+            json!({
+                "id": c.id, "type": "function",
+                "function": {"name": c.name, "arguments": c.arguments}
+            })
+        })
+        .collect();
+    json!({"role": "assistant", "content": content, "tool_calls": tool_calls})
+}
+
+/// Build the initial system+history message array and validate config/messages.
+fn build_initial_messages(
     cfg: &AiConfig,
     project: &Project,
     library: &Library,
     messages: &Value,
-    stream: bool,
-) -> Result<Value, String> {
+) -> Result<Vec<Value>, String> {
     if !cfg.configured() {
         return Err(not_configured_message());
     }
@@ -535,6 +845,10 @@ fn build_chat_body(
     let mut chat: Vec<Value> = Vec::with_capacity(history.len() + 1);
     chat.push(json!({"role": "system", "content": sys}));
     chat.extend(history);
+    Ok(chat)
+}
+
+fn build_body_from_messages(cfg: &AiConfig, chat: &[Value], stream: bool, with_tools: bool) -> Value {
     let mut body = json!({
         "model": cfg.model,
         "messages": chat,
@@ -544,7 +858,25 @@ fn build_chat_body(
     if let Some(mt) = cfg.max_tokens {
         body["max_tokens"] = json!(mt);
     }
-    Ok(body)
+    if with_tools {
+        body["tools"] = tool_specs();
+        body["tool_choice"] = json!("auto");
+    }
+    body
+}
+
+enum PostError {
+    Http(String),
+    Transport(String),
+}
+
+impl PostError {
+    fn message(self) -> String {
+        match self {
+            PostError::Http(m) => m,
+            PostError::Transport(m) => m,
+        }
+    }
 }
 
 fn status_error_text(code: u16, response: ureq::Response) -> String {
@@ -553,49 +885,139 @@ fn status_error_text(code: u16, response: ureq::Response) -> String {
     format!("AI API HTTP {code}: {msg}")
 }
 
-/// Send chat messages to the configured OpenAI-compatible endpoint.
-pub fn ask_with_config(
+fn post_chat(
     cfg: &AiConfig,
-    project_dir: &Path,
-    project: &Project,
-    library: &Library,
-    messages: &Value,
-) -> Result<Value, String> {
-    let body = build_chat_body(cfg, project, library, messages, false)?;
+    agent: &ureq::Agent,
+    body: &Value,
+    stream: bool,
+) -> Result<ureq::Response, PostError> {
     let endpoint = cfg.endpoint();
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(15))
-        .timeout(Duration::from_secs(cfg.timeout_secs))
-        .build();
     let mut req = agent
         .post(&endpoint)
         .set("Content-Type", "application/json")
-        .set("Accept", "application/json");
+        .set(
+            "Accept",
+            if stream { "text/event-stream, application/json" } else { "application/json" },
+        );
     if !cfg.api_key.is_empty() {
         req = req.set("Authorization", &format!("Bearer {}", cfg.api_key));
     }
     let payload = body.to_string();
-    let response = match req.send_string(&payload) {
-        Ok(r) => r,
+    match req.send_string(&payload) {
+        Ok(r) => Ok(r),
         Err(ureq::Error::Status(code, response)) => {
-            return Err(status_error_text(code, response));
+            Err(PostError::Http(status_error_text(code, response)))
         }
-        Err(e) => return Err(format!("AI request failed: {e}")),
+        Err(e) => Err(PostError::Transport(format!("AI request failed: {e}"))),
+    }
+}
+
+fn run_tool_call(call: &ToolCall, project: &Project, library: &Library) -> (String, String) {
+    let args: Value = if call.arguments.trim().is_empty() {
+        json!({})
+    } else {
+        match serde_json::from_str(&call.arguments) {
+            Ok(v) => v,
+            Err(e) => {
+                let msg = json!({"error": format!("invalid tool arguments JSON: {e}")});
+                return (tool_result_text(&msg), format!("error: {}", call.name));
+            }
+        }
     };
-    let text = response
-        .into_string()
-        .map_err(|e| format!("cannot read AI response: {e}"))?;
-    let value: Value = serde_json::from_str(&text)
-        .map_err(|e| format!("invalid AI response JSON ({e}): {}", truncate(&text, 200)))?;
-    let reply = extract_reply(&value)
-        .ok_or_else(|| format!("AI response has no assistant message: {}", truncate(&text, 300)))?;
-    let _ = project_dir;
-    Ok(json!({
-        "ok": true,
-        "reply": reply,
-        "model": value.get("model").and_then(|v| v.as_str()).unwrap_or(&cfg.model),
-        "usage": value.get("usage").cloned().unwrap_or(Value::Null),
-    }))
+    match execute_tool(&call.name, &args, project, library) {
+        Ok(v) => (tool_result_text(&v), call.name.clone()),
+        Err(e) => (tool_result_text(&json!({"error": e})), format!("error: {}", call.name)),
+    }
+}
+
+/// Send chat messages to the configured OpenAI-compatible endpoint. Read-only project tools
+/// may be called in a loop (up to `MAX_TOOL_ROUNDS` rounds / `MAX_TOOL_CALLS` calls); if the
+/// endpoint rejects the `tools` field the request falls back to a plain completion.
+pub fn ask_with_config(
+    cfg: &AiConfig,
+    _project_dir: &Path,
+    project: &Project,
+    library: &Library,
+    messages: &Value,
+) -> Result<Value, String> {
+    let mut chat = build_initial_messages(cfg, project, library, messages)?;
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(15))
+        .timeout(Duration::from_secs(cfg.timeout_secs))
+        .build();
+    let mut use_tools = true;
+    let mut tools_used: Vec<String> = Vec::new();
+    let mut model = cfg.model.clone();
+    let mut usage = Value::Null;
+    for round in 0..=MAX_TOOL_ROUNDS {
+        let body = build_body_from_messages(cfg, &chat, false, use_tools);
+        let response = match post_chat(cfg, &agent, &body, false) {
+            Ok(r) => r,
+            Err(e) => {
+                if use_tools && matches!(e, PostError::Http(..)) {
+                    use_tools = false;
+                    let body2 = build_body_from_messages(cfg, &chat, false, false);
+                    match post_chat(cfg, &agent, &body2, false) {
+                        Ok(r) => r,
+                        Err(e2) => return Err(e2.message()),
+                    }
+                } else {
+                    return Err(e.message());
+                }
+            }
+        };
+        let text = response
+            .into_string()
+            .map_err(|e| format!("cannot read AI response: {e}"))?;
+        let value: Value = serde_json::from_str(&text)
+            .map_err(|e| format!("invalid AI response JSON ({e}): {}", truncate(&text, 200)))?;
+        if let Some(m) = value.get("model").and_then(|v| v.as_str()) {
+            if !m.is_empty() {
+                model = m.to_string();
+            }
+        }
+        if let Some(u) = value.get("usage") {
+            if !u.is_null() {
+                usage = u.clone();
+            }
+        }
+        let msg = value.pointer("/choices/0/message");
+        let raw_calls = msg
+            .and_then(|m| m.get("tool_calls"))
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+        if use_tools && !raw_calls.is_empty() {
+            let mut calls = normalize_tool_calls(&raw_calls);
+            for (i, c) in calls.iter_mut().enumerate() {
+                if c.id.is_empty() {
+                    c.id = format!("call_{round}_{i}");
+                }
+            }
+            if tools_used.len() + calls.len() > MAX_TOOL_CALLS {
+                return Err("AI tool call limit exceeded".into());
+            }
+            let content = msg
+                .and_then(|m| m.get("content"))
+                .cloned()
+                .unwrap_or(Value::Null);
+            chat.push(assistant_tool_message(content, &calls));
+            for c in &calls {
+                let (result, label) = run_tool_call(c, project, library);
+                tools_used.push(label);
+                chat.push(json!({"role": "tool", "tool_call_id": c.id, "content": result}));
+            }
+            continue;
+        }
+        let reply = extract_reply(&value)
+            .ok_or_else(|| format!("AI response has no assistant message: {}", truncate(&text, 300)))?;
+        let mut out = json!({"ok": true, "reply": reply, "model": model, "usage": usage});
+        if !tools_used.is_empty() {
+            out["tools_used"] = json!(tools_used);
+        }
+        return Ok(out);
+    }
+    Err("AI tool loop exceeded the maximum number of rounds".into())
 }
 
 fn extract_stream_delta(value: &Value) -> Option<String> {
@@ -621,125 +1043,234 @@ fn extract_stream_delta(value: &Value) -> Option<String> {
     }
 }
 
-/// Streaming chat completion (SSE `text/event-stream`). Calls `on_delta` for every content
-/// chunk as it arrives; if the upstream ignores `stream: true` and returns plain JSON, the
-/// whole reply is passed once. Returns the same envelope as `ask_with_config` plus
-/// `streamed: true|false`.
+fn accumulate_tool_call_deltas(chunk: &Value, acc: &mut BTreeMap<usize, ToolCall>) {
+    let Some(tcs) = chunk
+        .pointer("/choices/0/delta/tool_calls")
+        .and_then(|v| v.as_array())
+    else {
+        return;
+    };
+    for (pos, tc) in tcs.iter().enumerate() {
+        let idx = tc
+            .get("index")
+            .and_then(|v| v.as_u64())
+            .map(|v| v as usize)
+            .unwrap_or(pos);
+        let entry = acc.entry(idx).or_default();
+        if let Some(id) = tc.get("id").and_then(|v| v.as_str()) {
+            if !id.is_empty() {
+                entry.id = id.to_string();
+            }
+        }
+        if let Some(name) = tc.pointer("/function/name").and_then(|v| v.as_str()) {
+            if !name.is_empty() {
+                if entry.name.is_empty() {
+                    entry.name = name.to_string();
+                } else if !entry.name.ends_with(name) {
+                    entry.name.push_str(name);
+                }
+            }
+        }
+        if let Some(args) = tc.pointer("/function/arguments") {
+            match args {
+                Value::String(s) => entry.arguments.push_str(s),
+                Value::Null => {}
+                other => entry.arguments.push_str(&other.to_string()),
+            }
+        }
+    }
+}
+
+/// Event emitted while streaming (content delta or read-only project tool invocation).
+pub enum StreamEvent<'a> {
+    Delta(&'a str),
+    Tool(&'a str),
+}
+
+/// Streaming chat completion (SSE `text/event-stream`). Calls `on_event` for every content
+/// chunk as it arrives and for project tool calls (`StreamEvent::Tool(name)`); if the upstream
+/// ignores `stream: true` and returns plain JSON, the whole reply is passed once. Tool calls
+/// are executed locally and the conversation loops until the model produces a final answer
+/// (or the endpoint rejects tools, in which case a plain completion is requested).
+/// Returns the same envelope as `ask_with_config` plus `streamed: true|false`.
 pub fn ask_stream_with_config(
     cfg: &AiConfig,
     project: &Project,
     library: &Library,
     messages: &Value,
-    on_delta: &mut dyn FnMut(&str) -> Result<(), String>,
+    on_event: &mut dyn FnMut(StreamEvent) -> Result<(), String>,
 ) -> Result<Value, String> {
-    let body = build_chat_body(cfg, project, library, messages, true)?;
-    let endpoint = cfg.endpoint();
+    let mut chat = build_initial_messages(cfg, project, library, messages)?;
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(15))
         .timeout_read(Duration::from_secs(cfg.timeout_secs))
         .build();
-    let mut req = agent
-        .post(&endpoint)
-        .set("Content-Type", "application/json")
-        .set("Accept", "text/event-stream, application/json");
-    if !cfg.api_key.is_empty() {
-        req = req.set("Authorization", &format!("Bearer {}", cfg.api_key));
-    }
-    let payload = body.to_string();
-    let response = match req.send_string(&payload) {
-        Ok(r) => r,
-        Err(ureq::Error::Status(code, response)) => {
-            return Err(status_error_text(code, response));
-        }
-        Err(e) => return Err(format!("AI request failed: {e}")),
-    };
-    let content_type = response
-        .header("content-type")
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    if !content_type.contains("text/event-stream") {
-        // Upstream ignored stream mode: handle as a single JSON response.
-        let text = response
-            .into_string()
-            .map_err(|e| format!("cannot read AI response: {e}"))?;
-        let value: Value = serde_json::from_str(&text)
-            .map_err(|e| format!("invalid AI response JSON ({e}): {}", truncate(&text, 200)))?;
-        let reply = extract_reply(&value)
-            .ok_or_else(|| format!("AI response has no assistant message: {}", truncate(&text, 300)))?;
-        on_delta(&reply)?;
-        return Ok(json!({
-            "ok": true,
-            "reply": reply,
-            "model": value.get("model").and_then(|v| v.as_str()).unwrap_or(&cfg.model),
-            "usage": value.get("usage").cloned().unwrap_or(Value::Null),
-            "streamed": false,
-        }));
-    }
-    let reader = response.into_reader();
-    let mut buf = std::io::BufReader::new(reader);
-    let mut line = String::new();
-    let mut reply = String::new();
+    let mut use_tools = true;
+    let mut tools_used: Vec<String> = Vec::new();
+    let mut streamed_text = String::new();
     let mut model = cfg.model.clone();
     let mut usage = Value::Null;
-    loop {
-        line.clear();
-        let n = buf
-            .read_line(&mut line)
-            .map_err(|e| format!("AI stream read failed: {e}"))?;
-        if n == 0 {
-            break;
-        }
-        let trimmed = line.trim();
-        let data = match trimmed.strip_prefix("data:") {
-            Some(d) => d.trim(),
-            None => continue,
+    for round in 0..=MAX_TOOL_ROUNDS {
+        let body = build_body_from_messages(cfg, &chat, true, use_tools);
+        let response = match post_chat(cfg, &agent, &body, true) {
+            Ok(r) => r,
+            Err(e) => {
+                if use_tools && matches!(e, PostError::Http(..)) {
+                    use_tools = false;
+                    let body2 = build_body_from_messages(cfg, &chat, true, false);
+                    match post_chat(cfg, &agent, &body2, true) {
+                        Ok(r) => r,
+                        Err(e2) => return Err(e2.message()),
+                    }
+                } else {
+                    return Err(e.message());
+                }
+            }
         };
-        if data.is_empty() {
+        let content_type = response
+            .header("content-type")
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let mut round_content = String::new();
+        let mut round_calls: Vec<ToolCall> = Vec::new();
+        let mut streamed_flag = false;
+        if !content_type.contains("text/event-stream") {
+            // Upstream ignored stream mode: handle as a single JSON response.
+            let text = response
+                .into_string()
+                .map_err(|e| format!("cannot read AI response: {e}"))?;
+            let value: Value = serde_json::from_str(&text)
+                .map_err(|e| format!("invalid AI response JSON ({e}): {}", truncate(&text, 200)))?;
+            if let Some(m) = value.get("model").and_then(|v| v.as_str()) {
+                if !m.is_empty() {
+                    model = m.to_string();
+                }
+            }
+            if let Some(u) = value.get("usage") {
+                if !u.is_null() {
+                    usage = u.clone();
+                }
+            }
+            let msg = value.pointer("/choices/0/message");
+            let raw_calls = msg
+                .and_then(|m| m.get("tool_calls"))
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+            if use_tools && !raw_calls.is_empty() {
+                round_calls = normalize_tool_calls(&raw_calls);
+            } else {
+                round_content = extract_reply(&value).ok_or_else(|| {
+                    format!("AI response has no assistant message: {}", truncate(&text, 300))
+                })?;
+            }
+        } else {
+            streamed_flag = true;
+            let reader = response.into_reader();
+            let mut buf = std::io::BufReader::new(reader);
+            let mut line = String::new();
+            let mut acc: BTreeMap<usize, ToolCall> = BTreeMap::new();
+            loop {
+                line.clear();
+                let n = buf
+                    .read_line(&mut line)
+                    .map_err(|e| format!("AI stream read failed: {e}"))?;
+                if n == 0 {
+                    break;
+                }
+                let trimmed = line.trim();
+                let data = match trimmed.strip_prefix("data:") {
+                    Some(d) => d.trim(),
+                    None => continue,
+                };
+                if data.is_empty() {
+                    continue;
+                }
+                if data == "[DONE]" {
+                    break;
+                }
+                let chunk: Value = match serde_json::from_str(data) {
+                    Ok(v) => v,
+                    Err(_) => continue,
+                };
+                if chunk.get("error").is_some() {
+                    let msg = chunk
+                        .pointer("/error/message")
+                        .and_then(|x| x.as_str())
+                        .or_else(|| chunk.get("error").and_then(|x| x.as_str()))
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(|| truncate(data, 200));
+                    return Err(format!("AI stream error: {msg}"));
+                }
+                if let Some(m) = chunk.get("model").and_then(|x| x.as_str()) {
+                    if !m.is_empty() {
+                        model = m.to_string();
+                    }
+                }
+                if let Some(u) = chunk.get("usage") {
+                    if !u.is_null() {
+                        usage = u.clone();
+                    }
+                }
+                if let Some(delta) = extract_stream_delta(&chunk) {
+                    if !delta.is_empty() {
+                        round_content.push_str(&delta);
+                        streamed_text.push_str(&delta);
+                        on_event(StreamEvent::Delta(&delta))?;
+                    }
+                }
+                accumulate_tool_call_deltas(&chunk, &mut acc);
+            }
+            if !acc.is_empty() {
+                round_calls = acc.into_values().filter(|c| !c.name.is_empty()).collect();
+            }
+        }
+        if use_tools && !round_calls.is_empty() {
+            for (i, c) in round_calls.iter_mut().enumerate() {
+                if c.id.is_empty() {
+                    c.id = format!("call_{round}_{i}");
+                }
+            }
+            if tools_used.len() + round_calls.len() > MAX_TOOL_CALLS {
+                return Err("AI tool call limit exceeded".into());
+            }
+            let content = if round_content.trim().is_empty() {
+                Value::Null
+            } else {
+                json!(round_content)
+            };
+            chat.push(assistant_tool_message(content, &round_calls));
+            for c in &round_calls {
+                on_event(StreamEvent::Tool(&c.name))?;
+                let (result, label) = run_tool_call(c, project, library);
+                tools_used.push(label);
+                chat.push(json!({"role": "tool", "tool_call_id": c.id, "content": result}));
+            }
             continue;
         }
-        if data == "[DONE]" {
-            break;
-        }
-        let chunk: Value = match serde_json::from_str(data) {
-            Ok(v) => v,
-            Err(_) => continue,
+        let reply = if streamed_text.is_empty() && !round_content.is_empty() {
+            // Plain JSON reply was not streamed yet: emit it once.
+            on_event(StreamEvent::Delta(&round_content))?;
+            round_content
+        } else {
+            streamed_text.clone()
         };
-        if chunk.get("error").is_some() {
-            let msg = chunk
-                .pointer("/error/message")
-                .and_then(|x| x.as_str())
-                .or_else(|| chunk.get("error").and_then(|x| x.as_str()))
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| truncate(data, 200));
-            return Err(format!("AI stream error: {msg}"));
+        if reply.trim().is_empty() {
+            return Err("AI stream ended with no assistant content".into());
         }
-        if let Some(m) = chunk.get("model").and_then(|x| x.as_str()) {
-            if !m.is_empty() {
-                model = m.to_string();
-            }
+        let mut out = json!({
+            "ok": true,
+            "reply": reply,
+            "model": model,
+            "usage": usage,
+            "streamed": streamed_flag,
+        });
+        if !tools_used.is_empty() {
+            out["tools_used"] = json!(tools_used);
         }
-        if let Some(u) = chunk.get("usage") {
-            if !u.is_null() {
-                usage = u.clone();
-            }
-        }
-        if let Some(delta) = extract_stream_delta(&chunk) {
-            if !delta.is_empty() {
-                reply.push_str(&delta);
-                on_delta(&delta)?;
-            }
-        }
+        return Ok(out);
     }
-    if reply.trim().is_empty() {
-        return Err("AI stream ended with no assistant content".into());
-    }
-    Ok(json!({
-        "ok": true,
-        "reply": reply,
-        "model": model,
-        "usage": usage,
-        "streamed": true,
-    }))
+    Err("AI tool loop exceeded the maximum number of rounds".into())
 }
 
 /// Derive the OpenAI-compatible model list URL (`<root>/models`) from the configured base URL.
@@ -992,5 +1523,105 @@ mod tests {
         assert_eq!(saved.timeout_secs, None);
         assert_eq!(saved.model, "llama");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tool_specs_and_execute_tool_cover_all_read_only_tools() {
+        let specs = tool_specs();
+        let arr = specs.as_array().unwrap();
+        let names: Vec<&str> = arr
+            .iter()
+            .filter_map(|s| s.pointer("/function/name").and_then(|v| v.as_str()))
+            .collect();
+        for expected in [
+            "seda_erc",
+            "seda_drc",
+            "seda_bom",
+            "seda_netlist",
+            "seda_board",
+            "seda_schematic",
+            "seda_search_library",
+            "seda_get_part",
+        ] {
+            assert!(names.contains(&expected), "missing tool spec {expected}");
+        }
+        assert_eq!(names.len(), 8);
+        let lib = Library::builtin();
+        let mut project = Project::new("tooltest");
+        let part = lib.get("R_0603").unwrap();
+        project.schematic.symbols.push(seda_core::SchSymbol {
+            id: "sym-r1".into(),
+            part_id: part.id.clone(),
+            reference: "R1".into(),
+            value: "10k".into(),
+            footprint_id: part.default_footprint().map(|f| f.id.clone()).unwrap_or_default(),
+            x: 25.0,
+            y: 40.0,
+            rotation: 0.0,
+            unit: 1,
+            dnp: false,
+            locked: false,
+        });
+        let erc = execute_tool("seda_erc", &json!({}), &project, &lib).unwrap();
+        assert!(erc.get("violations").is_some(), "{erc}");
+        let drc = execute_tool("seda_drc", &json!({}), &project, &lib).unwrap();
+        assert!(!drc["checks"].as_array().unwrap().is_empty(), "{drc}");
+        let bom = execute_tool("seda_bom", &json!({}), &project, &lib).unwrap();
+        assert_eq!(bom["rows"].as_array().unwrap().len(), 1);
+        assert_eq!(bom["rows"][0]["refs"][0], "R1");
+        let netlist = execute_tool("seda_netlist", &json!({}), &project, &lib).unwrap();
+        assert!(netlist["nets"].is_array());
+        assert!(netlist["pin_nets"].is_object());
+        assert!(netlist["warnings"].is_array());
+        let board = execute_tool("seda_board", &json!({}), &project, &lib).unwrap();
+        assert_eq!(board["summary"]["footprints"], 0);
+        assert!(board["layers"].as_array().unwrap().len() >= 2);
+        let sch = execute_tool("seda_schematic", &json!({}), &project, &lib).unwrap();
+        assert_eq!(sch["symbols"].as_array().unwrap().len(), 1);
+        assert_eq!(sch["symbols"][0]["reference"], "R1");
+        assert_eq!(sch["counts"]["wires"], 0);
+        let search = execute_tool(
+            "seda_search_library",
+            &json!({"query": "resistor 0603", "limit": 3}),
+            &project,
+            &lib,
+        )
+        .unwrap();
+        let parts = search["parts"].as_array().unwrap();
+        assert!(!parts.is_empty() && parts.len() <= 3, "{search}");
+        assert!(search["total"].as_u64().unwrap() >= parts.len() as u64);
+        let part_info = execute_tool("seda_get_part", &json!({"id": "R_0603"}), &project, &lib).unwrap();
+        assert_eq!(part_info["id"], "R_0603");
+        assert_eq!(part_info["pins"].as_array().unwrap().len(), 2);
+        assert_eq!(part_info["footprints"][0]["default"], true);
+        assert!(execute_tool("seda_get_part", &json!({"id": "NOPE"}), &project, &lib).is_err());
+        assert!(execute_tool("seda_get_part", &json!({}), &project, &lib).is_err());
+        assert!(execute_tool("seda_no_such", &json!({}), &project, &lib).is_err());
+    }
+
+    #[test]
+    fn tool_call_normalization_messages_and_truncation() {
+        let raw = json!([
+            {"id": "call_1", "type": "function", "function": {"name": "seda_erc", "arguments": "{\"x\":1}"}},
+            {"function": {"name": "seda_get_part", "arguments": {"id": "R_0603"}}},
+            {"id": "call_bad", "function": {"name": ""}}
+        ]);
+        let calls = normalize_tool_calls(raw.as_array().unwrap());
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].id, "call_1");
+        assert_eq!(calls[0].name, "seda_erc");
+        assert_eq!(calls[0].arguments, "{\"x\":1}");
+        assert_eq!(calls[1].id, "");
+        assert_eq!(calls[1].arguments, "{\"id\":\"R_0603\"}");
+        let msg = assistant_tool_message(Value::Null, &calls);
+        assert_eq!(msg["role"], "assistant");
+        assert!(msg["content"].is_null());
+        assert_eq!(msg["tool_calls"].as_array().unwrap().len(), 2);
+        assert_eq!(msg["tool_calls"][0]["function"]["name"], "seda_erc");
+        assert_eq!(msg["tool_calls"][0]["type"], "function");
+        let long = json!({"blob": "x".repeat(MAX_TOOL_RESULT_CHARS + 500)});
+        let text = tool_result_text(&long);
+        assert!(text.chars().count() <= MAX_TOOL_RESULT_CHARS + 3);
+        assert!(text.ends_with("..."));
     }
 }
