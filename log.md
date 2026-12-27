@@ -917,3 +917,32 @@
   orthogonal spokes of nominal 0.4 mm width (grid-quantized, no per-pad angle/width or
   thermal-gap override); SMD pads and vias remain direct solid connections; `.kicad_pcb` zones
   stay unfilled outlines (refill in KiCad for exact thermal shapes).
+
+## 2026-12-27 — Build 24 (v0.1.24): component library expansion (209 -> 267 parts) + resistor MPN suffix fix
+
+- **Version:** `0.1.24` (build 24).
+- **Summary:**
+  - `library/generate_catalog.py`: fixed resistor ordering-code suffix (values >= 1K previously
+    produced double-L MPNs like `RC0603FR-0710KLL`; now single L `RC0603FR-0710KL`). Expanded
+    resistors from 10 to 22 values per package (added 10R, 22R, 47R, 220R, 470R, 1K5, 3K3, 5K1,
+    22K, 33K, 68K, 470K) across 0402/0603/0805/1206 => 88 resistor parts.
+  - Added MLCCs: 0402 10nF 50V (CL05B103KB5NNNC), 0603 100nF 50V (CL10B104KB8NNNC), 0603 22pF
+    50V C0G (CL10C220JB8NNNC); 0805 60R ferrite bead (BLM21PG600SN1D); SOT-23 transistors
+    AO3401A P-MOSFET, MMBT3904 NPN, MMBT3906 PNP; LM393DR dual comparator SOIC-8; 1x12 and 1x16
+    2.54mm headers (PBC12SAAN/PBC16SAAN).
+  - Regenerated catalog JSON (catalog 90 -> 148 parts; total built-in 209 -> 267 including 11
+    hand-authored core + 46 + 62 imported project parts). Hand-authored files unchanged.
+  - `seda-library` test updated: >= 267 parts, resistor MPN single-L checks, new part IDs.
+  - README/log updated; version 0.1.24; tests 64.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `library/generate_catalog.py`, `library/builtin/catalog_capacitors.json`,
+  `library/builtin/catalog_connectors.json`, `library/builtin/catalog_ics.json`,
+  `library/builtin/catalog_inductors.json`, `library/builtin/catalog_resistors.json`,
+  `library/builtin/catalog_transistors.json`, `crates/seda-library/tests/library.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 64 tests pass (library 3 incl. new part/MPN assertions and
+    zero lint errors; all other suites unchanged).
+  - `seda lib lint` passes; `seda lib list` reports 267 parts (after release build).
+- **Known limitations:** all new sourcing entries remain DigiKey-unverified placeholders (as
+  with previous catalog parts); new MPNs/footprints should be verified against manufacturer
+  datasheets before ordering.

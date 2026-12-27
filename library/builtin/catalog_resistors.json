@@ -127,11 +127,507 @@
     },
     {
       "schema": "seda-part/1",
+      "id": "R_0402_10R",
+      "name": "Resistor 0402 10R",
+      "category": "Resistor",
+      "description": "10R 1% 0.1W 0402 thick film resistor",
+      "mpn": "RC0402FR-0710RL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0402",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0402",
+          "package": "0402",
+          "description": "0402 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.5,
+              "y": 0.0,
+              "width": 0.6,
+              "height": 0.62,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.5,
+              "y": 0.0,
+              "width": 0.6,
+              "height": 0.62,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -1.25,
+              "y": -0.75
+            },
+            {
+              "x": 1.25,
+              "y": -0.75
+            },
+            {
+              "x": 1.25,
+              "y": 0.75
+            },
+            {
+              "x": -1.25,
+              "y": 0.75
+            }
+          ],
+          "height_mm": 0.35,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.0,
+              0.5,
+              0.35
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0402",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0402_22R",
+      "name": "Resistor 0402 22R",
+      "category": "Resistor",
+      "description": "22R 1% 0.1W 0402 thick film resistor",
+      "mpn": "RC0402FR-0722RL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0402",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0402",
+          "package": "0402",
+          "description": "0402 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.5,
+              "y": 0.0,
+              "width": 0.6,
+              "height": 0.62,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.5,
+              "y": 0.0,
+              "width": 0.6,
+              "height": 0.62,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -1.25,
+              "y": -0.75
+            },
+            {
+              "x": 1.25,
+              "y": -0.75
+            },
+            {
+              "x": 1.25,
+              "y": 0.75
+            },
+            {
+              "x": -1.25,
+              "y": 0.75
+            }
+          ],
+          "height_mm": 0.35,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.0,
+              0.5,
+              0.35
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0402",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0402_47R",
+      "name": "Resistor 0402 47R",
+      "category": "Resistor",
+      "description": "47R 1% 0.1W 0402 thick film resistor",
+      "mpn": "RC0402FR-0747RL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0402",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0402",
+          "package": "0402",
+          "description": "0402 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.5,
+              "y": 0.0,
+              "width": 0.6,
+              "height": 0.62,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.5,
+              "y": 0.0,
+              "width": 0.6,
+              "height": 0.62,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -1.25,
+              "y": -0.75
+            },
+            {
+              "x": 1.25,
+              "y": -0.75
+            },
+            {
+              "x": 1.25,
+              "y": 0.75
+            },
+            {
+              "x": -1.25,
+              "y": 0.75
+            }
+          ],
+          "height_mm": 0.35,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.0,
+              0.5,
+              0.35
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0402",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
       "id": "R_0402_100R",
       "name": "Resistor 0402 100R",
       "category": "Resistor",
       "description": "100R 1% 0.1W 0402 thick film resistor",
       "mpn": "RC0402FR-07100RL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0402",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0402",
+          "package": "0402",
+          "description": "0402 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.5,
+              "y": 0.0,
+              "width": 0.6,
+              "height": 0.62,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.5,
+              "y": 0.0,
+              "width": 0.6,
+              "height": 0.62,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -1.25,
+              "y": -0.75
+            },
+            {
+              "x": 1.25,
+              "y": -0.75
+            },
+            {
+              "x": 1.25,
+              "y": 0.75
+            },
+            {
+              "x": -1.25,
+              "y": 0.75
+            }
+          ],
+          "height_mm": 0.35,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.0,
+              0.5,
+              0.35
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0402",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0402_220R",
+      "name": "Resistor 0402 220R",
+      "category": "Resistor",
+      "description": "220R 1% 0.1W 0402 thick film resistor",
+      "mpn": "RC0402FR-07220RL",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -375,11 +871,259 @@
     },
     {
       "schema": "seda-part/1",
+      "id": "R_0402_470R",
+      "name": "Resistor 0402 470R",
+      "category": "Resistor",
+      "description": "470R 1% 0.1W 0402 thick film resistor",
+      "mpn": "RC0402FR-07470RL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0402",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0402",
+          "package": "0402",
+          "description": "0402 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.5,
+              "y": 0.0,
+              "width": 0.6,
+              "height": 0.62,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.5,
+              "y": 0.0,
+              "width": 0.6,
+              "height": 0.62,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -1.25,
+              "y": -0.75
+            },
+            {
+              "x": 1.25,
+              "y": -0.75
+            },
+            {
+              "x": 1.25,
+              "y": 0.75
+            },
+            {
+              "x": -1.25,
+              "y": 0.75
+            }
+          ],
+          "height_mm": 0.35,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.0,
+              0.5,
+              0.35
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0402",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
       "id": "R_0402_1K",
       "name": "Resistor 0402 1k",
       "category": "Resistor",
       "description": "1k 1% 0.1W 0402 thick film resistor",
-      "mpn": "RC0402FR-071KLL",
+      "mpn": "RC0402FR-071KL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0402",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0402",
+          "package": "0402",
+          "description": "0402 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.5,
+              "y": 0.0,
+              "width": 0.6,
+              "height": 0.62,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.5,
+              "y": 0.0,
+              "width": 0.6,
+              "height": 0.62,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -1.25,
+              "y": -0.75
+            },
+            {
+              "x": 1.25,
+              "y": -0.75
+            },
+            {
+              "x": 1.25,
+              "y": 0.75
+            },
+            {
+              "x": -1.25,
+              "y": 0.75
+            }
+          ],
+          "height_mm": 0.35,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.0,
+              0.5,
+              0.35
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0402",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0402_1K5",
+      "name": "Resistor 0402 1.5k",
+      "category": "Resistor",
+      "description": "1.5k 1% 0.1W 0402 thick film resistor",
+      "mpn": "RC0402FR-071K5L",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -503,7 +1247,131 @@
       "name": "Resistor 0402 2.2k",
       "category": "Resistor",
       "description": "2.2k 1% 0.1W 0402 thick film resistor",
-      "mpn": "RC0402FR-072K2LL",
+      "mpn": "RC0402FR-072K2L",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0402",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0402",
+          "package": "0402",
+          "description": "0402 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.5,
+              "y": 0.0,
+              "width": 0.6,
+              "height": 0.62,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.5,
+              "y": 0.0,
+              "width": 0.6,
+              "height": 0.62,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -1.25,
+              "y": -0.75
+            },
+            {
+              "x": 1.25,
+              "y": -0.75
+            },
+            {
+              "x": 1.25,
+              "y": 0.75
+            },
+            {
+              "x": -1.25,
+              "y": 0.75
+            }
+          ],
+          "height_mm": 0.35,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.0,
+              0.5,
+              0.35
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0402",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0402_3K3",
+      "name": "Resistor 0402 3.3k",
+      "category": "Resistor",
+      "description": "3.3k 1% 0.1W 0402 thick film resistor",
+      "mpn": "RC0402FR-073K3L",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -627,7 +1495,131 @@
       "name": "Resistor 0402 4.7k",
       "category": "Resistor",
       "description": "4.7k 1% 0.1W 0402 thick film resistor",
-      "mpn": "RC0402FR-074K7LL",
+      "mpn": "RC0402FR-074K7L",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0402",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0402",
+          "package": "0402",
+          "description": "0402 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.5,
+              "y": 0.0,
+              "width": 0.6,
+              "height": 0.62,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.5,
+              "y": 0.0,
+              "width": 0.6,
+              "height": 0.62,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -1.25,
+              "y": -0.75
+            },
+            {
+              "x": 1.25,
+              "y": -0.75
+            },
+            {
+              "x": 1.25,
+              "y": 0.75
+            },
+            {
+              "x": -1.25,
+              "y": 0.75
+            }
+          ],
+          "height_mm": 0.35,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.0,
+              0.5,
+              0.35
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0402",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0402_5K1",
+      "name": "Resistor 0402 5.1k",
+      "category": "Resistor",
+      "description": "5.1k 1% 0.1W 0402 thick film resistor",
+      "mpn": "RC0402FR-075K1L",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -751,7 +1743,255 @@
       "name": "Resistor 0402 10k",
       "category": "Resistor",
       "description": "10k 1% 0.1W 0402 thick film resistor",
-      "mpn": "RC0402FR-0710KLL",
+      "mpn": "RC0402FR-0710KL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0402",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0402",
+          "package": "0402",
+          "description": "0402 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.5,
+              "y": 0.0,
+              "width": 0.6,
+              "height": 0.62,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.5,
+              "y": 0.0,
+              "width": 0.6,
+              "height": 0.62,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -1.25,
+              "y": -0.75
+            },
+            {
+              "x": 1.25,
+              "y": -0.75
+            },
+            {
+              "x": 1.25,
+              "y": 0.75
+            },
+            {
+              "x": -1.25,
+              "y": 0.75
+            }
+          ],
+          "height_mm": 0.35,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.0,
+              0.5,
+              0.35
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0402",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0402_22K",
+      "name": "Resistor 0402 22k",
+      "category": "Resistor",
+      "description": "22k 1% 0.1W 0402 thick film resistor",
+      "mpn": "RC0402FR-0722KL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0402",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0402",
+          "package": "0402",
+          "description": "0402 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.5,
+              "y": 0.0,
+              "width": 0.6,
+              "height": 0.62,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.5,
+              "y": 0.0,
+              "width": 0.6,
+              "height": 0.62,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -1.25,
+              "y": -0.75
+            },
+            {
+              "x": 1.25,
+              "y": -0.75
+            },
+            {
+              "x": 1.25,
+              "y": 0.75
+            },
+            {
+              "x": -1.25,
+              "y": 0.75
+            }
+          ],
+          "height_mm": 0.35,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.0,
+              0.5,
+              0.35
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0402",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0402_33K",
+      "name": "Resistor 0402 33k",
+      "category": "Resistor",
+      "description": "33k 1% 0.1W 0402 thick film resistor",
+      "mpn": "RC0402FR-0733KL",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -875,7 +2115,131 @@
       "name": "Resistor 0402 47k",
       "category": "Resistor",
       "description": "47k 1% 0.1W 0402 thick film resistor",
-      "mpn": "RC0402FR-0747KLL",
+      "mpn": "RC0402FR-0747KL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0402",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0402",
+          "package": "0402",
+          "description": "0402 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.5,
+              "y": 0.0,
+              "width": 0.6,
+              "height": 0.62,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.5,
+              "y": 0.0,
+              "width": 0.6,
+              "height": 0.62,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -1.25,
+              "y": -0.75
+            },
+            {
+              "x": 1.25,
+              "y": -0.75
+            },
+            {
+              "x": 1.25,
+              "y": 0.75
+            },
+            {
+              "x": -1.25,
+              "y": 0.75
+            }
+          ],
+          "height_mm": 0.35,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.0,
+              0.5,
+              0.35
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0402",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0402_68K",
+      "name": "Resistor 0402 68k",
+      "category": "Resistor",
+      "description": "68k 1% 0.1W 0402 thick film resistor",
+      "mpn": "RC0402FR-0768KL",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -999,7 +2363,131 @@
       "name": "Resistor 0402 100k",
       "category": "Resistor",
       "description": "100k 1% 0.1W 0402 thick film resistor",
-      "mpn": "RC0402FR-07100KLL",
+      "mpn": "RC0402FR-07100KL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0402",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0402",
+          "package": "0402",
+          "description": "0402 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.5,
+              "y": 0.0,
+              "width": 0.6,
+              "height": 0.62,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.5,
+              "y": 0.0,
+              "width": 0.6,
+              "height": 0.62,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -1.25,
+              "y": -0.75
+            },
+            {
+              "x": 1.25,
+              "y": -0.75
+            },
+            {
+              "x": 1.25,
+              "y": 0.75
+            },
+            {
+              "x": -1.25,
+              "y": 0.75
+            }
+          ],
+          "height_mm": 0.35,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.0,
+              0.5,
+              0.35
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0402",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0402_470K",
+      "name": "Resistor 0402 470k",
+      "category": "Resistor",
+      "description": "470k 1% 0.1W 0402 thick film resistor",
+      "mpn": "RC0402FR-07470KL",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -1123,7 +2611,7 @@
       "name": "Resistor 0402 1M",
       "category": "Resistor",
       "description": "1M 1% 0.1W 0402 thick film resistor",
-      "mpn": "RC0402FR-071MLL",
+      "mpn": "RC0402FR-071ML",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -1367,11 +2855,507 @@
     },
     {
       "schema": "seda-part/1",
+      "id": "R_0603_10R",
+      "name": "Resistor 0603 10R",
+      "category": "Resistor",
+      "description": "10R 1% 0.1W 0603 thick film resistor",
+      "mpn": "RC0603FR-0710RL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0603",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0603",
+          "package": "0603",
+          "description": "0603 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": 1.1
+            },
+            {
+              "x": -2.05,
+              "y": 1.1
+            }
+          ],
+          "height_mm": 0.45,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.6,
+              0.8,
+              0.45
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0603",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0603_22R",
+      "name": "Resistor 0603 22R",
+      "category": "Resistor",
+      "description": "22R 1% 0.1W 0603 thick film resistor",
+      "mpn": "RC0603FR-0722RL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0603",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0603",
+          "package": "0603",
+          "description": "0603 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": 1.1
+            },
+            {
+              "x": -2.05,
+              "y": 1.1
+            }
+          ],
+          "height_mm": 0.45,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.6,
+              0.8,
+              0.45
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0603",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0603_47R",
+      "name": "Resistor 0603 47R",
+      "category": "Resistor",
+      "description": "47R 1% 0.1W 0603 thick film resistor",
+      "mpn": "RC0603FR-0747RL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0603",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0603",
+          "package": "0603",
+          "description": "0603 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": 1.1
+            },
+            {
+              "x": -2.05,
+              "y": 1.1
+            }
+          ],
+          "height_mm": 0.45,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.6,
+              0.8,
+              0.45
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0603",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
       "id": "R_0603_100R",
       "name": "Resistor 0603 100R",
       "category": "Resistor",
       "description": "100R 1% 0.1W 0603 thick film resistor",
       "mpn": "RC0603FR-07100RL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0603",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0603",
+          "package": "0603",
+          "description": "0603 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": 1.1
+            },
+            {
+              "x": -2.05,
+              "y": 1.1
+            }
+          ],
+          "height_mm": 0.45,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.6,
+              0.8,
+              0.45
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0603",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0603_220R",
+      "name": "Resistor 0603 220R",
+      "category": "Resistor",
+      "description": "220R 1% 0.1W 0603 thick film resistor",
+      "mpn": "RC0603FR-07220RL",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -1615,11 +3599,259 @@
     },
     {
       "schema": "seda-part/1",
+      "id": "R_0603_470R",
+      "name": "Resistor 0603 470R",
+      "category": "Resistor",
+      "description": "470R 1% 0.1W 0603 thick film resistor",
+      "mpn": "RC0603FR-07470RL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0603",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0603",
+          "package": "0603",
+          "description": "0603 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": 1.1
+            },
+            {
+              "x": -2.05,
+              "y": 1.1
+            }
+          ],
+          "height_mm": 0.45,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.6,
+              0.8,
+              0.45
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0603",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
       "id": "R_0603_1K",
       "name": "Resistor 0603 1k",
       "category": "Resistor",
       "description": "1k 1% 0.1W 0603 thick film resistor",
-      "mpn": "RC0603FR-071KLL",
+      "mpn": "RC0603FR-071KL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0603",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0603",
+          "package": "0603",
+          "description": "0603 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": 1.1
+            },
+            {
+              "x": -2.05,
+              "y": 1.1
+            }
+          ],
+          "height_mm": 0.45,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.6,
+              0.8,
+              0.45
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0603",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0603_1K5",
+      "name": "Resistor 0603 1.5k",
+      "category": "Resistor",
+      "description": "1.5k 1% 0.1W 0603 thick film resistor",
+      "mpn": "RC0603FR-071K5L",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -1743,7 +3975,131 @@
       "name": "Resistor 0603 2.2k",
       "category": "Resistor",
       "description": "2.2k 1% 0.1W 0603 thick film resistor",
-      "mpn": "RC0603FR-072K2LL",
+      "mpn": "RC0603FR-072K2L",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0603",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0603",
+          "package": "0603",
+          "description": "0603 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": 1.1
+            },
+            {
+              "x": -2.05,
+              "y": 1.1
+            }
+          ],
+          "height_mm": 0.45,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.6,
+              0.8,
+              0.45
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0603",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0603_3K3",
+      "name": "Resistor 0603 3.3k",
+      "category": "Resistor",
+      "description": "3.3k 1% 0.1W 0603 thick film resistor",
+      "mpn": "RC0603FR-073K3L",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -1867,7 +4223,131 @@
       "name": "Resistor 0603 4.7k",
       "category": "Resistor",
       "description": "4.7k 1% 0.1W 0603 thick film resistor",
-      "mpn": "RC0603FR-074K7LL",
+      "mpn": "RC0603FR-074K7L",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0603",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0603",
+          "package": "0603",
+          "description": "0603 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": 1.1
+            },
+            {
+              "x": -2.05,
+              "y": 1.1
+            }
+          ],
+          "height_mm": 0.45,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.6,
+              0.8,
+              0.45
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0603",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0603_5K1",
+      "name": "Resistor 0603 5.1k",
+      "category": "Resistor",
+      "description": "5.1k 1% 0.1W 0603 thick film resistor",
+      "mpn": "RC0603FR-075K1L",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -1991,7 +4471,255 @@
       "name": "Resistor 0603 10k",
       "category": "Resistor",
       "description": "10k 1% 0.1W 0603 thick film resistor",
-      "mpn": "RC0603FR-0710KLL",
+      "mpn": "RC0603FR-0710KL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0603",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0603",
+          "package": "0603",
+          "description": "0603 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": 1.1
+            },
+            {
+              "x": -2.05,
+              "y": 1.1
+            }
+          ],
+          "height_mm": 0.45,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.6,
+              0.8,
+              0.45
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0603",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0603_22K",
+      "name": "Resistor 0603 22k",
+      "category": "Resistor",
+      "description": "22k 1% 0.1W 0603 thick film resistor",
+      "mpn": "RC0603FR-0722KL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0603",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0603",
+          "package": "0603",
+          "description": "0603 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": 1.1
+            },
+            {
+              "x": -2.05,
+              "y": 1.1
+            }
+          ],
+          "height_mm": 0.45,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.6,
+              0.8,
+              0.45
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0603",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0603_33K",
+      "name": "Resistor 0603 33k",
+      "category": "Resistor",
+      "description": "33k 1% 0.1W 0603 thick film resistor",
+      "mpn": "RC0603FR-0733KL",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -2115,7 +4843,131 @@
       "name": "Resistor 0603 47k",
       "category": "Resistor",
       "description": "47k 1% 0.1W 0603 thick film resistor",
-      "mpn": "RC0603FR-0747KLL",
+      "mpn": "RC0603FR-0747KL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0603",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0603",
+          "package": "0603",
+          "description": "0603 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": 1.1
+            },
+            {
+              "x": -2.05,
+              "y": 1.1
+            }
+          ],
+          "height_mm": 0.45,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.6,
+              0.8,
+              0.45
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0603",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0603_68K",
+      "name": "Resistor 0603 68k",
+      "category": "Resistor",
+      "description": "68k 1% 0.1W 0603 thick film resistor",
+      "mpn": "RC0603FR-0768KL",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -2239,7 +5091,131 @@
       "name": "Resistor 0603 100k",
       "category": "Resistor",
       "description": "100k 1% 0.1W 0603 thick film resistor",
-      "mpn": "RC0603FR-07100KLL",
+      "mpn": "RC0603FR-07100KL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0603",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0603",
+          "package": "0603",
+          "description": "0603 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.8,
+              "y": 0.0,
+              "width": 0.9,
+              "height": 0.95,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": -1.1
+            },
+            {
+              "x": 2.05,
+              "y": 1.1
+            },
+            {
+              "x": -2.05,
+              "y": 1.1
+            }
+          ],
+          "height_mm": 0.45,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              1.6,
+              0.8,
+              0.45
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0603",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0603_470K",
+      "name": "Resistor 0603 470k",
+      "category": "Resistor",
+      "description": "470k 1% 0.1W 0603 thick film resistor",
+      "mpn": "RC0603FR-07470KL",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -2363,7 +5339,7 @@
       "name": "Resistor 0603 1M",
       "category": "Resistor",
       "description": "1M 1% 0.1W 0603 thick film resistor",
-      "mpn": "RC0603FR-071MLL",
+      "mpn": "RC0603FR-071ML",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -2607,11 +5583,507 @@
     },
     {
       "schema": "seda-part/1",
+      "id": "R_0805_10R",
+      "name": "Resistor 0805 10R",
+      "category": "Resistor",
+      "description": "10R 1% 0.1W 0805 thick film resistor",
+      "mpn": "RC0805FR-0710RL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0805",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0805",
+          "package": "0805",
+          "description": "0805 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": 1.45
+            },
+            {
+              "x": -2.4,
+              "y": 1.45
+            }
+          ],
+          "height_mm": 0.5,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              2.0,
+              1.25,
+              0.5
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0805",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0805_22R",
+      "name": "Resistor 0805 22R",
+      "category": "Resistor",
+      "description": "22R 1% 0.1W 0805 thick film resistor",
+      "mpn": "RC0805FR-0722RL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0805",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0805",
+          "package": "0805",
+          "description": "0805 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": 1.45
+            },
+            {
+              "x": -2.4,
+              "y": 1.45
+            }
+          ],
+          "height_mm": 0.5,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              2.0,
+              1.25,
+              0.5
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0805",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0805_47R",
+      "name": "Resistor 0805 47R",
+      "category": "Resistor",
+      "description": "47R 1% 0.1W 0805 thick film resistor",
+      "mpn": "RC0805FR-0747RL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0805",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0805",
+          "package": "0805",
+          "description": "0805 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": 1.45
+            },
+            {
+              "x": -2.4,
+              "y": 1.45
+            }
+          ],
+          "height_mm": 0.5,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              2.0,
+              1.25,
+              0.5
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0805",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
       "id": "R_0805_100R",
       "name": "Resistor 0805 100R",
       "category": "Resistor",
       "description": "100R 1% 0.1W 0805 thick film resistor",
       "mpn": "RC0805FR-07100RL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0805",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0805",
+          "package": "0805",
+          "description": "0805 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": 1.45
+            },
+            {
+              "x": -2.4,
+              "y": 1.45
+            }
+          ],
+          "height_mm": 0.5,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              2.0,
+              1.25,
+              0.5
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0805",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0805_220R",
+      "name": "Resistor 0805 220R",
+      "category": "Resistor",
+      "description": "220R 1% 0.1W 0805 thick film resistor",
+      "mpn": "RC0805FR-07220RL",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -2855,11 +6327,259 @@
     },
     {
       "schema": "seda-part/1",
+      "id": "R_0805_470R",
+      "name": "Resistor 0805 470R",
+      "category": "Resistor",
+      "description": "470R 1% 0.1W 0805 thick film resistor",
+      "mpn": "RC0805FR-07470RL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0805",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0805",
+          "package": "0805",
+          "description": "0805 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": 1.45
+            },
+            {
+              "x": -2.4,
+              "y": 1.45
+            }
+          ],
+          "height_mm": 0.5,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              2.0,
+              1.25,
+              0.5
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0805",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
       "id": "R_0805_1K",
       "name": "Resistor 0805 1k",
       "category": "Resistor",
       "description": "1k 1% 0.1W 0805 thick film resistor",
-      "mpn": "RC0805FR-071KLL",
+      "mpn": "RC0805FR-071KL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0805",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0805",
+          "package": "0805",
+          "description": "0805 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": 1.45
+            },
+            {
+              "x": -2.4,
+              "y": 1.45
+            }
+          ],
+          "height_mm": 0.5,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              2.0,
+              1.25,
+              0.5
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0805",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0805_1K5",
+      "name": "Resistor 0805 1.5k",
+      "category": "Resistor",
+      "description": "1.5k 1% 0.1W 0805 thick film resistor",
+      "mpn": "RC0805FR-071K5L",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -2983,7 +6703,131 @@
       "name": "Resistor 0805 2.2k",
       "category": "Resistor",
       "description": "2.2k 1% 0.1W 0805 thick film resistor",
-      "mpn": "RC0805FR-072K2LL",
+      "mpn": "RC0805FR-072K2L",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0805",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0805",
+          "package": "0805",
+          "description": "0805 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": 1.45
+            },
+            {
+              "x": -2.4,
+              "y": 1.45
+            }
+          ],
+          "height_mm": 0.5,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              2.0,
+              1.25,
+              0.5
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0805",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0805_3K3",
+      "name": "Resistor 0805 3.3k",
+      "category": "Resistor",
+      "description": "3.3k 1% 0.1W 0805 thick film resistor",
+      "mpn": "RC0805FR-073K3L",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -3107,7 +6951,131 @@
       "name": "Resistor 0805 4.7k",
       "category": "Resistor",
       "description": "4.7k 1% 0.1W 0805 thick film resistor",
-      "mpn": "RC0805FR-074K7LL",
+      "mpn": "RC0805FR-074K7L",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0805",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0805",
+          "package": "0805",
+          "description": "0805 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": 1.45
+            },
+            {
+              "x": -2.4,
+              "y": 1.45
+            }
+          ],
+          "height_mm": 0.5,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              2.0,
+              1.25,
+              0.5
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0805",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0805_5K1",
+      "name": "Resistor 0805 5.1k",
+      "category": "Resistor",
+      "description": "5.1k 1% 0.1W 0805 thick film resistor",
+      "mpn": "RC0805FR-075K1L",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -3231,7 +7199,255 @@
       "name": "Resistor 0805 10k",
       "category": "Resistor",
       "description": "10k 1% 0.1W 0805 thick film resistor",
-      "mpn": "RC0805FR-0710KLL",
+      "mpn": "RC0805FR-0710KL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0805",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0805",
+          "package": "0805",
+          "description": "0805 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": 1.45
+            },
+            {
+              "x": -2.4,
+              "y": 1.45
+            }
+          ],
+          "height_mm": 0.5,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              2.0,
+              1.25,
+              0.5
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0805",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0805_22K",
+      "name": "Resistor 0805 22k",
+      "category": "Resistor",
+      "description": "22k 1% 0.1W 0805 thick film resistor",
+      "mpn": "RC0805FR-0722KL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0805",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0805",
+          "package": "0805",
+          "description": "0805 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": 1.45
+            },
+            {
+              "x": -2.4,
+              "y": 1.45
+            }
+          ],
+          "height_mm": 0.5,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              2.0,
+              1.25,
+              0.5
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0805",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0805_33K",
+      "name": "Resistor 0805 33k",
+      "category": "Resistor",
+      "description": "33k 1% 0.1W 0805 thick film resistor",
+      "mpn": "RC0805FR-0733KL",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -3355,7 +7571,131 @@
       "name": "Resistor 0805 47k",
       "category": "Resistor",
       "description": "47k 1% 0.1W 0805 thick film resistor",
-      "mpn": "RC0805FR-0747KLL",
+      "mpn": "RC0805FR-0747KL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0805",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0805",
+          "package": "0805",
+          "description": "0805 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": 1.45
+            },
+            {
+              "x": -2.4,
+              "y": 1.45
+            }
+          ],
+          "height_mm": 0.5,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              2.0,
+              1.25,
+              0.5
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0805",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0805_68K",
+      "name": "Resistor 0805 68k",
+      "category": "Resistor",
+      "description": "68k 1% 0.1W 0805 thick film resistor",
+      "mpn": "RC0805FR-0768KL",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -3479,7 +7819,131 @@
       "name": "Resistor 0805 100k",
       "category": "Resistor",
       "description": "100k 1% 0.1W 0805 thick film resistor",
-      "mpn": "RC0805FR-07100KLL",
+      "mpn": "RC0805FR-07100KL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "0805",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R0805",
+          "package": "0805",
+          "description": "0805 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": 1.45
+            },
+            {
+              "x": -2.4,
+              "y": 1.45
+            }
+          ],
+          "height_mm": 0.5,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              2.0,
+              1.25,
+              0.5
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R0805",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_0805_470K",
+      "name": "Resistor 0805 470k",
+      "category": "Resistor",
+      "description": "470k 1% 0.1W 0805 thick film resistor",
+      "mpn": "RC0805FR-07470KL",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -3603,7 +8067,7 @@
       "name": "Resistor 0805 1M",
       "category": "Resistor",
       "description": "1M 1% 0.1W 0805 thick film resistor",
-      "mpn": "RC0805FR-071MLL",
+      "mpn": "RC0805FR-071ML",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -3847,11 +8311,507 @@
     },
     {
       "schema": "seda-part/1",
+      "id": "R_1206_10R",
+      "name": "Resistor 1206 10R",
+      "category": "Resistor",
+      "description": "10R 1% 0.1W 1206 thick film resistor",
+      "mpn": "RC1206FR-0710RL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "1206",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R1206",
+          "package": "1206",
+          "description": "1206 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": 1.8
+            },
+            {
+              "x": -3.1,
+              "y": 1.8
+            }
+          ],
+          "height_mm": 0.55,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              3.2,
+              1.6,
+              0.55
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R1206",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_1206_22R",
+      "name": "Resistor 1206 22R",
+      "category": "Resistor",
+      "description": "22R 1% 0.1W 1206 thick film resistor",
+      "mpn": "RC1206FR-0722RL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "1206",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R1206",
+          "package": "1206",
+          "description": "1206 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": 1.8
+            },
+            {
+              "x": -3.1,
+              "y": 1.8
+            }
+          ],
+          "height_mm": 0.55,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              3.2,
+              1.6,
+              0.55
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R1206",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_1206_47R",
+      "name": "Resistor 1206 47R",
+      "category": "Resistor",
+      "description": "47R 1% 0.1W 1206 thick film resistor",
+      "mpn": "RC1206FR-0747RL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "1206",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R1206",
+          "package": "1206",
+          "description": "1206 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": 1.8
+            },
+            {
+              "x": -3.1,
+              "y": 1.8
+            }
+          ],
+          "height_mm": 0.55,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              3.2,
+              1.6,
+              0.55
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R1206",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
       "id": "R_1206_100R",
       "name": "Resistor 1206 100R",
       "category": "Resistor",
       "description": "100R 1% 0.1W 1206 thick film resistor",
       "mpn": "RC1206FR-07100RL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "1206",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R1206",
+          "package": "1206",
+          "description": "1206 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": 1.8
+            },
+            {
+              "x": -3.1,
+              "y": 1.8
+            }
+          ],
+          "height_mm": 0.55,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              3.2,
+              1.6,
+              0.55
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R1206",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_1206_220R",
+      "name": "Resistor 1206 220R",
+      "category": "Resistor",
+      "description": "220R 1% 0.1W 1206 thick film resistor",
+      "mpn": "RC1206FR-07220RL",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -4095,11 +9055,259 @@
     },
     {
       "schema": "seda-part/1",
+      "id": "R_1206_470R",
+      "name": "Resistor 1206 470R",
+      "category": "Resistor",
+      "description": "470R 1% 0.1W 1206 thick film resistor",
+      "mpn": "RC1206FR-07470RL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "1206",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R1206",
+          "package": "1206",
+          "description": "1206 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": 1.8
+            },
+            {
+              "x": -3.1,
+              "y": 1.8
+            }
+          ],
+          "height_mm": 0.55,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              3.2,
+              1.6,
+              0.55
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R1206",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
       "id": "R_1206_1K",
       "name": "Resistor 1206 1k",
       "category": "Resistor",
       "description": "1k 1% 0.1W 1206 thick film resistor",
-      "mpn": "RC1206FR-071KLL",
+      "mpn": "RC1206FR-071KL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "1206",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R1206",
+          "package": "1206",
+          "description": "1206 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": 1.8
+            },
+            {
+              "x": -3.1,
+              "y": 1.8
+            }
+          ],
+          "height_mm": 0.55,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              3.2,
+              1.6,
+              0.55
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R1206",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_1206_1K5",
+      "name": "Resistor 1206 1.5k",
+      "category": "Resistor",
+      "description": "1.5k 1% 0.1W 1206 thick film resistor",
+      "mpn": "RC1206FR-071K5L",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -4223,7 +9431,131 @@
       "name": "Resistor 1206 2.2k",
       "category": "Resistor",
       "description": "2.2k 1% 0.1W 1206 thick film resistor",
-      "mpn": "RC1206FR-072K2LL",
+      "mpn": "RC1206FR-072K2L",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "1206",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R1206",
+          "package": "1206",
+          "description": "1206 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": 1.8
+            },
+            {
+              "x": -3.1,
+              "y": 1.8
+            }
+          ],
+          "height_mm": 0.55,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              3.2,
+              1.6,
+              0.55
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R1206",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_1206_3K3",
+      "name": "Resistor 1206 3.3k",
+      "category": "Resistor",
+      "description": "3.3k 1% 0.1W 1206 thick film resistor",
+      "mpn": "RC1206FR-073K3L",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -4347,7 +9679,131 @@
       "name": "Resistor 1206 4.7k",
       "category": "Resistor",
       "description": "4.7k 1% 0.1W 1206 thick film resistor",
-      "mpn": "RC1206FR-074K7LL",
+      "mpn": "RC1206FR-074K7L",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "1206",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R1206",
+          "package": "1206",
+          "description": "1206 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": 1.8
+            },
+            {
+              "x": -3.1,
+              "y": 1.8
+            }
+          ],
+          "height_mm": 0.55,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              3.2,
+              1.6,
+              0.55
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R1206",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_1206_5K1",
+      "name": "Resistor 1206 5.1k",
+      "category": "Resistor",
+      "description": "5.1k 1% 0.1W 1206 thick film resistor",
+      "mpn": "RC1206FR-075K1L",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -4471,7 +9927,255 @@
       "name": "Resistor 1206 10k",
       "category": "Resistor",
       "description": "10k 1% 0.1W 1206 thick film resistor",
-      "mpn": "RC1206FR-0710KLL",
+      "mpn": "RC1206FR-0710KL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "1206",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R1206",
+          "package": "1206",
+          "description": "1206 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": 1.8
+            },
+            {
+              "x": -3.1,
+              "y": 1.8
+            }
+          ],
+          "height_mm": 0.55,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              3.2,
+              1.6,
+              0.55
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R1206",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_1206_22K",
+      "name": "Resistor 1206 22k",
+      "category": "Resistor",
+      "description": "22k 1% 0.1W 1206 thick film resistor",
+      "mpn": "RC1206FR-0722KL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "1206",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R1206",
+          "package": "1206",
+          "description": "1206 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": 1.8
+            },
+            {
+              "x": -3.1,
+              "y": 1.8
+            }
+          ],
+          "height_mm": 0.55,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              3.2,
+              1.6,
+              0.55
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R1206",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_1206_33K",
+      "name": "Resistor 1206 33k",
+      "category": "Resistor",
+      "description": "33k 1% 0.1W 1206 thick film resistor",
+      "mpn": "RC1206FR-0733KL",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -4595,7 +10299,131 @@
       "name": "Resistor 1206 47k",
       "category": "Resistor",
       "description": "47k 1% 0.1W 1206 thick film resistor",
-      "mpn": "RC1206FR-0747KLL",
+      "mpn": "RC1206FR-0747KL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "1206",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R1206",
+          "package": "1206",
+          "description": "1206 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": 1.8
+            },
+            {
+              "x": -3.1,
+              "y": 1.8
+            }
+          ],
+          "height_mm": 0.55,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              3.2,
+              1.6,
+              0.55
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R1206",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_1206_68K",
+      "name": "Resistor 1206 68k",
+      "category": "Resistor",
+      "description": "68k 1% 0.1W 1206 thick film resistor",
+      "mpn": "RC1206FR-0768KL",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -4719,7 +10547,131 @@
       "name": "Resistor 1206 100k",
       "category": "Resistor",
       "description": "100k 1% 0.1W 1206 thick film resistor",
-      "mpn": "RC1206FR-07100KLL",
+      "mpn": "RC1206FR-07100KL",
+      "manufacturer": "YAGEO",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "R",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "resistor",
+        "1206",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "R1206",
+          "package": "1206",
+          "description": "1206 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.5,
+              "y": 0.0,
+              "width": 1.2,
+              "height": 1.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": -1.8
+            },
+            {
+              "x": 3.1,
+              "y": 1.8
+            },
+            {
+              "x": -3.1,
+              "y": 1.8
+            }
+          ],
+          "height_mm": 0.55,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              3.2,
+              1.6,
+              0.55
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "R1206",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "R_1206_470K",
+      "name": "Resistor 1206 470k",
+      "category": "Resistor",
+      "description": "470k 1% 0.1W 1206 thick film resistor",
+      "mpn": "RC1206FR-07470KL",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",
@@ -4843,7 +10795,7 @@
       "name": "Resistor 1206 1M",
       "category": "Resistor",
       "description": "1M 1% 0.1W 1206 thick film resistor",
-      "mpn": "RC1206FR-071MLL",
+      "mpn": "RC1206FR-071ML",
       "manufacturer": "YAGEO",
       "datasheet": "",
       "lifecycle": "active",

@@ -91,13 +91,17 @@ for fname, bdef in EXISTING_BODIES.items():
     p.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 # ---------------------------------------------------------------------------
-# Resistors: 4 packages x 10 values
+# Resistors: 4 packages x 22 values (E24-like set)
 # ---------------------------------------------------------------------------
 RES_VALUES = [
-    ("0R", "0R", "0R"), ("100R", "100R", "100R"), ("330R", "330R", "330R"),
-    ("1K", "1k", "1KL"), ("2K2", "2.2k", "2K2L"), ("4K7", "4.7k", "4K7L"),
-    ("10K", "10k", "10KL"), ("47K", "47k", "47KL"), ("100K", "100k", "100KL"),
-    ("1M", "1M", "1ML"),
+    ("0R", "0R", "0R"), ("10R", "10R", "10R"), ("22R", "22R", "22R"),
+    ("47R", "47R", "47R"), ("100R", "100R", "100R"), ("220R", "220R", "220R"),
+    ("330R", "330R", "330R"), ("470R", "470R", "470R"), ("1K", "1k", "1K"),
+    ("1K5", "1.5k", "1K5"), ("2K2", "2.2k", "2K2"), ("3K3", "3.3k", "3K3"),
+    ("4K7", "4.7k", "4K7"), ("5K1", "5.1k", "5K1"), ("10K", "10k", "10K"),
+    ("22K", "22k", "22K"), ("33K", "33k", "33K"), ("47K", "47k", "47K"),
+    ("68K", "68k", "68K"), ("100K", "100k", "100K"), ("470K", "470k", "470K"),
+    ("1M", "1M", "1M"),
 ]
 res_parts = []
 for size, g in CHIP_GEOM.items():
@@ -118,8 +122,11 @@ for size, g in CHIP_GEOM.items():
 # ---------------------------------------------------------------------------
 CAP_SPECS = [
     ("0402", "100nF", "100n", "50V", "CL05B104KB5NNNC", 0.5, [1.0, 0.5, 0.5]),
+    ("0402", "10nF", "10n", "50V", "CL05B103KB5NNNC", 0.5, [1.0, 0.5, 0.5]),
     ("0603", "1uF", "1u", "50V", "CL10A105KB8NNNC", 0.8, [1.6, 0.8, 0.8]),
     ("0603", "10uF", "10u", "6.3V", "CL10A106MQ8NNNC", 0.8, [1.6, 0.8, 0.8]),
+    ("0603", "100nF", "100n", "50V", "CL10B104KB8NNNC", 0.8, [1.6, 0.8, 0.8]),
+    ("0603", "22pF", "22p", "50V", "CL10C220JB8NNNC", 0.8, [1.6, 0.8, 0.8]),
     ("0805", "100nF", "100n", "50V", "CL21B104KBCNNNC", 1.25, [2.0, 1.25, 1.25]),
     ("0805", "1uF", "1u", "25V", "CL21A105KBFNNNE", 1.25, [2.0, 1.25, 1.25]),
     ("0805", "10uF", "10u", "25V", "CL21A106KAYNNNE", 1.25, [2.0, 1.25, 1.25]),
@@ -148,6 +155,7 @@ IND_SPECS = [
     ("L_0805_10uH", "Inductor 0805 10uH", "10uH", "LQM21PN100MG0L", "Murata", "Inductor", "L", "0805", 1.2, [2.0, 1.25, 1.2], ["inductor"]),
     ("L_1206_22uH", "Inductor 1206 22uH", "22uH", "LQH32CN220K23L", "Murata", "Inductor", "L", "1206", 1.6, [3.2, 1.6, 1.6], ["inductor", "power"]),
     ("L_0603_FB", "Ferrite bead 0603 120R", "120R@100MHz", "BLM18PG121SN1D", "Murata", "Ferrite Bead", "FB", "0603", 0.8, [1.6, 0.8, 0.8], ["ferrite", "bead", "emi"]),
+    ("L_0805_FB", "Ferrite bead 0805 60R", "60R@100MHz", "BLM21PG600SN1D", "Murata", "Ferrite Bead", "FB", "0805", 1.2, [2.0, 1.25, 1.2], ["ferrite", "bead", "emi"]),
 ]
 ind_parts = []
 for pid, name, val, mpn, manu, cat, prefix, size, height, bsize, tags in IND_SPECS:
@@ -231,6 +239,9 @@ TRANS_SPECS = [
     ("Transistor_AO3400A", "AO3400A N-MOSFET SOT-23", "N-channel 30V 5.7A MOSFET", "AO3400A", "Alpha & Omega Semiconductor", ["G", "S", "D"]),
     ("Transistor_BSS138", "BSS138 N-MOSFET SOT-23", "N-channel 50V 200mA logic level MOSFET", "BSS138LT1G", "onsemi", ["G", "S", "D"]),
     ("Transistor_BC847B", "BC847B NPN BJT SOT-23", "NPN 45V 100mA general purpose BJT", "BC847B,215", "Nexperia", ["B", "E", "C"]),
+    ("Transistor_AO3401A", "AO3401A P-MOSFET SOT-23", "P-channel 30V 4A MOSFET", "AO3401A", "Alpha & Omega Semiconductor", ["G", "S", "D"]),
+    ("Transistor_MMBT3904", "MMBT3904 NPN BJT SOT-23", "NPN 40V 200mA general purpose BJT", "MMBT3904LT1G", "onsemi", ["B", "E", "C"]),
+    ("Transistor_MMBT3906", "MMBT3906 PNP BJT SOT-23", "PNP 40V 200mA general purpose BJT", "MMBT3906LT1G", "onsemi", ["B", "E", "C"]),
 ]
 trans_parts = []
 for pid, name, desc, mpn, manu, names in TRANS_SPECS:
@@ -358,6 +369,10 @@ NE555_SYM = soic8_symbol([
     ("1", "GND", "power_in"), ("2", "TRIG", "input"), ("3", "OUT", "output"), ("4", "RESET", "input"),
     ("5", "CTRL", "input"), ("6", "THRES", "input"), ("7", "DISCH", "passive"), ("8", "VCC", "power_in"),
 ])
+LM393_SYM = soic8_symbol([
+    ("1", "OUT1", "output"), ("2", "IN1-", "input"), ("3", "IN1+", "input"), ("4", "GND", "power_in"),
+    ("5", "IN2+", "input"), ("6", "IN2-", "input"), ("7", "OUT2", "output"), ("8", "VCC", "power_in"),
+])
 # ATtiny85 DIP-8: reuse the existing symbol definition
 attiny_data = json.loads((ROOT / "attiny85.json").read_text(encoding="utf-8"))
 attiny_symbol = attiny_data["symbol"]
@@ -412,6 +427,7 @@ dip28_fp = {
 ic_parts = [
     part("LM358DR", "LM358DR dual op-amp SOIC-8", "IC", "Dual operational amplifier, SOIC-8", "LM358DR", "Texas Instruments", "U", LM358_SYM, SOIC8_FP, ["opamp", "analog", "soic-8"]),
     part("NE555DR", "NE555DR timer SOIC-8", "IC", "Precision timer, SOIC-8", "NE555DR", "Texas Instruments", "U", NE555_SYM, SOIC8_FP, ["timer", "analog", "soic-8"]),
+    part("LM393DR", "LM393DR dual comparator SOIC-8", "IC", "Dual differential comparator, open-collector outputs, SOIC-8", "LM393DR", "Texas Instruments", "U", LM393_SYM, SOIC8_FP, ["comparator", "analog", "soic-8"]),
     part("ATtiny85-20PU", "ATtiny85-20PU MCU DIP-8", "MCU", "AVR 8-bit microcontroller, 8 KB flash, DIP-8", "ATtiny85-20PU", "Microchip Technology", "U", attiny_symbol, dip8_fp, ["mcu", "avr", "attiny", "dip-8"]),
     part("ATmega328P-PU", "ATmega328P-PU MCU DIP-28", "MCU", "AVR 8-bit microcontroller, 32 KB flash, DIP-28", "ATmega328P-PU", "Microchip Technology", "U", atmega_symbol, dip28_fp, ["mcu", "avr", "atmega", "dip-28"]),
 ]
@@ -442,7 +458,7 @@ def header_part(n):
     return part(f"Conn_01x{n:02d}", f"Connector 1x{n:02d} 2.54mm", "Connector", f"{n}-pin 2.54 mm through-hole header",
                 mpn, "Sullins Connector Solutions", "J", sym, fp, ["connector", "header", "2.54mm", "through-hole"])
 
-conn_parts = [header_part(n) for n in [3, 5, 6, 8, 10]]
+conn_parts = [header_part(n) for n in [3, 5, 6, 8, 10, 12, 16]]
 tp_fp = {
     "id": "TestPoint_1mm", "package": "SMD-TP-1mm", "description": "1 mm SMD test point", "default": True,
     "pads": [{"number": "1", "name": "1", "x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0, "shape": "circle", "smd": True, "drill_mm": 0.0, "layer": "top"}],

@@ -1090,6 +1090,760 @@
     },
     {
       "schema": "seda-part/1",
+      "id": "Conn_01x12",
+      "name": "Connector 1x12 2.54mm",
+      "category": "Connector",
+      "description": "12-pin 2.54 mm through-hole header",
+      "mpn": "PBC12SAAN",
+      "manufacturer": "Sullins Connector Solutions",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "J",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "connector",
+        "header",
+        "2.54mm",
+        "through-hole"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -16.51,
+          3.81,
+          16.51
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 13.97,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 11.43,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "3",
+            "name": "3",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 8.89,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "4",
+            "name": "4",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 6.35,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "5",
+            "name": "5",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 3.81,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "6",
+            "name": "6",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 1.27,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "7",
+            "name": "7",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -1.27,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "8",
+            "name": "8",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -3.81,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "9",
+            "name": "9",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -6.35,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "10",
+            "name": "10",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -8.89,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "11",
+            "name": "11",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -11.43,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "12",
+            "name": "12",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -13.97,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "Header_1x12_P2.54",
+          "package": "THT-1x12-2.54mm",
+          "description": "12-pin 2.54mm header",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": 0.0,
+              "y": -13.97,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "rect",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.0,
+              "y": -11.43,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "3",
+              "name": "3",
+              "x": 0.0,
+              "y": -8.89,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "4",
+              "name": "4",
+              "x": 0.0,
+              "y": -6.35,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "5",
+              "name": "5",
+              "x": 0.0,
+              "y": -3.81,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "6",
+              "name": "6",
+              "x": 0.0,
+              "y": -1.27,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "7",
+              "name": "7",
+              "x": 0.0,
+              "y": 1.27,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "8",
+              "name": "8",
+              "x": 0.0,
+              "y": 3.81,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "9",
+              "name": "9",
+              "x": 0.0,
+              "y": 6.35,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "10",
+              "name": "10",
+              "x": 0.0,
+              "y": 8.89,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "11",
+              "name": "11",
+              "x": 0.0,
+              "y": 11.43,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "12",
+              "name": "12",
+              "x": 0.0,
+              "y": 13.97,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -1.4,
+              "y": -15.37
+            },
+            {
+              "x": 1.4,
+              "y": -15.37
+            },
+            {
+              "x": 1.4,
+              "y": 15.37
+            },
+            {
+              "x": -1.4,
+              "y": 15.37
+            }
+          ],
+          "height_mm": 2.5,
+          "body": {
+            "kind": "header",
+            "size_mm": [
+              2.5,
+              30.44,
+              2.5
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ],
+            "pins": 12
+          }
+        }
+      ],
+      "default_footprint": "Header_1x12_P2.54",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "Conn_01x16",
+      "name": "Connector 1x16 2.54mm",
+      "category": "Connector",
+      "description": "16-pin 2.54 mm through-hole header",
+      "mpn": "PBC16SAAN",
+      "manufacturer": "Sullins Connector Solutions",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "J",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "connector",
+        "header",
+        "2.54mm",
+        "through-hole"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -21.59,
+          3.81,
+          21.59
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 19.05,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 16.51,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "3",
+            "name": "3",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 13.97,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "4",
+            "name": "4",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 11.43,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "5",
+            "name": "5",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 8.89,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "6",
+            "name": "6",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 6.35,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "7",
+            "name": "7",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 3.81,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "8",
+            "name": "8",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 1.27,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "9",
+            "name": "9",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -1.27,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "10",
+            "name": "10",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -3.81,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "11",
+            "name": "11",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -6.35,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "12",
+            "name": "12",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -8.89,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "13",
+            "name": "13",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -11.43,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "14",
+            "name": "14",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -13.97,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "15",
+            "name": "15",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -16.51,
+            "length": 2.54,
+            "orientation": 180.0
+          },
+          {
+            "number": "16",
+            "name": "16",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": -19.05,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "Header_1x16_P2.54",
+          "package": "THT-1x16-2.54mm",
+          "description": "16-pin 2.54mm header",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": 0.0,
+              "y": -19.05,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "rect",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 0.0,
+              "y": -16.51,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "3",
+              "name": "3",
+              "x": 0.0,
+              "y": -13.97,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "4",
+              "name": "4",
+              "x": 0.0,
+              "y": -11.43,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "5",
+              "name": "5",
+              "x": 0.0,
+              "y": -8.89,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "6",
+              "name": "6",
+              "x": 0.0,
+              "y": -6.35,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "7",
+              "name": "7",
+              "x": 0.0,
+              "y": -3.81,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "8",
+              "name": "8",
+              "x": 0.0,
+              "y": -1.27,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "9",
+              "name": "9",
+              "x": 0.0,
+              "y": 1.27,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "10",
+              "name": "10",
+              "x": 0.0,
+              "y": 3.81,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "11",
+              "name": "11",
+              "x": 0.0,
+              "y": 6.35,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "12",
+              "name": "12",
+              "x": 0.0,
+              "y": 8.89,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "13",
+              "name": "13",
+              "x": 0.0,
+              "y": 11.43,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "14",
+              "name": "14",
+              "x": 0.0,
+              "y": 13.97,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "15",
+              "name": "15",
+              "x": 0.0,
+              "y": 16.51,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            },
+            {
+              "number": "16",
+              "name": "16",
+              "x": 0.0,
+              "y": 19.05,
+              "width": 1.7,
+              "height": 1.7,
+              "shape": "circle",
+              "smd": false,
+              "drill_mm": 1.0,
+              "plated": true
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -1.4,
+              "y": -20.45
+            },
+            {
+              "x": 1.4,
+              "y": -20.45
+            },
+            {
+              "x": 1.4,
+              "y": 20.45
+            },
+            {
+              "x": -1.4,
+              "y": 20.45
+            }
+          ],
+          "height_mm": 2.5,
+          "body": {
+            "kind": "header",
+            "size_mm": [
+              2.5,
+              40.6,
+              2.5
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ],
+            "pins": 16
+          }
+        }
+      ],
+      "default_footprint": "Header_1x16_P2.54",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
       "id": "TestPoint_1mm",
       "name": "Test point 1mm SMD",
       "category": "Connector",

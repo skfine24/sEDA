@@ -26,12 +26,18 @@ fn builtin_library_loads_and_lints_without_errors() {
     let errors: Vec<_> = issues.iter().filter(|i| i.severity == "error").collect();
     assert!(errors.is_empty(), "lint errors: {errors:?}");
     assert!(issues.iter().any(|i| i.severity == "warning" && i.message.contains("sourcing")));
-    // Basic catalog + imported project parts are all present (catalog >= 209 parts).
-    assert!(lib.parts.len() >= 200, "builtin parts: {}", lib.parts.len());
+    // Basic catalog + imported project parts are all present (>= 267 parts after build 24).
+    assert!(lib.parts.len() >= 267, "builtin parts: {}", lib.parts.len());
+    // Resistor MPNs carry a single L suffix (e.g. RC0603FR-0710KL, not ...10KLL).
+    assert_eq!(lib.get("R_0603_10K").unwrap().mpn, "RC0603FR-0710KL");
+    assert_eq!(lib.get("R_0402_10R").unwrap().mpn, "RC0402FR-0710RL");
     for id in [
-        "R_0402_10K", "R_1206_1M", "C_0805_22u_25V", "L_0603_1uH", "Diode_SS34",
-        "Transistor_2N7002", "Transistor_AO3400A", "XC6206P332MR", "LM7805_TO220",
-        "NE555DR", "ATmega328P-PU", "Conn_01x08", "Crystal_8MHz_3225", "TactileSwitch_6x6_THT",
+        "R_0402_10K", "R_1206_1M", "R_0402_10R", "R_1206_470K", "C_0805_22u_25V",
+        "C_0603_100n_50V", "C_0603_22p_50V", "C_0402_10n_50V", "L_0603_1uH", "L_0805_FB",
+        "Diode_SS34", "Transistor_2N7002", "Transistor_AO3400A", "Transistor_AO3401A",
+        "Transistor_MMBT3904", "Transistor_MMBT3906", "XC6206P332MR", "LM7805_TO220",
+        "NE555DR", "LM393DR", "ATmega328P-PU", "Conn_01x08", "Conn_01x12", "Conn_01x16",
+        "Crystal_8MHz_3225", "TactileSwitch_6x6_THT",
         // extracted from the drone_toy_fc project (46 BOM rows)
         "DFC_GD32F303CCT6", "DFC_Si24R1", "DFC_TPS63031DSKR", "DFC_LSM6DS3TR-C",
         "DFC_BMP580", "DFC_DRV8837DSGR", "DFC_AO4407A", "DFC_AO3400A", "DFC_XL-5050RGBW",

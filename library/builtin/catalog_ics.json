@@ -501,6 +501,255 @@
     },
     {
       "schema": "seda-part/1",
+      "id": "LM393DR",
+      "name": "LM393DR dual comparator SOIC-8",
+      "category": "IC",
+      "description": "Dual differential comparator, open-collector outputs, SOIC-8",
+      "mpn": "LM393DR",
+      "manufacturer": "Texas Instruments",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "U",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "comparator",
+        "analog",
+        "soic-8"
+      ],
+      "symbol": {
+        "body_rect": [
+          -5.08,
+          -5.08,
+          5.08,
+          5.08
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "OUT1",
+            "electrical_type": "output",
+            "x": -8.89,
+            "y": 3.81,
+            "length": 3.81,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "IN1-",
+            "electrical_type": "input",
+            "x": -8.89,
+            "y": 1.27,
+            "length": 3.81,
+            "orientation": 0.0
+          },
+          {
+            "number": "3",
+            "name": "IN1+",
+            "electrical_type": "input",
+            "x": -8.89,
+            "y": -1.27,
+            "length": 3.81,
+            "orientation": 0.0
+          },
+          {
+            "number": "4",
+            "name": "GND",
+            "electrical_type": "power_in",
+            "x": -8.89,
+            "y": -3.81,
+            "length": 3.81,
+            "orientation": 0.0
+          },
+          {
+            "number": "8",
+            "name": "VCC",
+            "electrical_type": "power_in",
+            "x": 8.89,
+            "y": 3.81,
+            "length": 3.81,
+            "orientation": 180.0
+          },
+          {
+            "number": "7",
+            "name": "OUT2",
+            "electrical_type": "output",
+            "x": 8.89,
+            "y": 1.27,
+            "length": 3.81,
+            "orientation": 180.0
+          },
+          {
+            "number": "6",
+            "name": "IN2-",
+            "electrical_type": "input",
+            "x": 8.89,
+            "y": -1.27,
+            "length": 3.81,
+            "orientation": 180.0
+          },
+          {
+            "number": "5",
+            "name": "IN2+",
+            "electrical_type": "input",
+            "x": 8.89,
+            "y": -3.81,
+            "length": 3.81,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "SOIC-8",
+          "package": "SOIC-8",
+          "description": "SOIC-8 1.27 mm pitch",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -2.7,
+              "y": -1.905,
+              "width": 1.55,
+              "height": 0.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": -2.7,
+              "y": -0.635,
+              "width": 1.55,
+              "height": 0.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "3",
+              "name": "3",
+              "x": -2.7,
+              "y": 0.635,
+              "width": 1.55,
+              "height": 0.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "4",
+              "name": "4",
+              "x": -2.7,
+              "y": 1.905,
+              "width": 1.55,
+              "height": 0.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "5",
+              "name": "5",
+              "x": 2.7,
+              "y": 1.905,
+              "width": 1.55,
+              "height": 0.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "6",
+              "name": "6",
+              "x": 2.7,
+              "y": 0.635,
+              "width": 1.55,
+              "height": 0.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "7",
+              "name": "7",
+              "x": 2.7,
+              "y": -0.635,
+              "width": 1.55,
+              "height": 0.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "8",
+              "name": "8",
+              "x": 2.7,
+              "y": -1.905,
+              "width": 1.55,
+              "height": 0.6,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -4.0,
+              "y": -2.85
+            },
+            {
+              "x": 4.0,
+              "y": -2.85
+            },
+            {
+              "x": 4.0,
+              "y": 2.85
+            },
+            {
+              "x": -4.0,
+              "y": 2.85
+            }
+          ],
+          "height_mm": 1.75,
+          "body": {
+            "kind": "ic",
+            "size_mm": [
+              4.9,
+              3.9,
+              1.75
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      ],
+      "default_footprint": "SOIC-8",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
+    },
+    {
+      "schema": "seda-part/1",
       "id": "ATtiny85-20PU",
       "name": "ATtiny85-20PU MCU DIP-8",
       "category": "MCU",

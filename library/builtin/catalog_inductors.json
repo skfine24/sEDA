@@ -628,6 +628,133 @@
           "note": "library seed entry; verify exact MPN, stock and price before ordering"
         }
       ]
+    },
+    {
+      "schema": "seda-part/1",
+      "id": "L_0805_FB",
+      "name": "Ferrite bead 0805 60R",
+      "category": "Ferrite Bead",
+      "description": "60R@100MHz 0805 SMD ferrite bead",
+      "mpn": "BLM21PG600SN1D",
+      "manufacturer": "Murata",
+      "datasheet": "",
+      "lifecycle": "active",
+      "ref_prefix": "FB",
+      "in_bom": true,
+      "on_board": true,
+      "tags": [
+        "ferrite",
+        "bead",
+        "emi",
+        "0805",
+        "smd",
+        "passive"
+      ],
+      "symbol": {
+        "body_rect": [
+          -3.81,
+          -1.27,
+          3.81,
+          1.27
+        ],
+        "units": 1,
+        "pins": [
+          {
+            "number": "1",
+            "name": "1",
+            "electrical_type": "passive",
+            "x": -6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 0.0
+          },
+          {
+            "number": "2",
+            "name": "2",
+            "electrical_type": "passive",
+            "x": 6.35,
+            "y": 0.0,
+            "length": 2.54,
+            "orientation": 180.0
+          }
+        ]
+      },
+      "footprints": [
+        {
+          "id": "L0805",
+          "package": "0805",
+          "description": "0805 SMD chip",
+          "default": true,
+          "pads": [
+            {
+              "number": "1",
+              "name": "1",
+              "x": -1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            },
+            {
+              "number": "2",
+              "name": "2",
+              "x": 1.0,
+              "y": 0.0,
+              "width": 1.0,
+              "height": 1.3,
+              "shape": "rect",
+              "smd": true,
+              "drill_mm": 0.0,
+              "layer": "top"
+            }
+          ],
+          "courtyard": [
+            {
+              "x": -2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": -1.45
+            },
+            {
+              "x": 2.4,
+              "y": 1.45
+            },
+            {
+              "x": -2.4,
+              "y": 1.45
+            }
+          ],
+          "height_mm": 1.2,
+          "body": {
+            "kind": "chip",
+            "size_mm": [
+              2.0,
+              1.25,
+              1.2
+            ],
+            "offset_mm": [
+              0.0,
+              0.0
+            ],
+            "color": "#2b2f36"
+          }
+        }
+      ],
+      "default_footprint": "L0805",
+      "sourcing": [
+        {
+          "distributor": "DigiKey",
+          "sku": "",
+          "url": "",
+          "verified": false,
+          "note": "library seed entry; verify exact MPN, stock and price before ordering"
+        }
+      ]
     }
   ]
 }
