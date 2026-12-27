@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use seda_bom::{bom_to_csv, build_bom, BomOptions};
 use seda_core::{
     now_unix, read_text_bom, sha256_hex, write_json_atomic, write_text_atomic, Project,
@@ -113,13 +114,138 @@ pub fn load_library(ctx: &ProjectCtx) -> Result<Library, String> {
     Library::load_for_project(&ctx.dir, &ctx.project)
 }
 
+const HISTORY_LIMIT: usize = 20;
+
+fn history_dir(project_dir: &Path, kind: &str) -> PathBuf {
+    project_dir.join(".seda").join("history").join(kind)
+}
+
+fn list_snapshots(dir: &Path) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()
+        .map(|rd| {
+            rd.flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.is_file()
+                        && p.file_name()
+                            .and_then(|n| n.to_str())
+                            .map(|n| n.ends_with(".json"))
+                            .unwrap_or(false)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    out.sort();
+    out
+}
+
+fn push_snapshot(dir: &Path, text: &str) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    let mut stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let mut path = dir.join(format!("{stamp:020}.json"));
+    while path.exists() {
+        stamp += 1;
+        path = dir.join(format!("{stamp:020}.json"));
+    }
+    write_text_atomic(&path, text)?;
+    let snaps = list_snapshots(dir);
+    if snaps.len() > HISTORY_LIMIT {
+        for old in &snaps[..snaps.len() - HISTORY_LIMIT] {
+            let _ = std::fs::remove_file(old);
+        }
+    }
+    Ok(())
+}
+
+fn clear_snapshots(dir: &Path) {
+    for p in list_snapshots(dir) {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+fn record_history(project_dir: &Path, old_native: &str) -> Result<(), String> {
+    push_snapshot(&history_dir(project_dir, "undo"), old_native)?;
+    // A new content-changing save starts a new redo branch.
+    clear_snapshots(&history_dir(project_dir, "redo"));
+    Ok(())
+}
+
+/// Number of available undo and redo snapshots for a project directory.
+pub fn history_counts(project_dir: &Path) -> (usize, usize) {
+    (
+        list_snapshots(&history_dir(project_dir, "undo")).len(),
+        list_snapshots(&history_dir(project_dir, "redo")).len(),
+    )
+}
+
+fn restore_snapshot(
+    ctx: &ProjectCtx,
+    from_dir: &Path,
+    to_dir: &Path,
+    action: &str,
+) -> Result<Value, String> {
+    let snaps = list_snapshots(from_dir);
+    let Some(snap) = snaps.last().cloned() else {
+        return Err(format!("nothing to {action} (history is empty)"));
+    };
+    let current = read_text_bom(&ctx.native_path)?;
+    let target = read_text_bom(&snap)?;
+    push_snapshot(to_dir, &current)?;
+    std::fs::remove_file(&snap).map_err(|e| format!("cannot remove {}: {e}", snap.display()))?;
+    write_text_atomic(&ctx.native_path, &target)?;
+    let mut restored = load_project(&ctx.native_path)?;
+    let save = save_project_no_history(&mut restored)?;
+    let (undo, redo) = history_counts(&ctx.dir);
+    Ok(json!({
+        "ok": true,
+        "action": action,
+        "save": save,
+        "history": {"undo": undo, "redo": redo},
+    }))
+}
+
+/// Undo the latest content-changing save: restore the snapshot, regenerate outputs/mirrors
+/// without recording a new history entry, and push the current state onto the redo stack.
+pub fn undo_project(ctx: &ProjectCtx) -> Result<Value, String> {
+    restore_snapshot(
+        ctx,
+        &history_dir(&ctx.dir, "undo"),
+        &history_dir(&ctx.dir, "redo"),
+        "undo",
+    )
+}
+
+/// Redo the most recently undone change.
+pub fn redo_project(ctx: &ProjectCtx) -> Result<Value, String> {
+    restore_snapshot(
+        ctx,
+        &history_dir(&ctx.dir, "redo"),
+        &history_dir(&ctx.dir, "undo"),
+        "redo",
+    )
+}
+
 /// Save the project: native `.seda.json`, KiCad-compatible `.kicad_pcb`,
 /// `.kicad_sch`, `.kicad_pro`, plus derived `out/netlist.json`, `out/erc.json`,
 /// `out/bom.csv`.
 pub fn save_project(ctx: &mut ProjectCtx) -> Result<SaveReport, String> {
+    save_project_inner(ctx, true)
+}
+
+/// Save without recording undo history (used when restoring an undo/redo snapshot).
+pub fn save_project_no_history(ctx: &mut ProjectCtx) -> Result<SaveReport, String> {
+    save_project_inner(ctx, false)
+}
+
+fn save_project_inner(ctx: &mut ProjectCtx, record_undo: bool) -> Result<SaveReport, String> {
     let library = load_library(ctx)?;
     let stem = safe_stem(&ctx.project.name);
     ctx.project.updated_unix = now_unix();
+    let previous_revision = ctx.project.revision.clone();
     // Revision hash over content excluding revision/timestamp.
     let mut content = ctx.project.clone();
     content.revision.clear();
@@ -130,6 +256,11 @@ pub fn save_project(ctx: &mut ProjectCtx) -> Result<SaveReport, String> {
     ctx.project.revision = rev[..16].to_string();
     let native_path = ctx.dir.join(format!("{stem}.seda.json"));
     ctx.native_path = native_path.clone();
+    if record_undo && previous_revision != ctx.project.revision && native_path.is_file() {
+        if let Ok(old_text) = read_text_bom(&native_path) {
+            record_history(&ctx.dir, &old_text)?;
+        }
+    }
     write_json_atomic(&native_path, &ctx.project)?;
 
     let mut report = SaveReport {

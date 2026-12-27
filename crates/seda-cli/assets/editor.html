@@ -103,6 +103,8 @@
     <button onclick="fitView()">Fit</button>
     <button onclick="syncBoard()">Sync Board</button>
     <button id="btn-route" onclick="routeBoard()">Route (sPCB)</button>
+    <button id="btn-undo" onclick="historyAction('undo')" disabled title="Undo last change">Undo</button>
+    <button id="btn-redo" onclick="historyAction('redo')" disabled title="Redo undone change">Redo</button>
     <button onclick="saveNow()" class="primary">Save</button>
     <button onclick="checkDrc()">DRC / ERC</button>
     <button onclick="refresh()">Reload</button>
@@ -313,6 +315,11 @@ async function refresh() {
   if (!res.ok) { setStatus('load failed: ' + res.error); return; }
   state = res;
   document.getElementById('rev').textContent = 'rev ' + (state.revision || '-').slice(0, 8);
+  const hist = state.history || {};
+  const undoBtn = document.getElementById('btn-undo');
+  const redoBtn = document.getElementById('btn-redo');
+  if (undoBtn) undoBtn.disabled = !((hist.undo || 0) > 0);
+  if (redoBtn) redoBtn.disabled = !((hist.redo || 0) > 0);
   const sb = state.schematic.stats, bb = state.board.summary;
   document.getElementById('counts').textContent = `${sb.symbols} symbols · ${sb.nets} nets · ${bb.footprints} fps · ${bb.tracks} tracks · ${bb.vias} vias`;
   populateControls();
@@ -1477,6 +1484,9 @@ async function syncBoard() {
 }
 async function saveNow() {
   await command({ cmd: 'save' }, 'saved native + KiCad files');
+}
+async function historyAction(kind) {
+  await command({ cmd: kind }, kind + ' completed');
 }
 function statusBadge(ok, okText, errText) {
   const b = document.createElement('span');

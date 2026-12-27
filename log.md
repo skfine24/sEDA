@@ -823,3 +823,38 @@
 - **Known limitations:** proposal validation is structural/reference-level, not design-intent
   review; applied actions have no undo (use VCS/backups); Web UI proposal cards live in page
   memory only; action whitelist excludes zones/outline/schematic wires/labels/part addition.
+
+## 2026-12-27 — Build 21 (v0.1.21): project undo/redo history (snapshot stack + CLI, HTTP, MCP, Web UI buttons)
+
+- **Version:** `0.1.21` (build 21).
+- **Summary:**
+  - `project.rs`: `save_project` now wraps `save_project_inner(ctx, record_undo)`; when content
+    revision changes, the previous native `.seda.json` text is pushed to
+    `.seda/history/undo/<timestamp>.json` (max last 20) and `.seda/history/redo` is cleared.
+    No-op saves (same revision) skip history. `history_counts(project_dir)`,
+    `undo_project(ctx)`, `redo_project(ctx)`, `save_project_no_history(ctx)`; undo/redo pop the
+    latest snapshot, push current native state to the opposite stack, restore native file, and
+    regenerate KiCad mirrors + out/ artifacts without recording new history.
+  - CLI: `seda undo` / `seda redo` print `{ok, action, save:{...}, history:{undo,redo}}`;
+    empty stack is an error.
+  - HTTP: `/api/state` adds `history:{undo, redo}`; `/api/command` `undo`/`redo` handled before
+    the normal command/save path (no double save) and return the restore JSON.
+  - Web UI: header **Undo** / **Redo** buttons disabled from state history counts;
+    `historyAction(kind)` posts `undo`/`redo` via `command()`.
+  - MCP: `seda_undo`, `seda_redo` (50 tools total).
+  - README/log updated; version 0.1.21; tests 62.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cli/src/project.rs`, `crates/seda-cli/src/main.rs`,
+  `crates/seda-cli/src/serve.rs`, `crates/seda-cli/src/mcp.rs`,
+  `crates/seda-cli/assets/editor.html`, `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 62 tests pass (cli_flow 10 incl. new `undo_redo_history_cli`;
+    ai unit 7; cad 13 + cad unit 1; bom 3; core 5; export 8; gerber 3; kicad 2; library 3;
+    schematic 4; skills 3).
+  - CLI test covers undo/redo stack transitions, empty-stack errors, artifact regeneration,
+    redo clearing on new mutation, and no-op save not adding history. HTTP test covers HTML
+    markers, `history` counts, undo restoring a removed waiver and redo removing it. MCP test
+    covers 50 tools, `seda_undo` reverting rule 0.35 -> 0.3 and `seda_redo` re-applying 0.35.
+- **Known limitations:** linear undo/redo stack (max 20 snapshots per stack) stored as
+  plaintext native project JSON in `.seda/history`; no named branches/snapshots; deleting the
+  history dir clears undo/redo; `--no-save` operations are not recorded until saved.

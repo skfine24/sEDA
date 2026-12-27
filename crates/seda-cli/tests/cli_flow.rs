@@ -676,6 +676,10 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"seda_board_stats","arguments":{"project": project_s}}}),
         json!({"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"seda_apply_actions","arguments":{"project": project_s, "actions": [{"type": "update_rules", "hole_to_board_edge": 0.35}]}}}),
         json!({"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"seda_board_rules","arguments":{"project": project_s}}}),
+        json!({"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"seda_undo","arguments":{"project": project_s}}}),
+        json!({"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"seda_board_rules","arguments":{"project": project_s}}}),
+        json!({"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"seda_redo","arguments":{"project": project_s}}}),
+        json!({"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"seda_board_rules","arguments":{"project": project_s}}}),
     ];
     for req in &requests {
         writeln!(stdin, "{req}").unwrap();
@@ -691,7 +695,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     }
     let status = child.wait().unwrap();
     assert!(status.success());
-    assert_eq!(responses.len(), 13, "notification must not get a response");
+    assert_eq!(responses.len(), 17, "notification must not get a response");
     assert_eq!(responses[0]["result"]["serverInfo"]["name"], "seda");
     let tools = responses[1]["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
@@ -709,6 +713,8 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         "seda_board_waivers",
         "seda_board_stats",
         "seda_apply_actions",
+        "seda_undo",
+        "seda_redo",
         "seda_board_remove_footprint",
         "seda_schematic_move",
         "seda_board_check",
@@ -723,7 +729,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     ] {
         assert!(names.contains(&expected), "missing tool {expected}");
     }
-    assert_eq!(tools.len(), 48, "MCP tool count");
+    assert_eq!(tools.len(), 50, "MCP tool count");
     assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));
     assert_eq!(responses[2]["result"]["isError"], false);
     assert_eq!(responses[2]["result"]["structuredContent"]["ok"], true);
@@ -772,6 +778,20 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     assert_eq!(responses[12]["result"]["isError"], false);
     assert_eq!(
         responses[12]["result"]["structuredContent"]["output"]["design_rules"]["hole_to_board_edge"],
+        0.35
+    );
+    // History: undo reverts the applied rule change, redo re-applies it.
+    assert_eq!(responses[13]["result"]["isError"], false);
+    let und = &responses[13]["result"]["structuredContent"]["output"];
+    assert_eq!(und["action"], "undo");
+    assert_eq!(
+        responses[14]["result"]["structuredContent"]["output"]["design_rules"]["hole_to_board_edge"],
+        0.3
+    );
+    assert_eq!(responses[15]["result"]["isError"], false);
+    assert_eq!(responses[15]["result"]["structuredContent"]["output"]["action"], "redo");
+    assert_eq!(
+        responses[16]["result"]["structuredContent"]["output"]["design_rules"]["hole_to_board_edge"],
         0.35
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -1237,6 +1257,9 @@ fn serve_http_editing_commands_and_library_search() {
         "applyAiProposal",
         "dismissAiProposal",
         "apply_actions",
+        "btn-undo",
+        "btn-redo",
+        "historyAction",
     ] {
         assert!(html.contains(marker), "editor HTML missing {marker}");
     }
@@ -1370,6 +1393,22 @@ fn serve_http_editing_commands_and_library_search() {
     assert_eq!(res["removed"], waiver_id.as_str());
     let res = post(json!({"cmd": "waiver_remove", "id": waiver_id}));
     assert_eq!(res["ok"], false);
+    let (_, state_body) = http_request(port, "GET", "/api/state", None);
+    let state: Value = serde_json::from_str(&state_body).unwrap();
+    assert_eq!(state["drc_waivers"].as_array().unwrap().len(), 0);
+    // Undo restores the removed waiver; redo removes it again; state reports history counts.
+    assert!(state["history"]["undo"].as_u64().unwrap() > 0 || state["history"]["redo"].as_u64().unwrap() > 0);
+    let res = post(json!({"cmd": "undo"}));
+    assert_eq!(res["ok"], true, "{res}");
+    assert_eq!(res["action"], "undo");
+    let (_, state_body) = http_request(port, "GET", "/api/state", None);
+    let state: Value = serde_json::from_str(&state_body).unwrap();
+    assert_eq!(state["drc_waivers"].as_array().unwrap().len(), 1);
+    assert_eq!(state["drc_waivers"][0]["id"], waiver_id.as_str());
+    assert!(state["history"]["redo"].as_u64().unwrap() >= 1);
+    let res = post(json!({"cmd": "redo"}));
+    assert_eq!(res["ok"], true, "{res}");
+    assert_eq!(res["action"], "redo");
     let (_, state_body) = http_request(port, "GET", "/api/state", None);
     let state: Value = serde_json::from_str(&state_body).unwrap();
     assert_eq!(state["drc_waivers"].as_array().unwrap().len(), 0);
@@ -1780,5 +1819,86 @@ fn ai_edit_proposal_validated_then_applied() {
     assert_eq!(code, 0);
     let r1 = sd["symbols"].as_array().unwrap().iter().find(|s| s["reference"] == "R1").unwrap();
     assert_eq!(r1["value"], "22k", "streamed proposal must not auto-apply");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn undo_redo_history_cli() {
+    let dir = temp_dir("history");
+    let project = dir.join("p");
+    let project_s = project.to_string_lossy().to_string();
+    let (code, _, err) = run(None, &["new", &project_s, "--name", "hist"]);
+    assert_eq!(code, 0, "{err}");
+    // Fresh project has no history.
+    let (code, _none, _) = run(Some(&project), &["undo"]);
+    assert_ne!(code, 0, "undo on a fresh project should fail");
+    // Change 1: add R1. Change 2: update hole-to-board-edge rule.
+    let (code, _, err) = run(Some(&project), &["sch", "add-part", "--part", "R_0603", "--ref", "R1", "--value", "10k"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = run(Some(&project), &["board", "rules", "--hole-to-board-edge", "0.5"]);
+    assert_eq!(code, 0, "{err}");
+    // Undo -> rule back to 0.3, R1 still present.
+    let (code, u1, err) = run(Some(&project), &["undo"]);
+    assert_eq!(code, 0, "{err} {u1}");
+    assert_eq!(u1["ok"], true);
+    assert_eq!(u1["action"], "undo");
+    assert_eq!(u1["history"]["undo"], 1);
+    assert_eq!(u1["history"]["redo"], 1);
+    assert!(u1["save"]["revision"].as_str().is_some());
+    let (code, rules, _) = run(Some(&project), &["board", "rules"]);
+    assert_eq!(code, 0);
+    assert_eq!(rules["design_rules"]["hole_to_board_edge"], 0.3);
+    let (code, sd, _) = run(Some(&project), &["sch", "describe"]);
+    assert_eq!(code, 0);
+    assert_eq!(sd["symbols"].as_array().unwrap().len(), 1);
+    // Undo -> R1 removed (empty project), redo stack grows.
+    let (code, u2, err) = run(Some(&project), &["undo"]);
+    assert_eq!(code, 0, "{err} {u2}");
+    assert_eq!(u2["history"]["undo"], 0);
+    assert_eq!(u2["history"]["redo"], 2);
+    let (code, sd, _) = run(Some(&project), &["sch", "describe"]);
+    assert_eq!(code, 0);
+    assert_eq!(sd["symbols"].as_array().unwrap().len(), 0);
+    // No more undo.
+    let (code, _empty, _) = run(Some(&project), &["undo"]);
+    assert_ne!(code, 0);
+    // Regenerated artifacts exist after undo.
+    assert!(project.join("out").join("netlist.json").is_file());
+    assert!(project.join("hist.kicad_sch").is_file());
+    // Redo twice -> R1 back, then rule 0.5.
+    let (code, r1, err) = run(Some(&project), &["redo"]);
+    assert_eq!(code, 0, "{err} {r1}");
+    assert_eq!(r1["action"], "redo");
+    assert_eq!(r1["history"]["undo"], 1);
+    assert_eq!(r1["history"]["redo"], 1);
+    let (code, sd, _) = run(Some(&project), &["sch", "describe"]);
+    assert_eq!(code, 0);
+    assert_eq!(sd["symbols"].as_array().unwrap().len(), 1);
+    let (code, r2, err) = run(Some(&project), &["redo"]);
+    assert_eq!(code, 0, "{err} {r2}");
+    assert_eq!(r2["history"]["redo"], 0);
+    let (code, rules, _) = run(Some(&project), &["board", "rules"]);
+    assert_eq!(code, 0);
+    assert_eq!(rules["design_rules"]["hole_to_board_edge"], 0.5);
+    let (code, _none, _) = run(Some(&project), &["redo"]);
+    assert_ne!(code, 0, "redo stack empty");
+    // A new mutation clears the redo stack.
+    let (code, u3, _) = run(Some(&project), &["undo"]);
+    assert_eq!(code, 0);
+    assert_eq!(u3["history"]["redo"], 1);
+    let (code, _, err) = run(Some(&project), &["board", "rules", "--min-clearance", "0.2"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _cleared, _) = run(Some(&project), &["redo"]);
+    assert_ne!(code, 0, "new mutation must clear redo stack");
+    // Optional no-op save does not create a duplicate history entry.
+    let (code, _, err) = run(Some(&project), &["save"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, u4, _) = run(Some(&project), &["undo"]);
+    assert_eq!(code, 0);
+    // Undoing the no-op save first would be wrong; undo must go straight to the rule change.
+    let (code, rules, _) = run(Some(&project), &["board", "rules"]);
+    assert_eq!(code, 0);
+    assert_eq!(rules["design_rules"]["min_clearance"], 0.15, "no-op save must not add history");
+    assert_eq!(u4["action"], "undo");
     let _ = std::fs::remove_dir_all(&dir);
 }

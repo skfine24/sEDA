@@ -18,7 +18,9 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   `seda_propose_edit`, which validates a list of proposed edits on a project copy and returns
   it to the user as a proposal; proposals are **never auto-applied** and need explicit
   confirmation (Web UI **Apply** button, CLI `seda apply-actions --file ...`, HTTP
-  `apply_actions`, or MCP `seda_apply_actions`). Endpoints that reject the `tools` field
+  `apply_actions`, or MCP `seda_apply_actions`). Applied changes can be rolled back with the
+  built-in **undo/redo history** (last 20 content-changing saves; Web UI Undo/Redo buttons,
+  `seda undo`/`seda redo`, MCP `seda_undo`/`seda_redo`). Endpoints that reject the `tools` field
   automatically fall back to plain chat. The Web UI streams replies token-by-token (SSE
   passthrough), shows tool activity, renders proposal cards with Apply/Dismiss, can stop
   generation, discovers endpoint models (`/models`) and persists chat history in the browser.
@@ -47,7 +49,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   checksums, plus two upload-ready archives: `gerbers.zip` (flat Gerber/Excellon files for the
   fab) and `package.zip` (every listed file + manifest, for archiving/hand-off).
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.20`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.21`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -133,6 +135,8 @@ blinky/
   blinky.kicad_pro        # KiCad-compatible netclasses/design rules
   .seda/
     ai.json               # optional AI assistant settings (base_url, model, api_key, ...)
+    history/undo/*.json   # previous native project snapshots (last 20 content-changing saves)
+    history/redo/*.json   # undone snapshots (cleared by a new content-changing save)
     skills/index.json     # enabled skills + version + sha256
     skills/<id>.json
   library/                # optional project-local part overrides (JSON)
@@ -151,7 +155,7 @@ blinky/
 
 | Area | Commands |
 |---|---|
-| Project | `doctor`, `new`, `info`, `save` |
+| Project | `doctor`, `new`, `info`, `save`, `undo`, `redo` |
 | Library | `lib list [--query]`, `lib search <q>`, `lib show <id>`, `lib lint [--part id]`, `lib add <part.json>` |
 | Schematic | `sch describe`, `sch pins [--ref R]`, `sch add-part`, `sch connect --from A.1 --to B.2`, `sch wire --points "x,y;..."`, `sch add-label --name N --at x,y \| --at-pin R.1 --kind local\|global\|power`, `sch add-junction`, `sch add-nc`, `sch move`, `sch set`, `sch render --out file.svg`, `sch pdf --out file.pdf` (A4 landscape) |
 | Checks/derived | `erc`, `netlist`, `bom [--format json\|csv\|md\|xlsx\|jlc] [--out file] [--require-verified]` (xlsx defaults to `out/bom.xlsx`; jlc to `out/bom_jlc.csv` in MCP), `pos [--out file] [--format detailed\|jlc] [--smd-only]` (omitting `--out` prints CSV) |
@@ -280,6 +284,29 @@ arguments (project defaults → skill → CLI overrides).
    board, saves native + KiCad files, runs native DRC and optionally `kicad-cli pcb drc`
    (`--drc`), and returns a structured report. Non-zero exit (2) if routing or any requested
    check is incomplete.
+
+## Project undo/redo history (build 21+)
+
+Every save whose project content actually changes records the previous native `.seda.json`
+text into `<project>/.seda/history/undo/<timestamp>.json` (kept up to the last 20 snapshots)
+before overwriting the native file; a new content-changing save clears `.seda/history/redo`.
+No-op saves (same content revision) do not add history entries, and `--no-save` mutations do
+not touch files/history until a later save.
+
+- `seda --project <dir> undo` pops the newest undo snapshot, pushes the current native project
+  onto the redo stack, restores the snapshot and regenerates KiCad mirrors plus `out/`
+  artifacts **without** recording a new history entry (the snapshot file is removed from undo).
+  `seda redo` mirrors the operation from the redo stack. JSON output:
+  `{ok:true, action:"undo"|"redo", save:{revision, files, ...}, history:{undo, redo}}`.
+  Empty stack -> error (exit 1).
+- Web UI header **Undo** / **Redo** buttons are enabled from `/api/state` `history:{undo,redo}`
+  counts and post `/api/command` `undo` / `redo` (which run the same restore-and-regenerate path
+  and are not double-saved by the command pipeline). All editor commands, CLI/MCP mutations,
+  `apply-actions` and AI-proposal **Apply** share the same save path, so any applied change can
+  be undone.
+- MCP `seda_undo` / `seda_redo` expose the same operations (50 tools total). History snapshots
+  are plaintext native project JSON inside the project folder; deleting `.seda/history` simply
+  clears undo/redo availability.
 
 ## PCB CAD and native DRC
 
@@ -581,9 +608,10 @@ and are cross-platform.
 - The editor supports schematic select/move, wire, label, junction and NC tools; PCB
   select/move footprint, track, via, rectangular zone and **delete** (click a track or via to
   remove it; `/api/command` also handles `remove_track`/`remove_via`) tools; Save, Sync Board,
-  Fit, DRC/ERC check, and a **Route (sPCB)** button that runs placement + routing + KiCad DRC in
-  a subprocess and reloads the routed board. All changes go through the same typed commands and
-  autosave.
+  Fit, DRC/ERC check, **Undo** / **Redo** (enabled from `/api/state` `history` counts; post
+  `/api/command` `undo`/`redo`), and a **Route (sPCB)** button that runs placement + routing +
+  KiCad DRC in a subprocess and reloads the routed board. All changes go through the same typed
+  commands and autosave.
 - **Properties inspector (`Select/Move` click)**: clicking a footprint on the PCB (or a symbol
   on the schematic) highlights it and opens editable fields. PCB footprint: Value, MPN, X/Y,
   rotation, side (top/bottom), locked; **Apply** sends one `update_footprint` command
@@ -648,13 +676,14 @@ and are cross-platform.
   (`prompt` one-shot or `messages` history; returns `{ok, reply, model, usage, tools_used?,
   proposals?}` and can call the nine read-only tools and `seda_propose_edit`), `seda_ai_models`
   (upstream model ids via `GET <root>/models`).
-- MCP tools (48): `seda_project_new`, `seda_project_info`, `seda_save`,
+- MCP tools (50): `seda_project_new`, `seda_project_info`, `seda_save`,
   `seda_library_search`, `seda_library_get`, `seda_schematic_describe`,
   `seda_schematic_add_part`, `seda_schematic_connect`, `seda_schematic_wire`,
   `seda_schematic_label`, `seda_schematic_add_junction`, `seda_schematic_add_nc`, `seda_erc`,
   `seda_netlist`, `seda_bom`, `seda_board_sync`, `seda_board_describe`, `seda_board_setup`,
   `seda_board_move`, `seda_board_set`, `seda_board_rules`, `seda_board_waivers`,
-  `seda_board_stats`, `seda_apply_actions`, `seda_board_remove_footprint`,
+  `seda_board_stats`, `seda_apply_actions`, `seda_undo`, `seda_redo`,
+  `seda_board_remove_footprint`,
   `seda_board_add_footprint`, `seda_board_add_track`, `seda_board_add_via`,
   `seda_board_add_zone`, `seda_board_add_text`, `seda_board_remove_track`,
   `seda_board_remove_via`, `seda_board_check`,
@@ -667,19 +696,21 @@ and are cross-platform.
   `contains`, `reason`); `seda_board_stats` returns the read-only board statistics/DRC summary
   (`{ok, stats}`); `seda_apply_actions` applies an explicit 1..20 action batch (same whitelist
   as `seda_propose_edit`) and saves, intended for user/agent-confirmed proposal application;
-  `seda_board_remove_footprint` removes by reference with lock protection.
+  `seda_undo` / `seda_redo` restore the previous/undone project snapshot and regenerate
+  mirrors/outputs while maintaining the opposite history stack; `seda_board_remove_footprint`
+  removes by reference with lock protection.
   Responses include `content` text and `structuredContent: {ok, output}`; tool errors set
   `isError: true` with structured `{ok:false, error}`.
 
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.20, build 20)
-cargo test --workspace       # 61 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.21, build 21)
+cargo test --workspace       # 62 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 20 = `0.1.20`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 21 = `0.1.21`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -714,6 +745,17 @@ cargo test --workspace       # 61 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.21 (build 21) project undo/redo history validation:** `cargo test` 62 tests pass.
+  New CLI flow test `undo_redo_history_cli` verifies: fresh project `undo` fails; after
+  add-part + rule change, undo reverts rule to 0.3 keeping R1, second undo removes R1
+  (`history {undo:0, redo:2}` regenerates `out/netlist.json` + `.kicad_sch`), third undo fails;
+  redo restores R1 then rule 0.5, extra redo fails; undo + new mutation clears redo (`redo`
+  fails); no-op `save` adds no history (next undo reverts the rule change, min_clearance back to
+  0.15). HTTP serve test: HTML markers `btn-undo`, `btn-redo`, `historyAction`; `/api/state`
+  `history` counts; `POST /api/command` undo restores a removed DRC waiver (state shows 1
+  waiver, redo >= 1) and redo removes it again. MCP test: 50 tools; `seda_undo` reverts the
+  previously applied rule change (0.35 -> 0.3) and `seda_redo` re-applies it (0.35). Editor JS
+  `node --check` passes.
 - **v0.1.20 (build 20) AI edit proposals + explicit apply validation:** `cargo test` 61 tests
   pass. Mock server extended with `PROPOSE_TRIGGER` tool-call rounds (JSON + SSE) and a
   validator follow-up. New CLI flow test `ai_edit_proposal_validated_then_applied` verifies:
@@ -934,8 +976,11 @@ cargo test --workspace       # 61 tests
   never writes project files by itself: a proposal is applied only by an explicit user/agent
   action (Web UI **Apply**, CLI `apply-actions`, HTTP `apply_actions`, MCP `seda_apply_actions`).
   Proposal validation checks schema/references/rules, not design intent — review the actions
-  JSON before applying. There is no undo/history for applied actions (restore from VCS/backup
-  if needed); Web UI proposal cards are kept in page memory only (not restored after reload).
+  JSON before applying. Applied actions can be rolled back with the last-20-snapshot undo/redo
+  history (`.seda/history`, Web UI Undo/Redo, `seda undo`, MCP `seda_undo`), though history is
+  a simple linear stack (no named branches; snapshots are plaintext project JSON and larger
+  projects duplicate up to 20 native files). Web UI proposal cards are kept in page memory only
+  (not restored after reload).
   Tools depend on model function-calling support; if the endpoint rejects `tools` it falls back
   to plain chat (and no tool data is fetched beyond the compiled system prompt). Tool loops are
   capped at 6 rounds / 16 calls, 16k chars per result, 20 actions per batch and 5 proposals per

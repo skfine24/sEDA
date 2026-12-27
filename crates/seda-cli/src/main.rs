@@ -65,6 +65,10 @@ enum Commands {
     Info,
     /// Save native project + KiCad-compatible mirror + derived reports.
     Save,
+    /// Undo the last content-changing save (restores native project and regenerates outputs).
+    Undo,
+    /// Redo the last undone change.
+    Redo,
     /// Component library commands.
     Lib(LibArgs),
     /// Schematic capture commands.
@@ -638,6 +642,8 @@ fn dispatch(cli: Cli) -> Result<i32, String> {
             print_json(&report)?;
             Ok(0)
         }
+        Commands::Undo => cmd_history(&cli.project, "undo"),
+        Commands::Redo => cmd_history(&cli.project, "redo"),
         Commands::Lib(a) => cmd_lib(&cli.project, a),
         Commands::Sch(a) => cmd_sch(&cli.project, a, cli.no_save),
         Commands::Erc => cmd_erc(&cli.project),
@@ -823,6 +829,17 @@ fn cmd_ai(project_path: &Path, args: AiArgs) -> Result<i32, String> {
             Ok(0)
         }
     }
+}
+
+fn cmd_history(project_path: &Path, action: &str) -> Result<i32, String> {
+    let ctx = load_project(project_path)?;
+    let res = if action == "undo" {
+        project::undo_project(&ctx)?
+    } else {
+        project::redo_project(&ctx)?
+    };
+    print_json(&res)?;
+    Ok(0)
 }
 
 fn cmd_apply_actions(

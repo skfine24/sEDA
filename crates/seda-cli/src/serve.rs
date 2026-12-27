@@ -10,7 +10,9 @@ use serde_json::{json, Value};
 
 use crate::ai;
 use crate::ops;
-use crate::project::{load_library, load_project, save_project};
+use crate::project::{
+    history_counts, load_library, load_project, redo_project, save_project, undo_project,
+};
 
 const EDITOR_HTML: &str = include_str!("../assets/editor.html");
 
@@ -19,6 +21,7 @@ fn load_state(project_dir: &Path) -> Result<Value, String> {
     let lib = load_library(&ctx)?;
     let schematic = ops::schematic_describe(&ctx.project, &lib);
     let board = ops::board_describe(&ctx.project, &lib);
+    let (undo, redo) = history_counts(&ctx.dir);
     Ok(json!({
         "ok": true,
         "name": ctx.project.name,
@@ -28,6 +31,7 @@ fn load_state(project_dir: &Path) -> Result<Value, String> {
         "board": board,
         "applied_skills": ctx.project.applied_skills,
         "drc_waivers": ctx.project.drc_waivers,
+        "history": {"undo": undo, "redo": redo},
         "library_warnings": lib.warnings,
     }))
 }
@@ -108,6 +112,20 @@ fn run_route_subprocess(project_dir: &Path, optimize: bool, drc: bool) -> Result
 
 fn handle_command(project_dir: &Path, req: &Value) -> Value {
     let cmd = req.get("cmd").and_then(|v| v.as_str()).unwrap_or("");
+    if cmd == "undo" || cmd == "redo" {
+        let result = (|| -> Result<Value, String> {
+            let ctx = load_project(project_dir)?;
+            if cmd == "undo" {
+                undo_project(&ctx)
+            } else {
+                redo_project(&ctx)
+            }
+        })();
+        return match result {
+            Ok(v) => v,
+            Err(e) => json!({"ok": false, "error": e}),
+        };
+    }
     if cmd == "route" {
         let optimize = req.get("optimize").and_then(|v| v.as_bool()).unwrap_or(false);
         let drc = req.get("drc").and_then(|v| v.as_bool()).unwrap_or(true);

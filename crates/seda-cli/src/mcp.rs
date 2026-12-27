@@ -211,6 +211,16 @@ fn tools() -> Value {
             }), &[])
         },
         {
+            "name": "seda_undo",
+            "description": "Undo the most recent content-changing save for the project: restore the previous native project snapshot, push the current state to the redo stack, regenerate KiCad mirrors/outputs, and return {ok, action:'undo', save, history:{undo,redo}}.",
+            "inputSchema": schema(json!({"project": project}), &[])
+        },
+        {
+            "name": "seda_redo",
+            "description": "Redo the most recently undone project change: restore the redo snapshot, push the current state to the undo stack, regenerate KiCad mirrors/outputs, and return {ok, action:'redo', save, history:{undo,redo}}.",
+            "inputSchema": schema(json!({"project": project}), &[])
+        },
+        {
             "name": "seda_apply_actions",
             "description": "Apply an explicit list of 1..20 edit actions and save the project. Intended for user/agent-confirmed application of AI edit proposals (seda_ai_ask proposals[].actions) or automation. Action types: move_footprint, update_footprint, add_footprint, remove_footprint, update_symbol, add_track, add_via, remove_track, remove_via, update_rules, add_waiver, remove_waiver (same shapes as the AI seda_propose_edit tool).",
             "inputSchema": schema(json!({
@@ -788,6 +798,15 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                 bool_arg(args, "locked"),
             )?;
             Ok(ok_result(finish(&mut ctx, json!({"ok": true, "reference": reference}), true)?))
+        }
+        "seda_undo" | "seda_redo" => {
+            let ctx = load_project(&project_path(args))?;
+            let value = if name == "seda_undo" {
+                crate::project::undo_project(&ctx)?
+            } else {
+                crate::project::redo_project(&ctx)?
+            };
+            Ok(ok_result(value))
         }
         "seda_apply_actions" => {
             let (mut ctx, lib) = open(args)?;
