@@ -732,6 +732,8 @@ let drag = null;
 let autoRouteOnMove = localStorage.getItem('seda.autoRouteOnMove') !== '0';
 let multiSel = new Set();
 let drcRefs = new Set();
+let previewSeq = 0;
+let dragRouteTimer = null;
 let pendingTrack = [];
 let pendingWire = [];
 let zoneStart = null;
@@ -976,6 +978,7 @@ function setSchTool(t) {
   if (state) setStatus('Schematic tool: ' + t);
 }
 function cancelDraw() {
+  if (dragRouteTimer) { clearTimeout(dragRouteTimer); dragRouteTimer = null; }
   pendingTrack = []; pendingWire = []; zoneStart = null; drag = null;
   updateCanvasCursor(); updateHud(); draw();
 }
@@ -1257,6 +1260,30 @@ function toggleLiveRoute() {
   toast('Auto-route on move ' + (autoRouteOnMove ? 'enabled' : 'disabled'), 'ok');
 }
 syncLiveRouteButton();
+async function requestDragPreview(d) {
+  if (!d || drag !== d || !d.fp || d.multi) return;
+  const target = snapPoint({ x: d.fp.x + d.dx, y: d.fp.y + d.dy });
+  const nx = round3(target.x), ny = round3(target.y);
+  if (d.lastPreviewX === nx && d.lastPreviewY === ny) return;
+  const seq = ++previewSeq;
+  let res;
+  try {
+    res = await api('/api/command', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cmd: 'preview_move_reroute', reference: d.fp.reference, x: nx, y: ny })
+    });
+  } catch (e) { return; }
+  if (drag !== d || seq !== previewSeq) return;
+  if (d.lastPreviewX === nx && d.lastPreviewY === ny) return;
+  d.lastPreviewX = nx; d.lastPreviewY = ny;
+  if (res && res.routed && Array.isArray(res.tracks)) {
+    d.preview = { tracks: res.tracks, vias: res.vias || [], nets: res.nets || [], x: nx, y: ny };
+    setStatus('Live route preview: ' + (d.preview.nets.join(', ') || 'nets') + ' (' + d.preview.tracks.length + ' tracks, ' + d.preview.vias.length + ' vias)');
+  } else {
+    d.preview = null;
+  }
+  draw();
+}
 async function moveFootprintTo(reference, nx, ny) {
   const hasRouting = !!(state && state.board && (state.board.tracks || []).length);
   if (!autoRouteOnMove || !hasRouting) {
@@ -1492,7 +1519,10 @@ function drawPcb() {
       }
     }
   }
-  for (const tr of b.tracks || []) {
+  const dragPv = drag && drag.kind === 'footprint' && drag.preview ? drag.preview : null;
+  const drawTracks = dragPv ? dragPv.tracks : (b.tracks || []);
+  const drawVias = dragPv ? dragPv.vias : (b.vias || []);
+  for (const tr of drawTracks) {
     if (!tr.points || tr.points.length < 2) continue;
     if (hiddenLayers.has(tr.layer)) continue;
     const lname = tr.layer_name || layerName(tr.layer);
@@ -1504,6 +1534,12 @@ function drawPcb() {
     ctx.strokeStyle = layerColor(lname);
     ctx.lineWidth = Math.max(1.2, tr.width * t.scale);
     ctx.stroke();
+    if (dragPv) {
+      poly(tr.points, false);
+      ctx.strokeStyle = 'rgba(255,255,255,0.38)';
+      ctx.lineWidth = Math.max(1, tr.width * t.scale * 0.35);
+      ctx.stroke();
+    }
     if (hover && hover.kind === 'track' && hover.track === tr) {
       poly(tr.points, false);
       ctx.strokeStyle = 'rgba(255,255,255,0.8)';
@@ -1557,7 +1593,7 @@ function drawPcb() {
     }
     ctx.restore();
   }
-  for (const via of b.vias || []) {
+  for (const via of drawVias) {
     const c = w2s({ x: via.x, y: via.y });
     const r = Math.max(1.8, via.diameter / 2 * t.scale);
     const isHover = hover && hover.kind === 'via' && hover.via === via;
@@ -2086,6 +2122,11 @@ canvas.addEventListener('mousemove', (e) => {
     const dx = mouseWorld.x - drag.startW.x, dy = mouseWorld.y - drag.startW.y;
     if (Math.abs(dx) + Math.abs(dy) > 0.15) drag.moved = true;
     drag.dx = dx; drag.dy = dy;
+    if (drag.kind === 'footprint' && drag.fp && drag.moved && !drag.multi && autoRouteOnMove) {
+      const d = drag;
+      if (dragRouteTimer) clearTimeout(dragRouteTimer);
+      dragRouteTimer = setTimeout(() => { dragRouteTimer = null; requestDragPreview(d); }, 280);
+    }
     if (drag.kind === 'symbol') {
       drag.sym.x = drag.ox + dx; drag.sym.y = drag.oy + dy;
       const bw = drag.sym.body_world;
@@ -2239,6 +2280,8 @@ canvas.addEventListener('mousedown', (e) => {
 });
 window.addEventListener('mouseup', async () => {
   if (!drag) return;
+  if (dragRouteTimer) { clearTimeout(dragRouteTimer); dragRouteTimer = null; }
+  previewSeq++;
   const d = drag;
   if (d.kind === 'footprint') {
     drag = null; updateCanvasCursor();

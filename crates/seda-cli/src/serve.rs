@@ -134,6 +134,78 @@ fn run_route_subprocess(project_dir: &Path, optimize: bool, joint: bool, drc: bo
     }
 }
 
+/// Live preview during footprint drag: apply the move on an in-memory project copy,
+/// incrementally reroute affected nets in a preview work dir, and return the resulting
+/// tracks/vias WITHOUT saving the project.
+fn preview_move_reroute(project_dir: &Path, req: &Value) -> Result<Value, String> {
+    let mut ctx = load_project(project_dir)?;
+    let lib = load_library(&ctx)?;
+    let reference = req
+        .get("reference")
+        .and_then(|v| v.as_str())
+        .ok_or("missing reference")?;
+    let side = match req.get("side").and_then(|v| v.as_str()) {
+        Some("bottom") => Some(seda_core::Side::Bottom),
+        Some("top") => Some(seda_core::Side::Top),
+        _ => None,
+    };
+    seda_cad::move_footprint(
+        &mut ctx.project,
+        reference,
+        req.get("x").and_then(|v| v.as_f64()),
+        req.get("y").and_then(|v| v.as_f64()),
+        req.get("rotation").and_then(|v| v.as_f64()),
+        side,
+        None,
+    )?;
+    let moved = ctx
+        .project
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.reference == reference)
+        .map(|f| (f.x, f.y))
+        .unwrap_or((0.0, 0.0));
+    let nets: Vec<String> = match req.get("nets").and_then(|v| v.as_str()) {
+        Some(s) => crate::incremental::parse_net_list(Some(s)),
+        None => crate::incremental::routed_footprint_nets(&ctx.project, &lib, reference),
+    };
+    if nets.is_empty() {
+        return Ok(json!({
+            "ok": true, "preview": true, "routed": false,
+            "skipped": "no routed nets on footprint",
+            "reference": reference, "x": moved.0, "y": moved.1
+        }));
+    }
+    let Some(mut cfg) = incremental_config_for(&ctx, req) else {
+        return Ok(json!({
+            "ok": false, "preview": true, "routed": false,
+            "error": "spcb executable not found"
+        }));
+    };
+    cfg.work_dir = ctx.dir.join("out").join("spcb-work").join("preview");
+    cfg.plans_dir = ctx.dir.join("out").join("plans").join("preview");
+    match crate::incremental::run_incremental_route(&mut ctx.project, &lib, &cfg, &nets) {
+        Ok(rep) => Ok(json!({
+            "ok": true,
+            "preview": true,
+            "routed": true,
+            "reference": reference,
+            "x": moved.0,
+            "y": moved.1,
+            "nets": nets,
+            "tracks": ctx.project.board.tracks,
+            "vias": ctx.project.board.vias,
+            "route": rep,
+        })),
+        Err(e) => Ok(json!({
+            "ok": false, "preview": true, "routed": false,
+            "reference": reference, "x": moved.0, "y": moved.1,
+            "nets": nets, "error": e
+        })),
+    }
+}
+
 fn handle_command(project_dir: &Path, req: &Value) -> Value {
     let cmd = req.get("cmd").and_then(|v| v.as_str()).unwrap_or("");
     if cmd == "undo" || cmd == "redo" {
@@ -146,6 +218,12 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
             }
         })();
         return match result {
+            Ok(v) => v,
+            Err(e) => json!({"ok": false, "error": e}),
+        };
+    }
+    if cmd == "preview_move_reroute" {
+        return match preview_move_reroute(project_dir, req) {
             Ok(v) => v,
             Err(e) => json!({"ok": false, "error": e}),
         };

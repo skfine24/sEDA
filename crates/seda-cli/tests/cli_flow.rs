@@ -1392,6 +1392,11 @@ fn serve_http_editing_commands_and_library_search() {
         "remove_zone",
         "drcRefs",
         "mentionRef",
+        // Build 37: live drag routing preview.
+        "preview_move_reroute",
+        "requestDragPreview",
+        "dragRouteTimer",
+        "dragPv",
     ] {
         assert!(html.contains(marker), "editor HTML missing {marker}");
     }
@@ -2537,6 +2542,14 @@ fn serve_http_schematic_delete_keepout_zone_and_multimove() {
     let r2 = fps.iter().find(|f| f["reference"] == "R2").unwrap();
     assert_eq!(r1["x"], 25.0);
     assert_eq!(r2["x"], 45.0);
+    assert_eq!(r1["y"], 35.0);
+    // Live drag preview must NOT save state (no routed nets here -> skipped).
+    let pv = post(json!({"cmd":"preview_move_reroute","reference":"R1","x":28,"y":38}));
+    assert_eq!(pv["preview"], true);
+    assert_eq!(pv["routed"], false);
+    let st = state();
+    let r1 = st["board"]["footprints"].as_array().unwrap().iter().find(|f| f["reference"] == "R1").unwrap();
+    assert_eq!(r1["x"], 25.0);
     assert_eq!(r1["y"], 35.0);
     // Symbol delete command.
     let rs = post(json!({"cmd":"remove_symbol","reference":"R2"}));

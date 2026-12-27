@@ -1437,3 +1437,36 @@
   inspector is not added; DRC canvas markers are footprint-level (items without a footprint
   reference such as track-only string items highlight nothing); zone polygons are drawn as
   rectangles only from the UI.
+
+
+## 2026-12-28 ? Build 37 (v0.1.37): live drag routing preview (debounced incremental reroute without saving)
+
+- **Version:** `0.1.37` (build 37).
+- **Summary:**
+  - HTTP `/api/command` adds `preview_move_reroute`: loads current project, applies the
+    requested footprint move in memory, runs incremental reroute of the footprint's routed
+    nets (or `nets`) in preview work dirs (`out/spcb-work/preview`, `out/plans/preview`)
+    using default grid 0.25, returns `{preview:true, routed, nets, tracks, vias, route}` and
+    NEVER saves the project/native file or changes revision. Failures/spcb-missing return
+    `ok:false, preview:true, routed:false, error` without throwing.
+  - Web editor drag flow: mousemove on a single-footprint drag with Auto-route ON and existing
+    tracks debounces 280 ms and calls `requestDragPreview(d)`; sequence numbers
+    (`previewSeq`) discard stale/late responses and drags cancelled/changed skip updates.
+    Response populates `drag.preview` (`tracks`, `vias`, `nets`), canvas draws those tracks/
+    vias (white accent) instead of the saved tracks/vias while still dragging the ghost
+    courtyard; status shows `Live route preview: ... (N tracks, M vias)`. Drop clears preview
+    and commits via existing `move_and_reroute`; Escape/cancel clears the timer.
+  - Preview files live in separate preview subdirectories (do not overwrite main plan files).
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cli/src/serve.rs`, `crates/seda-cli/assets/editor.html`,
+  `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 83 tests pass; `node --check` on extracted editor script passes.
+  - Manual HTTP test on joint-routed blinky copy: `preview_move_reroute D1 -> (38.6,22.0)`
+    returned routed true with `GND,LED`, 15 tracks, 3 vias; `blinky.seda.json` SHA-256
+    unchanged, state revision/D1 unchanged (no save).
+- **Known limitations:** preview only for single-footprint drags with Auto-route ON; group
+  drags and multi-select skip preview; preview relies on sPCB incremental routing and is
+  silently skipped when unavailable/fails; dragged footprint pads remain drawn at the old
+  location (only courtyard ghost moves) until drop; 280 ms debounce adds latency on slow
+  machines and each preview writes preview work/plan files under out/.

@@ -114,8 +114,17 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   empty net allowed) and the PCB delete tool removes zones after confirmation; DRC results
   mark referenced footprints on the canvas with red dashed outlines and `!` badges until the
   next edit. Auto-route on drag stays enabled for single-footprint moves.
+- **Live drag routing preview (build 37+)**: while dragging a single footprint with
+  Auto-route ON and existing tracks, the editor debounces 280 ms and calls
+  `preview_move_reroute`, which applies the move on an in-memory project copy, runs the same
+  incremental reroute in `out/spcb-work/preview` + `out/plans/preview`, and returns
+  tracks/vias WITHOUT saving the project or changing state. The canvas swaps normal tracks/
+  vias for the preview copper (with a white accent) and the ghost courtyard follows the
+  pointer; stale responses are discarded via a request sequence number. On drop the existing
+  `move_and_reroute` commit runs (and rolls back if incremental routing fails); group drags
+  and Auto-route OFF skip preview.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.36`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.37`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -884,12 +893,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.36, build 36)
+cargo build --release        # target/release/seda(.exe) (v0.1.37, build 37)
 cargo test --workspace       # 83 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 36 = `0.1.36`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 37 = `0.1.37`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -924,6 +933,17 @@ cargo test --workspace       # 83 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.37 (build 37) live drag routing preview validation:**
+  `cargo test --workspace` 83 tests pass (serve test extended: `preview_move_reroute` on a
+  project without routed nets returns `preview:true, routed:false, skipped` and leaves
+  footprint state unchanged; editor markers add `preview_move_reroute`, `requestDragPreview`,
+  `dragRouteTimer`, `dragPv`; `node --check` passes).
+  - Manual HTTP verification on a joint-routed blinky copy (`seda serve`): POST
+    `{"cmd":"preview_move_reroute","reference":"D1","x":38.6,"y":22.0}` returned
+    `ok:true, routed:true, nets: GND,LED, 15 tracks, 3 vias`; `blinky.seda.json` SHA-256 was
+    unchanged and `/api/state` kept D1 at its original (37.896, 9.702) and the same revision.
+    The preview response fills `drag.preview` so the canvas draws preview tracks/vias until
+    drop.
 - **v0.1.36 (build 36) Web editor editing completeness validation:**
   `cargo test --workspace` 83 tests pass (new HTTP serve test
   `serve_http_schematic_delete_keepout_zone_and_multimove`: add/remove wire, label
@@ -1345,7 +1365,10 @@ cargo test --workspace       # 83 tests
   layers, active layer) is page-memory only; dock tab and panel widths persist in
   `localStorage`. Advanced schematic editing (wire vertex/shape editing, reference rename,
   symbol property edits beyond the inspector), interactive push-and-shove routing, Web-UI
-  KiCad import (available via CLI/MCP only) and 3D WebGL preview remain future work. Removing a synced footprint does not remove its schematic symbol; Sync
+  KiCad import (available via CLI/MCP only) and 3D WebGL preview remain future work. Live
+  drag preview covers single-footprint drags only and relies on sPCB incremental routing
+  (unavailable previews are silently skipped; pads of the dragged footprint stay drawn at
+  the original position until drop). Removing a synced footprint does not remove its schematic symbol; Sync
   Board re-adds it.
 - Built-in AI assistant can call nine **read-only** project tools and `seda_propose_edit`, which
   validates a proposed edit batch on a project copy and returns it as a proposal. The assistant
