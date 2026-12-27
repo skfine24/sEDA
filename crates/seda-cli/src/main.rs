@@ -5,6 +5,8 @@
 mod actions;
 mod ai;
 mod archive;
+mod incremental;
+mod joint;
 mod kicad_import;
 mod mcp;
 mod netclass;
@@ -579,6 +581,28 @@ struct RouteArgs {
     /// Also run kicad-cli DRC on the saved `.kicad_pcb` when KiCad is installed.
     #[arg(long)]
     drc: bool,
+    /// Joint placement + routing: evaluate routed placement candidates and refine movable
+    /// footprints using incremental rerouting (routing-optimized placement in one operation).
+    #[arg(long)]
+    joint: bool,
+    /// Number of placement candidates evaluated by `--joint` (default 2).
+    #[arg(long)]
+    place_candidates: Option<usize>,
+    /// Maximum incremental reroute evaluations during `--joint` placement refinement (default 6; 0 disables).
+    #[arg(long)]
+    refine: Option<usize>,
+    /// Iterations for sPCB placement optimization in `--joint` candidates.
+    #[arg(long)]
+    place_iterations: Option<usize>,
+    /// Incremental routing: reroute only the selected nets, preserving all other copper.
+    #[arg(long)]
+    incremental: bool,
+    /// Comma-separated net names for `--incremental`.
+    #[arg(long)]
+    nets: Option<String>,
+    /// Footprint reference whose routed nets should be rerouted by `--incremental`.
+    #[arg(long)]
+    footprint: Option<String>,
 }
 
 #[derive(Args)]
@@ -1002,7 +1026,7 @@ fn cmd_apply_actions(
 // Doctor / info / new
 // ---------------------------------------------------------------------------
 
-fn find_spcb(override_path: Option<&Path>) -> Option<PathBuf> {
+pub(crate) fn find_spcb(override_path: Option<&Path>) -> Option<PathBuf> {
     if let Some(p) = override_path {
         if p.is_file() {
             return Some(p.to_path_buf());
@@ -2233,6 +2257,120 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         .or(merged.via_cost);
     let soft_penalty = ctx.project.routing.soft_penalty;
     let seed = args.seed.unwrap_or(1);
+
+    // Unified placement + routing (`--joint`): placement candidates scored by actual routing,
+    // then routing-driven incremental refinement of movable footprints.
+    if args.joint {
+        let cfg = joint::JointConfig {
+            spcb: spcb.clone(),
+            work_dir: work_dir.clone(),
+            plans_dir: plans_dir.clone(),
+            stem: stem.clone(),
+            grid,
+            passes,
+            attempts,
+            seed,
+            place_candidates: args.place_candidates.unwrap_or(2).max(1),
+            place_iterations: args.place_iterations,
+            refine_budget: args.refine.unwrap_or(6),
+            via_cost,
+            soft_penalty,
+            net_weights: net_weights.clone(),
+            fixed: merged.fixed.clone(),
+            plane_layers: merged.plane_layers.clone(),
+            auto_neck_down: args.auto_neck_down,
+        };
+        let (mut report, joint_ok) = joint::run_joint(&mut ctx, &library, &cfg)?;
+        let mut ok = joint_ok;
+        let mut kicad_drc = Value::Null;
+        if args.drc {
+            if let Some(cli) = find_kicad_cli() {
+                let pcb = ctx.dir.join(format!("{stem}.kicad_pcb"));
+                match run_kicad_drc(&cli, &pcb) {
+                    Ok(v) => {
+                        ok = ok && v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false);
+                        kicad_drc = v;
+                    }
+                    Err(e) => {
+                        ok = false;
+                        kicad_drc = json!({"error": e});
+                    }
+                }
+            } else {
+                kicad_drc = json!({"skipped": "kicad-cli not found"});
+            }
+        }
+        if let Some(o) = report.as_object_mut() {
+            o.insert("ok".into(), json!(ok));
+            o.insert("kicad_drc".into(), kicad_drc);
+        }
+        print_json(&report)?;
+        return Ok(if ok { 0 } else { 2 });
+    }
+
+    // Incremental routing (`--incremental`): reroute only selected/footprint nets.
+    if args.incremental {
+        let nets: Vec<String> = if let Some(s) = &args.nets {
+            incremental::parse_net_list(Some(s.as_str()))
+        } else if let Some(r) = &args.footprint {
+            let routed = incremental::routed_footprint_nets(&ctx.project, &library, r);
+            if routed.is_empty() {
+                incremental::footprint_net_names(&ctx.project, &library, r)
+            } else {
+                routed
+            }
+        } else {
+            Vec::new()
+        };
+        if nets.is_empty() {
+            return Err("route --incremental requires --nets \"A,B\" or --footprint REF with routed nets".into());
+        }
+        let cfg = incremental::IncrementalConfig {
+            spcb: spcb.clone(),
+            work_dir: work_dir.clone(),
+            plans_dir: plans_dir.clone(),
+            stem: stem.clone(),
+            grid,
+            passes,
+            attempts,
+            via_cost,
+            soft_penalty,
+            plane_layers: merged.plane_layers.clone(),
+        };
+        let mut report =
+            incremental::run_incremental_route(&mut ctx.project, &library, &cfg, &nets)?;
+        let inc_ok = report.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+        let save = save_project(&mut ctx)?;
+        let drc = run_drc(&ctx.project, &library);
+        let mut ok = inc_ok && drc.ok;
+        let mut kicad_drc = Value::Null;
+        if args.drc {
+            if let Some(cli) = find_kicad_cli() {
+                let pcb = ctx.dir.join(format!("{stem}.kicad_pcb"));
+                match run_kicad_drc(&cli, &pcb) {
+                    Ok(v) => {
+                        ok = ok && v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false);
+                        kicad_drc = v;
+                    }
+                    Err(e) => {
+                        ok = false;
+                        kicad_drc = json!({"error": e});
+                    }
+                }
+            } else {
+                kicad_drc = json!({"skipped": "kicad-cli not found"});
+            }
+        }
+        if let Some(o) = report.as_object_mut() {
+            o.insert("ok".into(), json!(ok));
+            o.insert("mode".into(), json!("incremental"));
+            o.insert("drc".into(), json!({"ok": drc.ok, "errors": drc.errors, "warnings": drc.warnings}));
+            o.insert("kicad_drc".into(), kicad_drc);
+            o.insert("save".into(), json!(save));
+        }
+        print_json(&report)?;
+        return Ok(if ok { 0 } else { 2 });
+    }
 
     // `--optimize --place`: run a placement-only sPCB plan first, import the
     // placement into the native board, re-export the work board and then run the

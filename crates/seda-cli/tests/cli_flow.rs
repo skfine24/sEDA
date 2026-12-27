@@ -1376,6 +1376,13 @@ fn serve_http_editing_commands_and_library_search() {
         "snap-toggle",
         "fp-pads",
         "project-summary",
+        // Build 32: joint placement/routing + real-time move & incremental reroute.
+        "btn-live-route",
+        "toggleLiveRoute",
+        "syncLiveRouteButton",
+        "moveFootprintTo",
+        "move_and_reroute",
+        "Incremental route",
     ] {
         assert!(html.contains(marker), "editor HTML missing {marker}");
     }

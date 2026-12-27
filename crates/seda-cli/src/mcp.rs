@@ -459,7 +459,14 @@ fn tools() -> Value {
                 "objective": {"type": "string", "enum": ["completion", "width", "vias"]},
                 "neck_caps": {"type": "string"},
                 "spcb": {"type": "string"},
-                "drc": {"type": "boolean"}
+                "drc": {"type": "boolean"},
+                "joint": {"type": "boolean", "description": "Joint placement+routing: score routed placement candidates and refine movable footprints via incremental rerouting"},
+                "place_candidates": {"type": "integer", "description": "Placement candidates evaluated by joint mode (default 2)"},
+                "refine": {"type": "integer", "description": "Max incremental reroute evaluations for joint refinement (default 6; 0 disables)"},
+                "place_iterations": {"type": "integer", "description": "sPCB placement iterations per joint candidate"},
+                "incremental": {"type": "boolean", "description": "Incremental routing: reroute only nets/footprint nets, preserving other copper"},
+                "nets": {"type": "string", "description": "Comma-separated nets for incremental routing"},
+                "footprint": {"type": "string", "description": "Footprint reference whose routed nets should be incrementally rerouted"}
             }), &[])
         },
         {
@@ -1258,6 +1265,13 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
             if let Some(v) = str_arg(args, "neck_caps") { cli.extend(["--neck-caps".into(), v]); }
             if let Some(v) = str_arg(args, "spcb") { cli.extend(["--spcb".into(), v]); }
             if bool_arg(args, "drc").unwrap_or(false) { cli.push("--drc".into()); }
+            if bool_arg(args, "joint").unwrap_or(false) { cli.push("--joint".into()); }
+            if let Some(v) = int_arg(args, "place_candidates") { cli.extend(["--place-candidates".into(), v.to_string()]); }
+            if let Some(v) = int_arg(args, "refine") { cli.extend(["--refine".into(), v.to_string()]); }
+            if let Some(v) = int_arg(args, "place_iterations") { cli.extend(["--place-iterations".into(), v.to_string()]); }
+            if bool_arg(args, "incremental").unwrap_or(false) { cli.push("--incremental".into()); }
+            if let Some(v) = str_arg(args, "nets") { cli.extend(["--nets".into(), v]); }
+            if let Some(v) = str_arg(args, "footprint") { cli.extend(["--footprint".into(), v]); }
             let res = run_current_cli(&cli)?;
             let is_error = res.get("exit_code").and_then(|v| v.as_i64()).unwrap_or(1) != 0;
             Ok(json!({

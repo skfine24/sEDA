@@ -916,6 +916,117 @@ pub fn import_spcb_plans(
     Ok(report)
 }
 
+/// Merge an sPCB incremental route plan (`spcb optimize --include-nets ...`): existing
+/// tracks and vias of the `replaced_nets` are removed, the plan's tracks/vias are appended,
+/// and all other copper is preserved.
+pub fn import_spcb_route_incremental(
+    project: &mut Project,
+    route_path: &std::path::Path,
+    replaced_nets: &[String],
+) -> Result<PlanImportReport, String> {
+    let mut report = PlanImportReport::default();
+    let copper_count = project.board.copper_count();
+    let text = seda_core::read_text_bom(route_path)?;
+    let plan: SpcbRoutePlan = serde_json::from_str(&text)
+        .map_err(|e| format!("invalid sPCB route plan {}: {e}", route_path.display()))?;
+    let replaced: std::collections::BTreeSet<&str> =
+        replaced_nets.iter().map(|s| s.as_str()).collect();
+    let before_tracks = project.board.tracks.len();
+    let before_vias = project.board.vias.len();
+    project.board.tracks.retain(|t| !replaced.contains(t.net.as_str()));
+    project.board.vias.retain(|v| !replaced.contains(v.net.as_str()));
+    let removed_tracks = before_tracks - project.board.tracks.len();
+    let removed_vias = before_vias - project.board.vias.len();
+    let mut existing_ids: std::collections::BTreeSet<String> = project
+        .board
+        .tracks
+        .iter()
+        .map(|t| t.id.clone())
+        .chain(project.board.vias.iter().map(|v| v.id.clone()))
+        .collect();
+    let mut added_tracks = 0usize;
+    for (i, t) in plan.tracks.into_iter().enumerate() {
+        if t.layer >= copper_count {
+            report.warnings.push(format!(
+                "incremental route track #{i} uses layer {} outside board stack; skipped",
+                t.layer
+            ));
+            continue;
+        }
+        let mut id = t.uuid.unwrap_or_else(|| format!("spcb-inc-trk-{i}"));
+        if !existing_ids.insert(id.clone()) {
+            let mut n = 0usize;
+            loop {
+                let cand = format!("spcb-inc-trk-{i}-{n}");
+                if existing_ids.insert(cand.clone()) {
+                    id = cand;
+                    break;
+                }
+                n += 1;
+            }
+        }
+        project.board.tracks.push(Track {
+            id,
+            net: t.net,
+            layer: t.layer,
+            width: t.width,
+            points: t.points,
+            locked: false,
+        });
+        added_tracks += 1;
+    }
+    let mut added_vias = 0usize;
+    for (i, v) in plan.vias.into_iter().enumerate() {
+        let mut layers = v.layers;
+        layers.retain(|l| *l < copper_count);
+        if layers.is_empty() {
+            layers = (0..copper_count).collect();
+        }
+        let mut id = v.uuid.unwrap_or_else(|| format!("spcb-inc-via-{i}"));
+        if !existing_ids.insert(id.clone()) {
+            let mut n = 0usize;
+            loop {
+                let cand = format!("spcb-inc-via-{i}-{n}");
+                if existing_ids.insert(cand.clone()) {
+                    id = cand;
+                    break;
+                }
+                n += 1;
+            }
+        }
+        project.board.vias.push(Via {
+            id,
+            net: v.net,
+            x: v.x,
+            y: v.y,
+            diameter: v.diameter,
+            drill: v.drill,
+            layers,
+            locked: false,
+        });
+        added_vias += 1;
+    }
+    report.applied_tracks = added_tracks;
+    report.applied_vias = added_vias;
+    report.warnings.push(format!(
+        "incremental route: removed {} track(s)/{} via(s), added {} track(s)/{} via(s) for net(s) {}",
+        removed_tracks,
+        removed_vias,
+        added_tracks,
+        added_vias,
+        replaced_nets.join(",")
+    ));
+    for u in plan.unrouted {
+        let name = u
+            .get("net")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| u.to_string());
+        report.unrouted.push(name);
+    }
+    Ok(report)
+}
+
 fn selection_is_empty(r: &PlanImportReport) -> bool {
     r.applied_placement == 0 && r.applied_tracks == 0 && r.applied_vias == 0 && r.unrouted.is_empty()
 }

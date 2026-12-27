@@ -71,8 +71,27 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   `auto_diff_pairs: false` (so crystal `XTAL_P/XTAL_N` nets are not mistaken for diff pairs).
   This works around sPCB ignoring KiCad `netclass_patterns`; the report returns
   `requirements` and `requirements_summary`.
+- **Joint placement + routing and live move-and-reroute (build 32+)**: `seda route --joint`
+  runs placement and routing as one operation. Placement candidates come from
+  `spcb plan --stage place` (different seeds), each candidate is fully routed by
+  `spcb optimize`, and candidates are scored by the ACTUAL routing result (unrouted count
+  first, then via count, then copper length). The best candidate is then refined:
+  high-wirelength movable footprints (not locked / not skill-fixed) are tried at nearby
+  positions (towards the connected-pad centroid plus 8 compass offsets); only the affected
+  nets are incrementally re-routed with `spcb optimize --include-nets`, a move is accepted
+  only if the full-board routing score improves AND native DRC stays clean, all other copper
+  is preserved. Report includes `placement.candidates`, `refinement.history` and
+  `final.metrics`. `seda route --incremental --nets "A,B"` (or `--footprint REF`) reroutes
+  just those nets, preserving other copper, and leaves the board untouched if any affected
+  net cannot be routed. The Web editor's **Route** button now runs joint mode; dragging a
+  footprint with the **Auto-route** toggle ON (default when tracks exist) calls the
+  `move_and_reroute` server command, which moves the part, incrementally reroutes its routed
+  nets, saves, and reports rerouted nets / track + via counts / DRC status; if incremental
+  routing fails the move is reverted. `incremental_route` HTTP command reroutes arbitrary
+  nets/reference; MCP `seda_route` accepts `joint`, `place_candidates`, `refine`,
+  `place_iterations`, `incremental`, `nets`, `footprint`.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.31`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.32`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -184,7 +203,7 @@ blinky/
 | Checks/derived | `erc`, `netlist`, `bom [--format json\|csv\|md\|xlsx\|jlc] [--out file] [--require-verified]` (xlsx defaults to `out/bom.xlsx`; jlc to `out/bom_jlc.csv` in MCP), `pos [--out file] [--format detailed\|jlc] [--smd-only]` (omitting `--out` prints CSV) |
 | PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board rules [--min-track-width M] [--min-clearance M] [--min-via-diameter M] [--min-via-drill M] [--hole-clearance M] [--copper-edge-clearance M] [--min-annular-ring M] [--hole-to-board-edge M]` (show/update DRC rules), `board waiver list \| add --check C --contains S [--reason R] \| remove ID` (audited DRC waivers), `board netclass list \| set NAME [--width --clearance --via-diameter --via-drill --nets "A,B" --patterns "USB_*,CC[12]" --max-length MM --max-skew MM] \| remove NAME` (netclass management; nets are assigned exclusively, wildcard patterns are matched in class order after explicit nets, optional max-length/skew limits are DRC-enforced, and Default cannot be removed), `board stats` (design-quality metrics, net lengths, layer usage, DRC summary), `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board set REF [--value V] [--mpn M]` (value mirrors to the schematic symbol), `board remove-footprint REF` (locked footprints must be unlocked), `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf` |
 | Skills | `skill list`, `skill show <id>`, `skill add <file>`, `skill apply <id>`, `skill disable <id>`, `skill remove <id>`, `skill check` |
-| Routing | `route [--optimize] [--place] [--grid] [--passes] [--attempts] [--seed] [--via-cost] [--via-costs] [--net-weight NET=W] [--neck-down-width] [--auto-neck-down] [--objective] [--neck-caps] [--spcb PATH] [--drc]` |
+| Routing | `route [--optimize] [--place] [--joint] [--place-candidates N] [--refine N] [--place-iterations N] [--incremental --nets "A,B" | --footprint REF] [--grid] [--passes] [--attempts] [--seed] [--via-cost] [--via-costs] [--net-weight NET=W] [--neck-down-width] [--auto-neck-down] [--objective] [--neck-caps] [--spcb PATH] [--drc]` |
 | Export | `gerber [--out DIR] [--zone-step MM]` (Gerber + Excellon, copper zone fill), `package [--out DIR] [--zone-step MM]` (complete manufacturing package: gerbers, BOM/CPL, PDFs, PNGs, `manifest.json`, `gerbers.zip`, `package.zip`), `sch render`, `board render` (SVG) |
 | AI assistant | `ai status`, `ai setup --base-url URL --model NAME [--path P] [--api-key K\|--clear-api-key] [--temperature T] [--max-tokens N] [--timeout-secs N] [--system-prompt S\|--clear-system-prompt] [--reset]`, `ai ask [--text] [PROMPT...]` (stdin if no prompt; exit 2 + `{ok:false,error}` on failure), `ai chat` (stdin REPL; `/clear`, `/status`, `/exit`), `ai models` (`GET <root>/models`; exit 2 + `{ok:false,error}` on failure), `ai prompt`, `apply-actions --file actions.json` (apply explicit edit action batch / AI proposal object and save; all-or-nothing, max 20 actions) |
 | Interfaces | `serve [--host 127.0.0.1] [--port 8765] [--no-open]`, `mcp` |
@@ -313,6 +332,15 @@ arguments (project defaults → skill → CLI overrides).
    board, saves native + KiCad files, runs native DRC and optionally `kicad-cli pcb drc`
    (`--drc`), and returns a structured report. Non-zero exit (2) if routing or any requested
    check is incomplete.
+5. `--joint` (single placement+routing operation, routing-optimized placement): evaluates
+   `--place-candidates` (default 2) seeded placements, routes each with `spcb optimize`,
+   picks the best routing score, then performs up to `--refine` (default 6, 0 disables)
+   incremental reroute evaluations moving high-wirelength footprints (centroid pull + compass
+   neighbours) and accepting only score-improving, DRC-clean moves. Work files live under
+   `out/spcb-work/` (board/pro/requirements) and `out/plans/joint/{place_N,route_N,refine_N}/`.
+   `--incremental --nets` / `--footprint` reroutes only affected nets on the current
+   placement (existing copper preserved; incomplete plans are rejected before modifying the
+   board).
 
 ## Project undo/redo history (build 21+)
 
@@ -816,12 +844,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.31, build 31)
-cargo test --workspace       # 76 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.32, build 32)
+cargo test --workspace       # 77 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 31 = `0.1.31`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 32 = `0.1.32`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -856,6 +884,26 @@ cargo test --workspace       # 76 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.32 (build 32) joint placement+routing + live move-and-reroute validation:**
+  `cargo test --workspace` 77 tests pass (new `incremental_route_import_replaces_only_selected_nets`
+  CAD test covering selective copper replacement, via merge, kept-net preservation and unique
+  ids; editor marker assertions for Auto-route/move-and-reroute).
+  - `seda route --joint --seed 1 --grid 0.25 --passes 10 --place-candidates 2 --refine 6` on
+    an `examples/blinky` copy: ok true in ~3 s; candidate 0 score 70.20 (0 unrouted, 1 via,
+    65.20 mm) beat candidate 1 score 80.55 (0 unrouted, 3 vias, 65.55 mm); 6 refinement
+    evaluations, 0 accepted (no improving move), final native DRC ok, final metrics 13 tracks /
+    1 via / 65.20 mm.
+  - `seda route --incremental --footprint D1 --grid 0.25 --passes 10`: affected nets `GND,LED`
+    rerouted (8 tracks, 2 vias, 0 unrouted), native DRC ok, non-affected `VCC/VIN` tracks
+    preserved.
+  - HTTP serve test via `POST /api/command {cmd:'move_and_reroute', reference:'D1', x:38.5, y:22.0}`
+    on a joint-routed blinky copy: ok true, routed true, `GND,LED` rerouted (8 tracks, 2 vias),
+    native DRC 0 errors, D1 persisted at 38.5, 22.0; an earlier far move that caused
+    unrouted nets was automatically reverted (existing copper kept). `node --check` on the
+    extracted editor script passed.
+  - Note: on this Windows session rustc incremental cache corruption caused intermittent
+    `STATUS_STACK_BUFFER_OVERRUN` crashes; builds/tests/release were run with
+    `CARGO_INCREMENTAL=0` after `cargo clean` (no project setting changed).
 - **v0.1.31 (build 31) sPCB netclass/diff-pair forwarding + MCP KiCad import tools:**
   `cargo test --workspace` 76 tests pass (new `route_req` unit test resolving wildcard
   netclass patterns into sPCB overrides, length groups and explicit diff pairs; MCP tool count

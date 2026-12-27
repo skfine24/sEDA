@@ -1234,3 +1234,62 @@
   overrides include every project net (larger requirements JSON); diff-pair specs are
   name-based and use track-length skew limits only; MCP import tools create new projects only
   (no merge into the current project).
+
+
+## 2026-12-28 ? Build 32 (v0.1.32): joint placement+routing with routing-optimized feedback + live move-and-reroute
+
+- **Version:** `0.1.32` (build 32).
+- **Summary:**
+  - New `seda-cad::import_spcb_route_incremental`: merges an sPCB incremental route plan
+    (`optimize --include-nets`), removing existing tracks/vias of the replaced nets, appending
+    plan tracks/vias with collision-free ids, preserving all other copper.
+  - New `seda-cli/incremental.rs`: footprint net discovery (`pad_net_map` + pad fallback),
+    routed-footprint nets, plan metrics reader, routing score (`unrouted*1e6 + vias*5 + length`),
+    `run_incremental_route` (exports current board WITH tracks, writes `.kicad_pro` +
+    requirements, runs `spcb optimize --include-nets --attempts 3`, rejects incomplete plans
+    before mutating the board).
+  - New `seda-cli/joint.rs`: `route --joint` closed-loop placement+routing. Phase A evaluates
+    `--place-candidates` seeded `spcb plan --stage place` placements, routes each with
+    `spcb optimize`, scores actual routing results and picks the best. Phase B refines up to
+    `--refine` incremental reroute evaluations: high-routed-wirelength movable footprints get
+    centroid-pull + 8 compass candidate moves; affected nets are incrementally rerouted;
+    accepts only score-improving AND native-DRC-clean moves; keeps full `placement.candidates`
+    and `refinement.history` in the report.
+  - CLI `seda route` flags: `--joint`, `--place-candidates`, `--refine`, `--place-iterations`,
+    `--incremental`, `--nets`, `--footprint`; incremental mode saves + runs native DRC (+
+    optional kicad DRC).
+  - Web editor (`serve.rs` + `editor.html`): new HTTP commands `move_and_reroute` (move
+    footprint + incremental reroute of its routed nets, rollback on failure/DRC info in
+    response) and `incremental_route`; UI **Auto-route** toggle (default ON, localStorage),
+    footprint drag calls `moveFootprintTo` which uses `move_and_reroute` when tracks exist,
+    with loading state/status/toast for rerouted nets and DRC errors; **Route** button now runs
+    joint mode (`{cmd:'route', joint:true, drc:true}`) and reports best candidate/refinement.
+  - `run_route_subprocess` accepts `joint`; incremental config defaults grid 0.25 (spcb
+    auto-grid picked 0.23 and failed on moved-footprint incremental routing).
+  - MCP `seda_route` schema/CLI forwarding adds `joint`, `place_candidates`, `refine`,
+    `place_iterations`, `incremental`, `nets`, `footprint`.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cad/src/lib.rs`, `crates/seda-cad/tests/cad.rs`,
+  `crates/seda-cli/src/incremental.rs` (new), `crates/seda-cli/src/joint.rs` (new),
+  `crates/seda-cli/src/main.rs`, `crates/seda-cli/src/serve.rs`, `crates/seda-cli/src/mcp.rs`,
+  `crates/seda-cli/assets/editor.html`, `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 77 tests pass.
+  - `route --joint --seed 1 --grid 0.25 --passes 10 --place-candidates 2 --refine 6` on
+    blinky: ok true, candidate 0 score 70.20 (0 unrouted/1 via/65.20 mm) vs candidate 1 80.55
+    (0/3/65.55), 6 refinement evaluations, 0 accepted, native DRC ok.
+  - `route --incremental --footprint D1`: `GND,LED` rerouted (8 tracks/2 vias, 0 unrouted),
+    DRC ok, kept VCC/VIN copper.
+  - `POST /api/command move_and_reroute` on joint-routed blinky: D1 moved to (38.5,22.0),
+    `GND,LED` rerouted (8 tracks/2 vias), DRC 0 errors, state persisted; a failing move was
+    reverted automatically. `node --check` passed on extracted editor script.
+  - Environment note: stale `seda.exe mcp` processes and rustc incremental-cache corruption
+    caused intermittent `STATUS_STACK_BUFFER_OVERRUN` builds; final builds/tests used
+    `CARGO_INCREMENTAL=0`.
+- **Known limitations:** joint placement refinement uses local centroid/compass moves (no
+  global swap/rotation optimization); scoring weights vias at 5 mm-equivalent and does not
+  model impedance/thermal; sPCB incremental routing may report `no path` for some moved
+  positions (then the move is reverted in UI/joint, or CLI incremental rejects without
+  modifying copper); steps remain sequential tool calls (no in-browser live copper preview
+  during pointer drag, reroute happens on drop); joint mode runtime grows with candidates x
+  refine budget on dense boards.

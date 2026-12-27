@@ -12,6 +12,7 @@ use crate::ai;
 use crate::ops;
 use crate::project::{
     history_counts, load_library, load_project, redo_project, save_project, undo_project,
+    ProjectCtx,
 };
 
 const EDITOR_HTML: &str = include_str!("../assets/editor.html");
@@ -76,7 +77,28 @@ pub(crate) fn points_from_json(v: &Value) -> Result<Vec<seda_core::Point2>, Stri
     Ok(out)
 }
 
-fn run_route_subprocess(project_dir: &Path, optimize: bool, drc: bool) -> Result<Value, String> {
+fn incremental_config_for(ctx: &ProjectCtx, req: &Value) -> Option<crate::incremental::IncrementalConfig> {
+    let spcb = crate::find_spcb(None)?;
+    let stem = crate::project::safe_stem(&ctx.project.name);
+    Some(crate::incremental::IncrementalConfig {
+        spcb,
+        work_dir: ctx.dir.join("out").join("spcb-work"),
+        plans_dir: ctx.dir.join("out").join("plans"),
+        stem,
+        grid: req
+            .get("grid")
+            .and_then(|v| v.as_f64())
+            .or(ctx.project.routing.grid_mm)
+            .or(Some(0.25)),
+        passes: req.get("passes").and_then(|v| v.as_u64()).map(|v| v as usize).or(ctx.project.routing.route_passes),
+        attempts: req.get("attempts").and_then(|v| v.as_u64()).map(|v| v as usize).or(ctx.project.routing.attempts),
+        via_cost: ctx.project.routing.via_cost,
+        soft_penalty: ctx.project.routing.soft_penalty,
+        plane_layers: Vec::new(),
+    })
+}
+
+fn run_route_subprocess(project_dir: &Path, optimize: bool, joint: bool, drc: bool) -> Result<Value, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let dir = std::fs::canonicalize(project_dir).unwrap_or_else(|_| project_dir.to_path_buf());
     let mut args: Vec<String> = vec![
@@ -84,7 +106,9 @@ fn run_route_subprocess(project_dir: &Path, optimize: bool, drc: bool) -> Result
         dir.to_string_lossy().to_string(),
         "route".into(),
     ];
-    if optimize {
+    if joint {
+        args.push("--joint".into());
+    } else if optimize {
         args.push("--optimize".into());
     } else {
         args.push("--place".into());
@@ -128,8 +152,9 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
     }
     if cmd == "route" {
         let optimize = req.get("optimize").and_then(|v| v.as_bool()).unwrap_or(false);
+        let joint = req.get("joint").and_then(|v| v.as_bool()).unwrap_or(false);
         let drc = req.get("drc").and_then(|v| v.as_bool()).unwrap_or(true);
-        return match run_route_subprocess(project_dir, optimize, drc) {
+        return match run_route_subprocess(project_dir, optimize, joint, drc) {
             Ok(v) => v,
             Err(e) => json!({"ok": false, "error": e}),
         };
@@ -186,6 +211,81 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
                     locked,
                 )?;
                 json!({"ok": true, "reference": reference})
+            }
+            "move_and_reroute" => {
+                let reference = req.get("reference").and_then(|v| v.as_str()).ok_or("missing reference")?;
+                let before = ctx.project.clone();
+                let side = match req.get("side").and_then(|v| v.as_str()) {
+                    Some("bottom") => Some(seda_core::Side::Bottom),
+                    Some("top") => Some(seda_core::Side::Top),
+                    _ => None,
+                };
+                seda_cad::move_footprint(
+                    &mut ctx.project,
+                    reference,
+                    req.get("x").and_then(|v| v.as_f64()),
+                    req.get("y").and_then(|v| v.as_f64()),
+                    req.get("rotation").and_then(|v| v.as_f64()),
+                    side,
+                    None,
+                )?;
+                let want_route = req.get("route").and_then(|v| v.as_bool()).unwrap_or(true);
+                let mut routed = false;
+                let mut route_val = json!({"ok": true, "skipped": "route disabled"});
+                let mut warning: Option<String> = None;
+                if want_route {
+                    let nets: Vec<String> = match req.get("nets").and_then(|v| v.as_str()) {
+                        Some(s) => crate::incremental::parse_net_list(Some(s)),
+                        None => crate::incremental::routed_footprint_nets(&ctx.project, &lib, reference),
+                    };
+                    if nets.is_empty() {
+                        route_val = json!({"ok": true, "skipped": "no routed nets on footprint"});
+                    } else if let Some(cfg) = incremental_config_for(&ctx, req) {
+                        match crate::incremental::run_incremental_route(&mut ctx.project, &lib, &cfg, &nets) {
+                            Ok(rep) => {
+                                routed = rep.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+                                route_val = rep;
+                            }
+                            Err(e) => {
+                                ctx.project = before;
+                                return Err(format!("Move reverted: {e}"));
+                            }
+                        }
+                    } else {
+                        warning = Some("spcb executable not found; footprint moved without rerouting".into());
+                        route_val = json!({"ok": false, "error": "spcb not found"});
+                    }
+                }
+                let drc = seda_cad::run_drc(&ctx.project, &lib);
+                json!({
+                    "ok": true, "reference": reference, "routed": routed,
+                    "route": route_val, "warning": warning,
+                    "drc": {"ok": drc.ok, "errors": drc.errors}
+                })
+            }
+            "incremental_route" => {
+                let before = ctx.project.clone();
+                let nets: Vec<String> = match req.get("nets").and_then(|v| v.as_str()) {
+                    Some(s) => crate::incremental::parse_net_list(Some(s)),
+                    None => match req.get("reference").and_then(|v| v.as_str()) {
+                        Some(r) => crate::incremental::routed_footprint_nets(&ctx.project, &lib, r),
+                        None => Vec::new(),
+                    },
+                };
+                if nets.is_empty() {
+                    return Err("incremental_route requires nets or a reference with routed nets".into());
+                }
+                let cfg = incremental_config_for(&ctx, req).ok_or("spcb executable not found")?;
+                match crate::incremental::run_incremental_route(&mut ctx.project, &lib, &cfg, &nets) {
+                    Ok(rep) => {
+                        let routed = rep.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+                        json!({"ok": true, "routed": routed, "nets": nets, "route": rep})
+                    }
+                    Err(e) => {
+                        ctx.project = before;
+                        return Err(e);
+                    }
+                }
             }
             "update_footprint" => {
                 let reference = req.get("reference").and_then(|v| v.as_str()).ok_or("missing reference")?;

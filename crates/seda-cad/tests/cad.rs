@@ -877,3 +877,54 @@ fn drc_solder_mask_web_check_is_opt_in() {
     project.design_rules.solder_mask_web_mm = 0.4;
     assert!(check(&project).ok);
 }
+
+#[test]
+fn incremental_route_import_replaces_only_selected_nets() {
+    let lib = Library::builtin();
+    let mut project = two_connector_project(&lib);
+    sync_board(&mut project, &lib);
+    add_track(&mut project, "N1", "F.Cu", Some(0.25), vec![Point2::new(5.0, 5.0), Point2::new(10.0, 5.0)]).unwrap();
+    add_track(&mut project, "OTHER", "F.Cu", Some(0.25), vec![Point2::new(5.0, 8.0), Point2::new(10.0, 8.0)]).unwrap();
+    add_via(&mut project, "N1", 10.0, 5.0, None, None).unwrap();
+    add_via(&mut project, "OTHER", 10.0, 8.0, None, None).unwrap();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("seda-inc-{}-{stamp}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let plan_path = dir.join("route.json");
+    std::fs::write(
+        &plan_path,
+        r#"{"schema":"spcb/1","seed":1,"grid_mm":0.25,
+            "replaced_nets":["N1"],
+            "tracks":[
+              {"net":"N1","layer":0,"width":0.25,"points":[{"x":6,"y":6},{"x":11,"y":6},{"x":11,"y":9}]},
+              {"net":"N1","layer":1,"width":0.25,"points":[{"x":11,"y":9},{"x":14,"y":9}]}
+            ],
+            "vias":[{"net":"N1","x":11,"y":9,"diameter":0.8,"drill":0.4,"layers":[0,1]}],
+            "unrouted":[]}"#,
+    )
+    .unwrap();
+    let other_before: Vec<_> = project.board.tracks.iter().filter(|t| t.net == "OTHER").cloned().collect();
+    let other_vias_before: Vec<_> = project.board.vias.iter().filter(|v| v.net == "OTHER").cloned().collect();
+    let report = seda_cad::import_spcb_route_incremental(&mut project, &plan_path, &["N1".to_string()]).unwrap();
+    assert_eq!(report.applied_tracks, 2);
+    assert_eq!(report.applied_vias, 1);
+    assert!(report.unrouted.is_empty());
+    assert_eq!(project.board.tracks.iter().filter(|t| t.net == "N1").count(), 2);
+    assert_eq!(project.board.vias.iter().filter(|v| v.net == "N1").count(), 1);
+    assert!(project.board.tracks.iter().all(|t| t.points != vec![Point2::new(5.0, 5.0), Point2::new(10.0, 5.0)]));
+    assert_eq!(project.board.tracks.iter().filter(|t| t.net == "OTHER").count(), other_before.len());
+    assert_eq!(project.board.vias.iter().filter(|v| v.net == "OTHER").count(), other_vias_before.len());
+    // All ids remain unique.
+    let ids: std::collections::BTreeSet<&str> = project
+        .board
+        .tracks
+        .iter()
+        .map(|t| t.id.as_str())
+        .chain(project.board.vias.iter().map(|v| v.id.as_str()))
+        .collect();
+    assert_eq!(ids.len(), project.board.tracks.len() + project.board.vias.len());
+    let _ = std::fs::remove_dir_all(&dir);
+}

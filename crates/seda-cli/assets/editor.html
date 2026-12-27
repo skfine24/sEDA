@@ -408,7 +408,8 @@
       <button class="icon-btn" id="btn-redo" onclick="historyAction('redo')" disabled title="Redo (Ctrl+Y)"><svg class="ico"><use href="#i-redo"/></svg></button>
       <span class="top-divider"></span>
       <button class="btn ghost" id="btn-sync" onclick="syncBoard()" title="Sync board footprints from schematic"><svg class="ico"><use href="#i-sync"/></svg><span class="btn-label">Sync</span></button>
-      <button class="btn ghost" id="btn-route" onclick="routeBoard()" title="Place and route with sPCB"><svg class="ico"><use href="#i-route"/></svg><span class="btn-label">Route</span></button>
+      <button class="btn ghost" id="btn-route" onclick="routeBoard()" title="Joint placement + routing with sPCB (routing-optimized placement)"><svg class="ico"><use href="#i-route"/></svg><span class="btn-label">Route</span></button>
+      <button class="btn ghost active" id="btn-live-route" onclick="toggleLiveRoute()" title="Auto-route affected nets when a footprint moves (incremental sPCB)"><svg class="ico"><use href="#i-route"/></svg><span class="btn-label">Auto-route</span></button>
       <button class="btn ghost" id="btn-check" onclick="checkDrc()" title="Run PCB DRC / schematic ERC"><svg class="ico"><use href="#i-shield"/></svg><span class="btn-label">Check</span></button>
       <button class="btn primary" id="btn-save" onclick="saveNow()" title="Save project (Ctrl+S)"><svg class="ico"><use href="#i-save"/></svg><span class="btn-label">Save</span></button>
       <button class="btn active" id="btn-ai" onclick="toggleAiPanel()" title="Toggle AI Assistant"><svg class="ico"><use href="#i-sparkles"/></svg><span class="btn-label">AI</span></button>
@@ -726,6 +727,7 @@ let tool = 'select';
 let schTool = 'select';
 const view = { pcb: { scale: 12, tx: 40, ty: 40 }, sch: { scale: 4, tx: 40, ty: 40 } };
 let drag = null;
+let autoRouteOnMove = localStorage.getItem('seda.autoRouteOnMove') !== '0';
 let pendingTrack = [];
 let pendingWire = [];
 let zoneStart = null;
@@ -1230,6 +1232,70 @@ async function command(payload, okMsg) {
   setStatus((okMsg || (payload.cmd + ' ok')) + saved, 'ok');
   return true;
 }
+function syncLiveRouteButton() {
+  const b = $('btn-live-route');
+  if (!b) return;
+  b.classList.toggle('active', autoRouteOnMove);
+  b.title = autoRouteOnMove
+    ? 'Auto-route ON: moving a footprint reroutes its affected nets incrementally'
+    : 'Auto-route OFF: moving a footprint only moves it';
+}
+function toggleLiveRoute() {
+  autoRouteOnMove = !autoRouteOnMove;
+  try { localStorage.setItem('seda.autoRouteOnMove', autoRouteOnMove ? '1' : '0'); } catch (e) {}
+  syncLiveRouteButton();
+  setStatus('Auto-route on move ' + (autoRouteOnMove ? 'enabled' : 'disabled'), 'ok');
+  toast('Auto-route on move ' + (autoRouteOnMove ? 'enabled' : 'disabled'), 'ok');
+}
+syncLiveRouteButton();
+async function moveFootprintTo(reference, nx, ny) {
+  const hasRouting = !!(state && state.board && (state.board.tracks || []).length);
+  if (!autoRouteOnMove || !hasRouting) {
+    await command({ cmd: 'move_footprint', reference, x: nx, y: ny }, 'Moved ' + reference + ' to ' + nx + ', ' + ny + ' mm');
+    return;
+  }
+  setSaveState('Routing...', 'busy');
+  setLoading(true, 'Moving ' + reference + ' and rerouting affected nets...');
+  setStatus('Moving ' + reference + ' and rerouting affected nets...');
+  try {
+    const res = await api('/api/command', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cmd: 'move_and_reroute', reference, x: nx, y: ny })
+    });
+    if (!res.ok) {
+      const err = res.error || 'move failed';
+      setStatus('Move failed: ' + err, 'err');
+      toast('Move failed: ' + err, 'error');
+      setSaveState('Unsaved', 'dirty');
+      return;
+    }
+    await refresh();
+    const rr = res.route || {};
+    if (res.routed) {
+      const nets = (rr.nets || []).join(', ');
+      const tr = rr.tracks != null ? rr.tracks : 0;
+      const vi = rr.vias != null ? rr.vias : 0;
+      let msg = 'Moved ' + reference + ' -> ' + nx + ', ' + ny + ' mm; rerouted ' + nets + ' (' + tr + ' tracks, ' + vi + ' vias)';
+      if (res.drc && res.drc.ok === false) {
+        msg += ' - DRC errors: ' + res.drc.errors;
+        setStatus(msg, 'warn');
+        toast('Routed, but DRC reports ' + res.drc.errors + ' error(s)', 'warn');
+      } else {
+        setStatus(msg, 'ok');
+        toast('Incremental route: ' + nets, 'ok');
+      }
+    } else {
+      const msg = res.warning || rr.error || 'footprint moved (no routed nets updated)';
+      setStatus('Moved ' + reference + ' -> ' + nx + ', ' + ny + ' mm; ' + msg, 'warn');
+      toast(msg, 'warn');
+    }
+  } catch (e) {
+    setStatus('Incremental route failed: ' + e, 'err');
+    toast('Incremental route failed: ' + e, 'error');
+  } finally {
+    setLoading(false);
+  }
+}
 async function saveNow() {
   const ok = await command({ cmd: 'save' }, 'Saved native + KiCad files');
   if (ok) toast('Project saved', 'ok');
@@ -1245,16 +1311,26 @@ async function syncBoard() {
 async function routeBoard() {
   const btn = $('btn-route');
   btn.disabled = true;
-  setLoading(true, 'Routing with sPCB (placement + route + DRC)...');
+  setLoading(true, 'Joint placement + routing with sPCB (routing-optimized placement + DRC)...');
   setStatus('Routing with sPCB...');
   try {
-    const res = await api('/api/command', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cmd: 'route', optimize: false, drc: true }) });
+    const res = await api('/api/command', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cmd: 'route', joint: true, drc: true }) });
     $('check-result').textContent = JSON.stringify(res, null, 2);
     showDock('problems');
     if (res.ok) {
-      const imp = res.route && res.route.import ? 'tracks ' + res.route.import.applied_tracks + ', vias ' + res.route.import.applied_vias : '';
-      setStatus('sPCB route completed and saved' + (imp ? ' (' + imp + ')' : ''), 'ok');
-      toast('Auto-route completed and saved' + (imp ? ' - ' + imp : ''), 'ok');
+      const r = res.route || {};
+      let msg = 'sPCB route completed and saved';
+      if (r.mode === 'joint') {
+        const p = r.placement || {}, rf = r.refinement || {}, fm = (r.final && r.final.metrics) || {};
+        msg = 'Joint route: candidate #' + (p.best_candidate != null ? p.best_candidate : '-') +
+          ' of ' + ((p.candidates || []).length) + ', refinement ' + (rf.accepted || 0) + '/' + (rf.evaluated || 0) +
+          ' moves accepted, ' + (fm.vias != null ? fm.vias : 0) + ' vias, ' + (fm.length_mm != null ? Number(fm.length_mm).toFixed(1) : '-') + ' mm';
+      } else {
+        const imp = r.import ? 'tracks ' + r.import.applied_tracks + ', vias ' + r.import.applied_vias : '';
+        if (imp) msg += ' (' + imp + ')';
+      }
+      setStatus(msg, 'ok');
+      toast(msg, 'ok');
       await refresh();
     } else {
       const err = res.error || (res.route && res.route.spcb_stderr) || 'see raw JSON';
@@ -2052,7 +2128,7 @@ window.addEventListener('mouseup', async () => {
     if (d.moved) {
       const target = snapPoint({ x: d.fp.x + d.dx, y: d.fp.y + d.dy });
       const nx = round3(target.x), ny = round3(target.y);
-      await command({ cmd: 'move_footprint', reference: d.fp.reference, x: nx, y: ny }, 'Moved ' + d.fp.reference + ' to ' + nx + ', ' + ny + ' mm');
+      await moveFootprintTo(d.fp.reference, nx, ny);
     } else draw();
   } else if (d.kind === 'symbol') {
     drag = null; updateCanvasCursor();
