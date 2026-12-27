@@ -55,7 +55,7 @@ pub enum Sx {
 }
 
 impl Sx {
-    fn head(&self) -> Option<&str> {
+    pub(crate) fn head(&self) -> Option<&str> {
         match self {
             Sx::List(v) => match v.first()? {
                 Sx::Atom(s) | Sx::Str(s) => Some(s.as_str()),
@@ -64,7 +64,7 @@ impl Sx {
             _ => None,
         }
     }
-    fn arg(&self, i: usize) -> Option<&str> {
+    pub(crate) fn arg(&self, i: usize) -> Option<&str> {
         match self {
             Sx::List(v) => match v.get(i + 1)? {
                 Sx::Atom(s) | Sx::Str(s) => Some(s.as_str()),
@@ -73,23 +73,23 @@ impl Sx {
             _ => None,
         }
     }
-    fn arg_f64(&self, i: usize) -> Option<f64> {
+    pub(crate) fn arg_f64(&self, i: usize) -> Option<f64> {
         self.arg(i).and_then(|s| s.parse::<f64>().ok())
     }
-    fn args(&self) -> &[Sx] {
+    pub(crate) fn args(&self) -> &[Sx] {
         match self {
             Sx::List(v) if !v.is_empty() => &v[1..],
             _ => &[],
         }
     }
-    fn as_str(&self) -> Option<&str> {
+    pub(crate) fn as_str(&self) -> Option<&str> {
         match self {
             Sx::Atom(s) | Sx::Str(s) => Some(s.as_str()),
             _ => None,
         }
     }
     /// First direct child list with the given head keyword.
-    fn child(&self, key: &str) -> Option<&Sx> {
+    pub(crate) fn child(&self, key: &str) -> Option<&Sx> {
         match self {
             Sx::List(v) => v
                 .iter()
@@ -98,7 +98,7 @@ impl Sx {
             _ => None,
         }
     }
-    fn children<'a>(&'a self, key: &'a str) -> impl Iterator<Item = &'a Sx> + 'a {
+    pub(crate) fn children<'a>(&'a self, key: &'a str) -> impl Iterator<Item = &'a Sx> + 'a {
         let slice: &[Sx] = match self {
             Sx::List(v) if !v.is_empty() => &v[1..],
             _ => &[],
@@ -107,7 +107,7 @@ impl Sx {
             .iter()
             .filter(move |c| matches!(c, Sx::List(_)) && c.head() == Some(key))
     }
-    fn list_items(&self) -> &[Sx] {
+    pub(crate) fn list_items(&self) -> &[Sx] {
         match self {
             Sx::List(v) => v,
             _ => &[],
@@ -225,7 +225,7 @@ fn utf8_width(b: u8) -> usize {
     }
 }
 
-fn parse_sexpr(text: &str) -> Result<Sx, String> {
+pub(crate) fn parse_sexpr(text: &str) -> Result<Sx, String> {
     let mut p = Parser::new(text);
     let sx = p.parse()?;
     p.skip_ws();
@@ -242,7 +242,7 @@ fn parse_sexpr(text: &str) -> Result<Sx, String> {
 // Geometry helpers
 // ---------------------------------------------------------------------------
 
-fn pt(node: &Sx, key: &str) -> Option<Point2> {
+pub(crate) fn pt(node: &Sx, key: &str) -> Option<Point2> {
     let n = node.child(key)?;
     Some(Point2::new(n.arg_f64(0)?, n.arg_f64(1)?))
 }
@@ -319,7 +319,7 @@ fn arc_polyline(start: Point2, mid: Option<Point2>, end: Point2, angle_deg: Opti
     vec![start, end]
 }
 
-fn pts_of(node: &Sx) -> Vec<Point2> {
+pub(crate) fn pts_of(node: &Sx) -> Vec<Point2> {
     let mut out = Vec::new();
     if let Some(pts) = node.child("pts") {
         for c in pts.list_items() {

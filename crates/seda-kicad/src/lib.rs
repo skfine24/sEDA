@@ -5,10 +5,12 @@
 //! (`seda/1`) stays the source of truth.
 
 pub mod import;
+pub mod import_sch;
 pub use import::{
     apply_kicad_pro, import_kicad_pcb, parse_kicad_pcb, sibling_pro_path, KicadImport,
     KicadImportReport,
 };
+pub use import_sch::{import_kicad_sch, parse_kicad_sch, KicadSchImport, KicadSchImportReport};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -710,17 +712,20 @@ pub fn write_kicad_sch(project: &Project, library: &Library, path: &Path) -> Res
             wire_i += 1;
         }
     }
-    // Labels (local labels carry net names on single-sheet designs)
+    // Labels: local labels stay `label`; global/power labels are exported as KiCad
+    // `global_label` so KiCad netlist names match sEDA net names (no "/" sheet prefix).
     for (i, l) in project.schematic.labels.iter().enumerate() {
         let kind = match l.kind {
             LabelKind::Local => "label",
-            LabelKind::Global | LabelKind::Power => "label",
+            LabelKind::Global | LabelKind::Power => "global_label",
         };
+        let shape = if kind == "global_label" { "\t\t(shape passive)\n" } else { "" };
         let _ = writeln!(
             s,
-            "\t({} \"{}\"\n\t\t(at {} {} {})\n\t\t(effects (font (size 1.27 1.27)) (justify left bottom))\n\t\t(uuid \"{}\")\n\t)",
+            "\t({} \"{}\"\n{}\t\t(at {} {} {})\n\t\t(effects (font (size 1.27 1.27)) (justify left bottom))\n\t\t(uuid \"{}\")\n\t)",
             kind,
             escape_sexpr(&l.name),
+            shape,
             fmt_num(l.x),
             fmt_num(l.y),
             fmt_num(l.rotation),

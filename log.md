@@ -1151,3 +1151,48 @@
   (mask expansion not modeled) and pad pairs only (not vias/tracks); reference-plane,
   starved-thermal, isolated-copper and KiCad custom-rule (.kicad_dru) parity remain future
   work.
+
+
+## 2026-12-27 ? Build 30 (v0.1.30): KiCad `.kicad_sch` flat schematic import
+
+- **Version:** `0.1.30` (build 30).
+- **Summary:**
+  - New `seda-kicad/import_sch.rs`: flat single-sheet KiCad schematic importer
+    (`parse_kicad_sch`, `import_kicad_sch`) producing a schematic-only project plus synthetic
+    `PartDef` overlay:
+    - `lib_symbols`: unit-1/style-1 pins (style-0 fallback, e.g. `PWR_FLAG` pin), body rect
+      from rectangle/polyline/circle graphics or pin endpoints, in_bom/on_board/power flags,
+      Reference/Value/Description properties;
+    - symbol instances: rotation, `mirror x|y|xy` -> dedicated mirrored part variant, DNP,
+      instance in_bom override, multi-unit instances skipped with warning;
+    - power symbols -> power net labels (value net name); power-output driver symbols
+      (`PWR_FLAG`) kept as non-BOM/non-board symbols so they drive their net without merging
+      different power nets;
+    - wires (polylines), junctions, local/global/hierarchical labels (hierarchical imported
+      as global with warning), no-connects, text;
+    - placeholder footprints per KiCad `Footprint` property (pads for every symbol pin) so
+      ERC/BOM/schematic export resolve the assignment; schematic-only warning noted.
+  - KiCad writer: `LabelKind::Global`/`Power` now export as KiCad `global_label` (with
+    `(shape passive)`), so round-trip KiCad net names match sEDA names (no "/" prefix).
+  - CLI: `seda import-kicad-sch <sch> <dir> [--name N] [--force]` writes
+    `library/kicad_imported_<name>.json`, saves the project, prints symbols/parts/nets/ERC.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-kicad/src/import.rs` (crate-visible Sx helpers),
+  `crates/seda-kicad/src/import_sch.rs` (new), `crates/seda-kicad/src/lib.rs`,
+  `crates/seda-kicad/tests/kicad.rs`, `crates/seda-cli/src/main.rs`,
+  `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 75 tests pass (new flat schematic import test checking parts,
+    placeholder footprint, PWR_FLAG driver net, netlist and ERC; CLI round-trip test).
+  - AF1400X P3 1.0.2 schematic temp import: 145 symbols (135 components + 10 PWR_FLAG), 2
+    power labels, 27 parts, 84 nets, 394 labels, 32 no-connects. KiCad netlist partition
+    comparison: 0 split/mis-joined multi-pin nets. Round-trip KiCad netlist: 82 multi-pin
+    groups identical, 0 name mismatches across 414 common pins.
+  - ERC on imported schematic: 2 source `output_conflict` errors (+3V3, VDD_SPI each have two
+    `power_out` pins) and 2 `single_pin_net` warnings (UART0_RX/TX).
+- **Known limitations:** flat single-sheet only (no hierarchical sheets, buses, multi-unit
+  symbols); board and schematic imports are separate projects (not merged); placeholder
+  footprints carry pin-matching pads only; lib symbol graphics reduced to a body bounding box;
+  exact power-symbol graphics not preserved; KiCad ERC of the source schematic could not be
+  run for comparison on this machine (`kicad-cli sch erc` crashed with `std::bad_alloc` on the
+  AF1400X file).

@@ -2248,3 +2248,86 @@ fn kicad_import_cli_and_netclass_pattern_cli() {
     let _ = std::fs::remove_dir_all(&src);
     let _ = std::fs::remove_dir_all(&dest);
 }
+
+#[test]
+fn kicad_schematic_import_cli_roundtrip() {
+    let src = temp_dir("kicad-sch-src");
+    let dest = temp_dir("kicad-sch-import");
+    let sch = src.join("flat.kicad_sch");
+    std::fs::write(
+        &sch,
+        r##"(kicad_sch
+	(version 20260101)
+	(generator "eeschema")
+	(lib_symbols
+		(symbol
+			"Device:R"
+			(in_bom yes)
+			(on_board yes)
+			(property "Reference" "R")
+			(property "Value" "R")
+			(symbol "R_0_1" (rectangle (start -1.016 -2.54) (end 1.016 2.54)))
+			(symbol
+				"R_1_1"
+				(pin passive line (at 0 3.81 270) (length 1.27) (name "~") (number "1"))
+				(pin passive line (at 0 -3.81 90) (length 1.27) (name "~") (number "2"))
+			)
+		)
+	)
+	(symbol
+		(lib_id "Device:R")
+		(at 20 70 0)
+		(unit 1)
+		(in_bom yes)
+		(dnp no)
+		(property "Reference" "R1")
+		(property "Value" "10k")
+		(property "Footprint" "Resistor_SMD:R_0402")
+	)
+	(symbol
+		(lib_id "Device:R")
+		(at 40 70 0)
+		(unit 1)
+		(in_bom yes)
+		(dnp no)
+		(property "Reference" "R2")
+		(property "Value" "22k")
+		(property "Footprint" "Resistor_SMD:R_0402")
+	)
+	(global_label "NET_A" (shape passive) (at 20 66.19 0))
+	(global_label "NET_A" (shape passive) (at 40 66.19 0))
+	(global_label "GND" (shape passive) (at 20 73.81 0))
+	(global_label "GND" (shape passive) (at 40 73.81 0))
+)"##,
+    )
+    .unwrap();
+    let (code, out, err) = run(
+        None,
+        &[
+            "import-kicad-sch",
+            sch.to_str().unwrap(),
+            dest.to_str().unwrap(),
+            "--name",
+            "flat",
+        ],
+    );
+    assert_eq!(code, 0, "stderr: {err}\nstdout: {out}");
+    assert_eq!(out["ok"], true);
+    assert_eq!(out["symbols"], 2);
+    assert_eq!(out["imported_parts"], 1);
+    assert_eq!(out["nets"], 2);
+    assert_eq!(out["erc"]["errors"], 0);
+    assert!(dest.join("flat.seda.json").is_file());
+    assert!(dest.join("library").join("kicad_imported_flat.json").is_file());
+    assert!(dest.join("flat.kicad_sch").is_file());
+    // The re-exported KiCad schematic uses global labels (keeps net name without "/").
+    let exported = std::fs::read_to_string(dest.join("flat.kicad_sch")).unwrap();
+    assert!(exported.contains("(global_label \"NET_A\""));
+    // Netlist extracted by sEDA after reload.
+    let (code, nl, _) = run(Some(&dest), &["netlist"]);
+    assert_eq!(code, 0);
+    let net_a = nl["nets"].as_array().unwrap().iter().find(|n| n["name"] == "NET_A").unwrap();
+    assert_eq!(net_a["pins"].as_array().unwrap().len(), 2);
+    let _ = std::fs::remove_dir_all(&src);
+    let _ = std::fs::remove_dir_all(&dest);
+}

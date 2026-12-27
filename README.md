@@ -35,6 +35,14 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   netclasses (explicit assignments and wildcard `netclass_patterns`) and design rules from the
   sibling `.kicad_pro`. Tested against the 139-footprint AF1400X P3 1.0.2 board: 0 KiCad DRC
   errors, 0 unconnected and 0 parity after KiCad zone refill.
+- **KiCad schematic import (`seda import-kicad-sch <file.kicad_sch> <dir>`)**: converts a flat
+  single-sheet KiCad schematic into a schematic-only sEDA project and writes the imported
+  `lib_symbols` as a project-local library overlay (`library/kicad_imported_<name>.json`):
+  lib symbol pins/body, rotated and mirrored instances, wires/junctions/global/local labels,
+  no-connects, text; power symbols become power labels while `PWR_FLAG`-style power-output
+  drivers stay as non-BOM driver symbols. AF1400X flat schematic (135 components, 84 nets):
+  KiCad netlist partition matches with 0 split nets, and the re-exported `.kicad_sch` run
+  through `kicad-cli sch export netlist` keeps all 82 multi-pin nets and 0 net-name mismatches.
 - **Two save formats**: the sEDA-native project (`<name>.seda.json`, schema `seda/1`) is the
   source of truth; every save also writes KiCad-compatible mirrors (`<name>.kicad_sch`,
   `<name>.kicad_pcb`, `<name>.kicad_pro`) plus derived `out/netlist.json`, `out/erc.json`,
@@ -56,7 +64,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   checksums, plus two upload-ready archives: `gerbers.zip` (flat Gerber/Excellon files for the
   fab) and `package.zip` (every listed file + manifest, for archiving/hand-off).
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.29`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.30`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -162,7 +170,7 @@ blinky/
 
 | Area | Commands |
 |---|---|
-| Project | `doctor`, `new`, `import-kicad <pcb> <dir> [--name N] [--pro P] [--force]`, `info`, `save`, `undo`, `redo`, `archive export [--out FILE]`, `archive import --file ZIP --dir DIR` |
+| Project | `doctor`, `new`, `import-kicad <pcb> <dir> [--name N] [--pro P] [--force]`, `import-kicad-sch <sch> <dir> [--name N] [--force]`, `info`, `save`, `undo`, `redo`, `archive export [--out FILE]`, `archive import --file ZIP --dir DIR` |
 | Library | `lib list [--query]`, `lib search <q>`, `lib show <id>`, `lib lint [--part id]`, `lib add <part.json>` |
 | Schematic | `sch describe`, `sch pins [--ref R]`, `sch add-part`, `sch connect --from A.1 --to B.2`, `sch wire --points "x,y;..."`, `sch add-label --name N --at x,y \| --at-pin R.1 --kind local\|global\|power`, `sch add-junction`, `sch add-nc`, `sch move`, `sch set`, `sch render --out file.svg`, `sch pdf --out file.pdf` (A4 landscape) |
 | Checks/derived | `erc`, `netlist`, `bom [--format json\|csv\|md\|xlsx\|jlc] [--out file] [--require-verified]` (xlsx defaults to `out/bom.xlsx`; jlc to `out/bom_jlc.csv` in MCP), `pos [--out file] [--format detailed\|jlc] [--smd-only]` (omitting `--out` prints CSV) |
@@ -794,12 +802,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.29, build 29)
-cargo test --workspace       # 73 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.30, build 30)
+cargo test --workspace       # 75 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 29 = `0.1.29`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 30 = `0.1.30`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -834,6 +842,20 @@ cargo test --workspace       # 73 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.30 (build 30) KiCad `.kicad_sch` flat schematic import validation:**
+  `cargo test --workspace` 75 tests pass (new KiCad schematic import unit test + CLI
+  `import-kicad-sch` round-trip test).
+  - AF1400X P3 1.0.2 `.kicad_sch` temp import: 29 lib symbols -> 27 imported parts (26
+    component lib symbols + `power:PWR_FLAG` driver), 145 symbols (135 components + 10
+    `PWR_FLAG`), 2 power symbols (`GND`, `+3V3`) -> 2 power labels, 394 global labels,
+    3 wires, 32 no-connects, 84 nets (KiCad netlist has 116 incl. 32 single-pin unconnected
+    nets). Netlist partition vs `kicad-cli sch export netlist`: 0 multi-pin sEDA nets spanning
+    multiple KiCad nets, 0 KiCad multi-pin nets split/missing.
+  - Source ERC from imported pin types: 2 errors (`output_conflict` on `+3V3` and `VDD_SPI`
+    with two `power_out` pins each) and 2 warnings (`single_pin_net` `UART0_RX`/`UART0_TX`).
+  - Round-trip: re-exported `.kicad_sch` exported through `kicad-cli sch export netlist`
+    yields 82 multi-pin net groups identical to the imported sEDA partition and 0 net-name
+    mismatches across 414 common pins (Global/Power labels now write as KiCad `global_label`).
 - **v0.1.29 (build 29) DRC parity checks (net length, diff-pair skew, solder-mask web):**
   `cargo test --workspace` 73 tests pass (2 new CAD tests: `drc_net_length_and_diff_pair_skew_limits`,
   `drc_solder_mask_web_check_is_opt_in`; CLI test extended with `--max-length`, `--max-skew`,
@@ -1105,8 +1127,19 @@ cargo test --workspace       # 73 tests
 ## Current limitations (honest scope)
 
 - Single-sheet schematic (hierarchical sheets, buses and multi-unit symbol UI are future work).
-- KiCad `.kicad_pcb` + `.kicad_pro` import creates a **board-only** project (no schematic
-  import yet; pads carry explicit fallback nets). The importer reads copper stackup, outline,
+- KiCad `.kicad_sch` import is a **flat single-sheet subset** producing a schematic-only
+  project (separate from the board-only `.kicad_pcb` import; the two are not merged
+  automatically). Supported: lib symbols (unit 1 pins, body rectangle from graphics),
+  symbol rotation and `mirror x|y`, local/global labels, wires, junctions, no-connects, text,
+  power symbols -> power labels, `PWR_FLAG`-style power-output drivers as non-BOM symbols,
+  and placeholder footprints for KiCad `Footprint` assignments (pads mirror symbol pins; real
+  geometry comes from the PCB import). Not supported: hierarchical sheets, buses, multi-unit
+  symbols (unit 1 only; other units skipped), embedded lib symbol graphics beyond bounding-box
+  body rects, instance property overrides beyond Reference/Value/Footprint/DNP/in_bom, and
+  power-symbol exact graphics. AF1400X import notes: 2 source ERC power-output conflicts
+  (`+3V3`, `VDD_SPI`) and 2 single-pin UART nets are reported from the source pin types.
+- KiCad `.kicad_pcb` + `.kicad_pro` import creates a **board-only** project (pads carry
+  explicit fallback nets). The importer reads copper stackup, outline,
   footprints/pads (roundrect/circle/oval/rect; custom pads approximated by primitive bounding
   boxes), tracks/arcs (arcs as polylines), vias, zone/keepout outlines (unfilled; refill in
   KiCad), silkscreen text, netclasses (explicit + wildcard patterns) and design rules. Not

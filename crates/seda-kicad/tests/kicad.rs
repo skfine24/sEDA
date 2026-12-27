@@ -303,3 +303,106 @@ fn kicad10_inline_net_paste_apertures_and_pro_rules_import() {
     assert_eq!(project.netclass_for("SIG_A").name, "Default");
     assert_eq!(project.netclass_for("USB_DP").clearance, 0.15);
 }
+
+#[test]
+fn kicad_schematic_flat_import_builds_parts_labels_and_netlist() {
+    let sch = r##"(kicad_sch
+	(version 20260101)
+	(generator "eeschema")
+	(title_block (title "Flat test") (rev "1.0"))
+	(lib_symbols
+		(symbol
+			"Device:R"
+			(in_bom yes)
+			(on_board yes)
+			(property "Reference" "R")
+			(property "Value" "R")
+			(symbol
+				"R_0_1"
+				(rectangle (start -1.016 -2.54) (end 1.016 2.54))
+			)
+			(symbol
+				"R_1_1"
+				(pin passive line (at 0 3.81 270) (length 1.27) (name "~") (number "1"))
+				(pin passive line (at 0 -3.81 90) (length 1.27) (name "~") (number "2"))
+			)
+		)
+		(symbol
+			"power:PWR_FLAG"
+			(power global)
+			(in_bom yes)
+			(on_board yes)
+			(property "Reference" "#FLG")
+			(property "Value" "PWR_FLAG")
+			(symbol
+				"PWR_FLAG_0_0"
+				(pin power_out line (at 0 0 90) (length 0) (name "") (number "1"))
+			)
+		)
+	)
+	(symbol
+		(lib_id "Device:R")
+		(at 20 70 0)
+		(unit 1)
+		(in_bom yes)
+		(dnp no)
+		(property "Reference" "R1")
+		(property "Value" "10k")
+		(property "Footprint" "Resistor_SMD:R_0402")
+	)
+	(symbol
+		(lib_id "Device:R")
+		(at 40 70 0)
+		(unit 1)
+		(in_bom yes)
+		(dnp no)
+		(property "Reference" "R2")
+		(property "Value" "22k")
+		(property "Footprint" "Resistor_SMD:R_0402")
+	)
+	(symbol
+		(lib_id "power:PWR_FLAG")
+		(at 20 66.19 0)
+		(unit 1)
+		(in_bom yes)
+		(dnp no)
+		(property "Reference" "#FLG01")
+		(property "Value" "PWR_FLAG")
+		(property "Footprint" "")
+	)
+	(global_label "NET_A" (shape passive) (at 20 66.19 0))
+	(global_label "NET_A" (shape passive) (at 40 66.19 0))
+	(global_label "GND" (shape passive) (at 20 73.81 0))
+	(global_label "GND" (shape passive) (at 40 73.81 0))
+	(no_connect (at 50 50))
+)"##;
+    let import = seda_kicad::parse_kicad_sch(sch, "flat").unwrap();
+    let report = &import.report;
+    assert_eq!(report.lib_symbols, 2);
+    assert_eq!(report.symbols, 3); // two resistors + PWR_FLAG driver
+    assert_eq!(report.power_symbols, 0);
+    assert_eq!(report.labels, 4);
+    assert_eq!(report.no_connects, 1);
+    let mut lib = Library::builtin();
+    for part in &import.parts {
+        lib.insert(part.clone(), "test".into());
+    }
+    // Placeholder footprint for the KiCad footprint assignment.
+    let r1 = import.project.schematic.symbols.iter().find(|s| s.reference == "R1").unwrap();
+    assert_eq!(r1.footprint_id, "Resistor_SMD:R_0402");
+    let part = lib.get("Device:R").unwrap();
+    assert!(part.footprints.iter().any(|f| f.id == "Resistor_SMD:R_0402"));
+    assert!(!lib.get("power:PWR_FLAG").unwrap().on_board);
+    let netlist = seda_schematic::extract_netlist(&import.project, &lib);
+    let net_a = netlist.nets.iter().find(|n| n.name == "NET_A").unwrap();
+    let net_a_components = net_a.pins.iter().filter(|p| !p.reference.starts_with('#')).count();
+    assert_eq!(net_a_components, 2);
+    assert!(net_a.pins.iter().any(|p| p.reference == "R1" && p.pin == "1"));
+    assert!(net_a.pins.iter().any(|p| p.reference == "R2" && p.pin == "1"));
+    assert!(net_a.pins.iter().any(|p| p.reference == "#FLG01"), "PWR_FLAG driver pin should sit on NET_A");
+    let gnd = netlist.nets.iter().find(|n| n.name == "GND").unwrap();
+    assert!(gnd.pins.iter().any(|p| p.reference == "R1" && p.pin == "2"));
+    assert!(netlist.nets.iter().all(|n| n.name != "PWR_FLAG"), "PWR_FLAG must not become a net name");
+    let erc = seda_schematic::run_erc(&import.project, &lib);
+    assert_eq!(erc.errors, 0, "unexpected ERC errors: {:?}", erc.violations.iter().filter(|v| v.severity == "error").map(|v| v.message.clone()).collect::<Vec<_>>());
+}

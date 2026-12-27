@@ -65,6 +65,8 @@ enum Commands {
     New(NewArgs),
     /// Import a KiCad `.kicad_pcb` (+ sibling `.kicad_pro`) as a new board-only sEDA project.
     ImportKicad(ImportKicadArgs),
+    /// Import a flat KiCad `.kicad_sch` as a new schematic-only sEDA project (writes a library overlay).
+    ImportKicadSch(ImportKicadSchArgs),
     /// Show project summary.
     Info,
     /// Save native project + KiCad-compatible mirror + derived reports.
@@ -132,6 +134,20 @@ struct ImportKicadArgs {
     /// Optional `.kicad_pro` (defaults to the sibling of the PCB when present).
     #[arg(long)]
     pro: Option<PathBuf>,
+    /// Replace an existing sEDA project in the target directory.
+    #[arg(long)]
+    force: bool,
+}
+
+#[derive(Args)]
+struct ImportKicadSchArgs {
+    /// Source KiCad `.kicad_sch` file (flat single sheet).
+    sch: PathBuf,
+    /// Target directory for the new sEDA project (must not contain a project unless --force).
+    dir: PathBuf,
+    /// Project name (defaults to the KiCad schematic file stem).
+    #[arg(long)]
+    name: Option<String>,
     /// Replace an existing sEDA project in the target directory.
     #[arg(long)]
     force: bool,
@@ -722,6 +738,7 @@ fn dispatch(cli: Cli) -> Result<i32, String> {
         Commands::Doctor => cmd_doctor(&cli.project),
         Commands::New(a) => cmd_new(a),
         Commands::ImportKicad(a) => cmd_import_kicad(a),
+        Commands::ImportKicadSch(a) => cmd_import_kicad_sch(a),
         Commands::Info => cmd_info(&cli.project),
         Commands::Save => {
             let mut ctx = load_project(&cli.project)?;
@@ -1249,6 +1266,84 @@ fn cmd_import_kicad(args: ImportKicadArgs) -> Result<i32, String> {
         obj.insert("dir".into(), json!(ctx.dir));
         obj.insert("name".into(), json!(ctx.project.name));
         obj.insert("native_file".into(), json!(ctx.native_path));
+        obj.insert("save".into(), json!(save));
+    }
+    print_json(&report)?;
+    Ok(0)
+}
+
+fn cmd_import_kicad_sch(args: ImportKicadSchArgs) -> Result<i32, String> {
+    let sch = &args.sch;
+    let dir = &args.dir;
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    if !args.force {
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for e in entries.flatten() {
+                if e.path()
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|n| n.ends_with(".seda.json"))
+                    .unwrap_or(false)
+                {
+                    return Err(format!(
+                        "sEDA project already exists in {} (use --force to replace it)",
+                        dir.display()
+                    ));
+                }
+            }
+        }
+    }
+    let name = args.name.unwrap_or_else(|| {
+        sch.file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("project")
+            .to_string()
+    });
+    let stem = safe_stem(&name);
+    let target_sch = dir.join(format!("{stem}.kicad_sch"));
+    let same_file = match (std::fs::canonicalize(sch), std::fs::canonicalize(&target_sch)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => sch == &target_sch,
+    };
+    if same_file {
+        return Err(format!(
+            "refusing to overwrite the source KiCad schematic {}; choose a different --dir or --name",
+            sch.display()
+        ));
+    }
+    let import = seda_kicad::import_kicad_sch(sch, &name)?;
+    std::fs::create_dir_all(dir.join(".seda").join("skills"))
+        .map_err(|e| format!("cannot create .seda/skills: {e}"))?;
+    // Project-local library overlay with the imported lib_symbols as parts.
+    let lib_dir = dir.join("library");
+    std::fs::create_dir_all(&lib_dir).map_err(|e| format!("cannot create {}: {e}", lib_dir.display()))?;
+    let lib_file = lib_dir.join(format!("kicad_imported_{stem}.json"));
+    let parts_json = serde_json::to_string_pretty(&json!({
+        "parts": import.parts,
+    }))
+    .map_err(|e| e.to_string())?;
+    std::fs::write(&lib_file, format!("{parts_json}\n"))
+        .map_err(|e| format!("cannot write {}: {e}", lib_file.display()))?;
+    let native_path = dir.join(format!("{stem}.seda.json"));
+    let mut ctx = ProjectCtx {
+        dir: dir.to_path_buf(),
+        native_path,
+        project: import.project,
+    };
+    let save = save_project(&mut ctx)?;
+    let library = load_library(&ctx)?;
+    let netlist = extract_netlist(&ctx.project, &library);
+    let erc = run_erc(&ctx.project, &library);
+    let mut report = serde_json::to_value(&import.report).map_err(|e| e.to_string())?;
+    if let Some(obj) = report.as_object_mut() {
+        obj.insert("ok".into(), json!(true));
+        obj.insert("dir".into(), json!(ctx.dir));
+        obj.insert("name".into(), json!(ctx.project.name));
+        obj.insert("imported_parts".into(), json!(import.parts.len()));
+        obj.insert("library_file".into(), json!(lib_file));
+        obj.insert("native_file".into(), json!(ctx.native_path));
+        obj.insert("nets".into(), json!(netlist.nets.len()));
+        obj.insert("erc".into(), json!({"ok": erc.ok, "errors": erc.errors, "warnings": erc.warnings}));
         obj.insert("save".into(), json!(save));
     }
     print_json(&report)?;
