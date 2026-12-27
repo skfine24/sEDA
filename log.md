@@ -1293,3 +1293,44 @@
   modifying copper); steps remain sequential tool calls (no in-browser live copper preview
   during pointer drag, reroute happens on drop); joint mode runtime grows with candidates x
   refine budget on dense boards.
+
+
+## 2026-12-28 ? Build 33 (v0.1.33): merged KiCad board + schematic import (one editable project)
+
+- **Version:** `0.1.33` (build 33).
+- **Summary:**
+  - `kicad_import::import_pcb` gains optional `sch`: imports the PCB (+pro) and flat schematic
+    into one project. Schematic project supplies schematic/parts; PCB project supplies board
+    geometry, netclasses and design rules. Board footprints are linked by reference to
+    schematic symbols (`part_id`, `footprint_id`, `value`, `board_only=false`); unmatched
+    footprints become board-only (mounting holes); `unconnected-(...)` pad fallback nets are
+    cleared; schematic library overlay written to `library/kicad_imported_<stem>.json`;
+    report adds `schematic` and `merged` summaries (matched/board-only/symbols without board,
+    nets, ERC, native DRC).
+  - `FootprintDef.placeholder` (serde default false): schematic-import placeholder footprints
+    set true; `sync_board` preserves existing imported board pads/courtyard/pin_map/model when
+    updating footprints from placeholder definitions (prevents `board sync` from replacing
+    real KiCad pads with pin-only dummy pads).
+  - CLI `import-kicad ... --sch <kicad_sch>`; MCP `seda_kicad_import` accepts `sch`; same-file
+    overwrite guards for both source PCB and schematic.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-core/src/model.rs`, `crates/seda-cad/src/lib.rs`,
+  `crates/seda-kicad/src/import_sch.rs`, `crates/seda-cli/src/kicad_import.rs`,
+  `crates/seda-cli/src/main.rs`, `crates/seda-cli/src/mcp.rs`,
+  `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 78 tests pass (new merged-import CLI test incl. sync pad
+    preservation).
+  - AF1400X P3 1.0.2 merged temp import: 135/139 footprints linked, 4 board-only (H1-H4), 0
+    symbols without board, 84 nets, 22 `unconnected-(...)` pad nets cleared; ERC 2 source
+    errors / 2 warnings; native DRC errors equal board-only baseline (intended connector
+    courtyard overhangs + native DRC round-rect/hole approximation); `board sync` preserved J1
+    22 pads / U1 57 pads and geometry.
+- **Known limitations:** merged import is still flat single-sheet only; board pad matching
+  uses pin-number == pad-number (no explicit pin-map inference from pin names; e.g. J1 USB-C
+  high-speed symbol pins A2/A3/A10/A11/B2/B3/B10/B11 have no footprint pads and are simply
+  unmapped); schematic placeholder footprints carry pin-only dummy geometry (kept safe by
+  placeholder flag); native DRC clearance/hole findings on the imported AF1400X board remain
+  due to native DRC not modeling rounded/custom pad shapes exactly (KiCad DRC of the
+  re-exported board remains the authority); hierarchical sheets/buses/multi-unit still
+  unsupported.

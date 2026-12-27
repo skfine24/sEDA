@@ -447,7 +447,7 @@ dependencies = [
 
 [[package]]
 name = "seda-bom"
-version = "0.1.32"
+version = "0.1.33"
 dependencies = [
  "seda-core",
  "seda-library",
@@ -458,7 +458,7 @@ dependencies = [
 
 [[package]]
 name = "seda-cad"
-version = "0.1.32"
+version = "0.1.33"
 dependencies = [
  "seda-core",
  "seda-library",
@@ -469,7 +469,7 @@ dependencies = [
 
 [[package]]
 name = "seda-cli"
-version = "0.1.32"
+version = "0.1.33"
 dependencies = [
  "clap",
  "seda-bom",
@@ -488,7 +488,7 @@ dependencies = [
 
 [[package]]
 name = "seda-core"
-version = "0.1.32"
+version = "0.1.33"
 dependencies = [
  "serde",
  "serde_json",
@@ -497,7 +497,7 @@ dependencies = [
 
 [[package]]
 name = "seda-export"
-version = "0.1.32"
+version = "0.1.33"
 dependencies = [
  "seda-bom",
  "seda-cad",
@@ -510,7 +510,7 @@ dependencies = [
 
 [[package]]
 name = "seda-gerber"
-version = "0.1.32"
+version = "0.1.33"
 dependencies = [
  "seda-cad",
  "seda-core",
@@ -522,7 +522,7 @@ dependencies = [
 
 [[package]]
 name = "seda-kicad"
-version = "0.1.32"
+version = "0.1.33"
 dependencies = [
  "seda-cad",
  "seda-core",
@@ -534,7 +534,7 @@ dependencies = [
 
 [[package]]
 name = "seda-library"
-version = "0.1.32"
+version = "0.1.33"
 dependencies = [
  "seda-core",
  "serde",
@@ -543,7 +543,7 @@ dependencies = [
 
 [[package]]
 name = "seda-schematic"
-version = "0.1.32"
+version = "0.1.33"
 dependencies = [
  "seda-core",
  "seda-library",
@@ -553,7 +553,7 @@ dependencies = [
 
 [[package]]
 name = "seda-skills"
-version = "0.1.32"
+version = "0.1.33"
 dependencies = [
  "seda-core",
  "seda-library",

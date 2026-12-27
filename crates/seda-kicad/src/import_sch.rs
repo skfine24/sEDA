@@ -580,7 +580,8 @@ pub fn parse_kicad_sch(text: &str, name: &str) -> Result<KicadSchImport, String>
             "pads": pads,
             "courtyard": [],
             "pin_map": {},
-            "height_mm": 0.0
+            "height_mm": 0.0,
+            "placeholder": true
         }))
         .map_err(|e| format!("failed to build placeholder footprint '{fp_id}': {e}"))?;
         part.footprints.push(fp);

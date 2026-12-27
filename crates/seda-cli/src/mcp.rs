@@ -248,6 +248,7 @@ fn tools() -> Value {
                 "dir": {"type": "string", "description": "New target project directory"},
                 "name": {"type": "string", "description": "Project name (default: PCB file stem)"},
                 "pro": {"type": "string", "description": "Optional .kicad_pro path (default: sibling of PCB)"},
+                "sch": {"type": "string", "description": "Optional flat .kicad_sch to merge into the same project (board+schematic import)"},
                 "force": {"type": "boolean", "description": "Replace an existing sEDA project in dir"}
             }), &["pcb", "dir"])
         },
@@ -877,12 +878,14 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
             let dir = str_arg(args, "dir").ok_or("missing dir")?;
             let name = str_arg(args, "name").map(|s| s.to_string());
             let pro = str_arg(args, "pro").map(PathBuf::from);
+            let sch = str_arg(args, "sch").map(PathBuf::from);
             let force = args.get("force").and_then(|v| v.as_bool()).unwrap_or(false);
             let value = crate::kicad_import::import_pcb(
                 Path::new(&pcb),
                 Path::new(&dir),
                 name,
                 pro.as_deref(),
+                sch.as_deref(),
                 force,
             )?;
             Ok(ok_result(value))

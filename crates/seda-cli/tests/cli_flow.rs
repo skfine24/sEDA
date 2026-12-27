@@ -2340,3 +2340,105 @@ fn kicad_schematic_import_cli_roundtrip() {
     let _ = std::fs::remove_dir_all(&src);
     let _ = std::fs::remove_dir_all(&dest);
 }
+
+#[test]
+fn kicad_pcb_and_schematic_merge_cli_preserves_board_geometry_on_sync() {
+    let src = temp_dir("kicad-merge-src");
+    let dest = temp_dir("kicad-merge-dst");
+    let pcb = src.join("merged.kicad_pcb");
+    let sch = src.join("merged.kicad_sch");
+    std::fs::write(
+        &pcb,
+        r#"(kicad_pcb
+	(version 20260206)
+	(general (thickness 1.0))
+	(layers (0 "F.Cu" signal) (2 "B.Cu" signal))
+	(footprint "Lib:Test"
+		(layer "F.Cu")
+		(at 5 5 0)
+		(property "Reference" "U1" (at 0 0 0) (layer "F.SilkS"))
+		(property "Value" "TEST" (at 0 0 0) (layer "F.Fab"))
+		(pad "1" smd rect (at -1 0) (size 0.8 0.8) (layers "F.Cu" "F.Mask" "F.Paste") (net "SIG"))
+		(pad "2" smd rect (at 1 0) (size 0.8 0.8) (layers "F.Cu" "F.Mask" "F.Paste") (net "GND"))
+	)
+	(segment (start 4 5) (end 7 5) (width 0.2) (layer "F.Cu") (net "SIG"))
+	(gr_rect (start 0 0) (end 20 20) (layer "Edge.Cuts"))
+)"#,
+    )
+    .unwrap();
+    std::fs::write(
+        &sch,
+        r##"(kicad_sch
+	(version 20260101)
+	(generator "eeschema")
+	(lib_symbols
+		(symbol
+			"Device:R"
+			(in_bom yes)
+			(on_board yes)
+			(property "Reference" "R")
+			(property "Value" "R")
+			(symbol "R_0_1" (rectangle (start -1.016 -2.54) (end 1.016 2.54)))
+			(symbol
+				"R_1_1"
+				(pin passive line (at 0 3.81 270) (length 1.27) (name "~") (number "1"))
+				(pin passive line (at 0 -3.81 90) (length 1.27) (name "~") (number "2"))
+			)
+		)
+	)
+	(symbol
+		(lib_id "Device:R")
+		(at 20 70 0)
+		(unit 1)
+		(in_bom yes)
+		(dnp no)
+		(property "Reference" "U1")
+		(property "Value" "TEST")
+		(property "Footprint" "Lib:Test")
+	)
+	(global_label "SIG" (shape passive) (at 20 66.19 0))
+	(global_label "GND" (shape passive) (at 20 73.81 0))
+)"##,
+    )
+    .unwrap();
+    let (code, out, err) = run(
+        None,
+        &[
+            "import-kicad",
+            pcb.to_str().unwrap(),
+            dest.to_str().unwrap(),
+            "--sch",
+            sch.to_str().unwrap(),
+            "--name",
+            "merged",
+        ],
+    );
+    assert_eq!(code, 0, "stderr: {err}\nstdout: {out}");
+    assert_eq!(out["ok"], true);
+    assert_eq!(out["merged"]["matched_symbols"], 1);
+    assert_eq!(out["merged"]["board_only"].as_array().unwrap().len(), 0);
+    assert_eq!(out["merged"]["schematic_symbols"], 1);
+    assert_eq!(out["merged"]["nets"], 2);
+    assert!(dest.join("library").join("kicad_imported_merged.json").is_file());
+    // Board sync must keep the imported board pads (placeholder footprint protection).
+    let before: Value = serde_json::from_str(
+        &std::fs::read_to_string(dest.join("merged.seda.json")).unwrap(),
+    )
+    .unwrap();
+    let (code, _, _) = run(Some(&dest), &["board", "sync"]);
+    assert_eq!(code, 0);
+    let after: Value = serde_json::from_str(
+        &std::fs::read_to_string(dest.join("merged.seda.json")).unwrap(),
+    )
+    .unwrap();
+    let pads_before = before["board"]["footprints"][0]["pads"].as_array().unwrap();
+    let pads_after = after["board"]["footprints"][0]["pads"].as_array().unwrap();
+    assert_eq!(pads_before.len(), 2);
+    assert_eq!(pads_after.len(), 2);
+    assert_eq!(pads_before[0]["width"], 0.8);
+    assert_eq!(pads_after[0]["width"], 0.8);
+    assert_eq!(pads_after[0]["x"], pads_before[0]["x"]);
+    assert_eq!(pads_after[0]["net"], "SIG");
+    let _ = std::fs::remove_dir_all(&src);
+    let _ = std::fs::remove_dir_all(&dest);
+}

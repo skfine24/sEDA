@@ -138,6 +138,9 @@ struct ImportKicadArgs {
     /// Optional `.kicad_pro` (defaults to the sibling of the PCB when present).
     #[arg(long)]
     pro: Option<PathBuf>,
+    /// Optional flat KiCad `.kicad_sch` to merge into the same project (board+schematic import).
+    #[arg(long)]
+    sch: Option<PathBuf>,
     /// Replace an existing sEDA project in the target directory.
     #[arg(long)]
     force: bool,
@@ -1241,6 +1244,7 @@ fn cmd_import_kicad(args: ImportKicadArgs) -> Result<i32, String> {
         &args.dir,
         args.name,
         args.pro.as_deref(),
+        args.sch.as_deref(),
         args.force,
     )?;
     print_json(&report)?;

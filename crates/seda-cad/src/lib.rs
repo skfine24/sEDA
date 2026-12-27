@@ -298,12 +298,16 @@ pub fn sync_board(project: &mut Project, library: &Library) -> BoardSyncReport {
             existing.footprint_id = def.id.clone();
             existing.package = def.package.clone();
             existing.mpn = part.mpn.clone();
-            existing.pads = pads;
-            existing.courtyard = def.courtyard_or_bbox();
-            existing.pin_map = def.pin_map.clone();
-            existing.height_mm = def.height_mm;
-            existing.model = def.model.clone();
-            existing.model_scale = def.model_scale;
+            if !def.placeholder {
+                // Placeholder footprints from schematic import carry pin-only dummy pads;
+                // keep the real board geometry (from KiCad PCB import / previous sync).
+                existing.pads = pads;
+                existing.courtyard = def.courtyard_or_bbox();
+                existing.pin_map = def.pin_map.clone();
+                existing.height_mm = def.height_mm;
+                existing.model = def.model.clone();
+                existing.model_scale = def.model_scale;
+            }
             report.updated.push(sym.reference.clone());
             continue;
         }

@@ -255,6 +255,10 @@ pub struct FootprintDef {
     /// Scale factor applied to the external 3D mesh (default 1.0).
     #[serde(default)]
     pub model_scale: Option<f64>,
+    /// True for schematic-import placeholder footprints (pads mirror symbol pins only);
+    /// `board sync` preserves the existing board pads instead of applying these placeholders.
+    #[serde(default)]
+    pub placeholder: bool,
 }
 
 impl FootprintDef {
