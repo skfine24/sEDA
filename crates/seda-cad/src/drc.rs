@@ -259,6 +259,8 @@ struct ZoneFillLayer {
     runs: Vec<(f64, f64, f64)>,
     run_region: Vec<usize>,
     region_count: usize,
+    clearance_mm: f64,
+    zone_polygon: Vec<Point2>,
 }
 
 fn shape_bbox(shape: &Shape) -> [f64; 4] {
@@ -766,6 +768,8 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
                             runs,
                             run_region,
                             region_count,
+                            clearance_mm: z.clearance_mm,
+                            zone_polygon: z.polygon.clone(),
                         });
                     }
                     Err(e) => {
@@ -1055,6 +1059,184 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
                     ISOLATED_COPPER_MIN_AREA_MM2,
                     attached_total,
                     tiny_ignored
+                )
+            },
+            items: items_out,
+        });
+    }
+
+    // 7a2. Starved thermal: same-net plated THT pads on a zone layer must have >= 2 of the
+    // four thermal-relief spokes connected to the pour (zone fill models cross spokes).
+    {
+        let mut items_out: Vec<String> = Vec::new();
+        let pads = collect_pads(project, library);
+        let mut checked = 0usize;
+        let mut seen: BTreeSet<(String, String, usize)> = BTreeSet::new();
+        for fill in &zone_fills {
+            if fill.zone_net.trim().is_empty() {
+                continue;
+            }
+            let half = fill.step_mm / 2.0;
+            let covered = |pt: Point2| -> bool {
+                fill.runs.iter().any(|(ry, x0, x1)| {
+                    (pt.y - *ry).abs() <= half + 1e-6
+                        && pt.x >= *x0 - half - 1e-6
+                        && pt.x <= *x1 + half + 1e-6
+                })
+            };
+            for p in &pads {
+                if p.net != fill.zone_net
+                    || p.smd
+                    || !p.plated
+                    || p.drill_mm <= 0.0
+                    || !p.layers.contains(&fill.layer)
+                {
+                    continue;
+                }
+                if !point_in_polygon(p.center, &fill.zone_polygon) {
+                    continue;
+                }
+                if !seen.insert((p.reference.clone(), p.number.clone(), fill.layer)) {
+                    continue;
+                }
+                checked += 1;
+                let rot = p.rotation.to_radians();
+                let hx = (rot.cos().abs() * p.width + rot.sin().abs() * p.height) / 2.0;
+                let hy = (rot.sin().abs() * p.width + rot.cos().abs() * p.height) / 2.0;
+                let clr = fill
+                    .clearance_mm
+                    .max(project.netclass_for(&p.net).clearance);
+                let dx = hx + clr * 0.5;
+                let dy = hy + clr * 0.5;
+                let c = p.center;
+                let dirs = [
+                    ("+X", covered(Point2::new(c.x + dx, c.y))),
+                    ("-X", covered(Point2::new(c.x - dx, c.y))),
+                    ("+Y", covered(Point2::new(c.x, c.y + dy))),
+                    ("-Y", covered(Point2::new(c.x, c.y - dy))),
+                ];
+                let count = dirs.iter().filter(|(_, ok)| *ok).count();
+                if count < 2 {
+                    let connected: Vec<&str> = dirs
+                        .iter()
+                        .filter(|(_, ok)| *ok)
+                        .map(|(name, _)| *name)
+                        .collect();
+                    let layer_name = board.layer_name(fill.layer).unwrap_or("?");
+                    items_out.push(format!(
+                        "pad {}.{} (net {}) on {} has {count} thermal spoke(s) connected ({}); at least 2 required",
+                        p.reference,
+                        p.number,
+                        p.net,
+                        layer_name,
+                        if connected.is_empty() { "none".to_string() } else { connected.join(",") }
+                    ));
+                    if items_out.len() >= 40 {
+                        break;
+                    }
+                }
+            }
+            if items_out.len() >= 40 {
+                break;
+            }
+        }
+        let ok = items_out.is_empty();
+        checks.push(DrcCheck {
+            name: "starved_thermal".into(),
+            ok,
+            detail: if checked == 0 {
+                "no same-net plated through-hole pads inside zone fills".into()
+            } else if ok {
+                format!("{checked} plated THT pad thermal connection(s) have >= 2 connected spokes")
+            } else {
+                format!("{} starved thermal pad connection(s) among {checked} checked", items_out.len())
+            },
+            items: items_out,
+        });
+    }
+
+    // 7a3. Reference-plane continuity: outer-layer tracks whose adjacent inner plane has fill
+    // must not pass over a wide plane void (>= ~0.5 mm around the segment midpoint).
+    {
+        let mut items_out: Vec<String> = Vec::new();
+        let mut voids_total = 0usize;
+        let copper_count = board.copper_count();
+        let inner_planes: BTreeSet<usize> = zone_fills
+            .iter()
+            .filter(|f| !f.zone_net.trim().is_empty())
+            .map(|f| f.layer)
+            .filter(|l| *l > 0 && *l + 1 < copper_count)
+            .collect();
+        let mut checked_segments = 0usize;
+        if copper_count >= 4 && !inner_planes.is_empty() {
+            let coverage = |layer: usize, pt: Point2| -> bool {
+                zone_fills.iter().any(|f| {
+                    if f.layer != layer || f.zone_net.trim().is_empty() {
+                        return false;
+                    }
+                    let half = f.step_mm / 2.0;
+                    f.runs.iter().any(|(ry, x0, x1)| {
+                        (pt.y - *ry).abs() <= half + 1e-6
+                            && pt.x >= *x0 - half - 1e-6
+                            && pt.x <= *x1 + half + 1e-6
+                    })
+                })
+            };
+            for t in &board.tracks {
+                if t.net.trim().is_empty() {
+                    continue;
+                }
+                let ref_layer = if t.layer == 0 {
+                    Some(1)
+                } else if t.layer + 1 == copper_count {
+                    Some(copper_count - 2)
+                } else {
+                    None
+                };
+                let Some(ref_layer) = ref_layer else { continue };
+                if !inner_planes.contains(&ref_layer) {
+                    continue;
+                }
+                for (a, b) in t.segments() {
+                    checked_segments += 1;
+                    let mid = Point2::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+                    // Consider the midpoint referenced only if the plane is solid within
+                    // ~0.25 mm (avoids flagging narrow clearance holes around vias).
+                    let probes = [
+                        mid,
+                        Point2::new(mid.x + 0.25, mid.y),
+                        Point2::new(mid.x - 0.25, mid.y),
+                        Point2::new(mid.x, mid.y + 0.25),
+                        Point2::new(mid.x, mid.y - 0.25),
+                    ];
+                    if probes.iter().any(|p| coverage(ref_layer, *p)) {
+                        continue;
+                    }
+                    voids_total += 1;
+                    if items_out.len() >= 40 {
+                        continue;
+                    }
+                    let layer_name = board.layer_name(t.layer).unwrap_or("?");
+                    let ref_name = board.layer_name(ref_layer).unwrap_or("?");
+                    items_out.push(format!(
+                        "track {} (net {}) on {} crosses a reference-plane void on {} near ({:.2}, {:.2})",
+                        t.id, t.net, layer_name, ref_name, mid.x, mid.y
+                    ));
+                }
+            }
+        }
+        let ok = items_out.is_empty();
+        checks.push(DrcCheck {
+            name: "reference_plane".into(),
+            ok,
+            detail: if copper_count < 4 || inner_planes.is_empty() {
+                "no inner reference-plane fills (2-layer or plane-less stackup)".into()
+            } else if ok {
+                format!("{checked_segments} outer-layer track segment(s) have continuous reference plane beneath")
+            } else {
+                format!(
+                    "{voids_total} outer-layer track segment(s) cross reference-plane voids ({checked_segments} checked, first {} shown)",
+                    items_out.len()
                 )
             },
             items: items_out,

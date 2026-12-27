@@ -107,7 +107,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   nets/reference; MCP `seda_route` accepts `joint`, `place_candidates`, `refine`,
   `place_iterations`, `incremental`, `nets`, `footprint`.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.34`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.35`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -446,6 +446,14 @@ placement/rotation/side/lock; `board add-track`, `board add-via`, `board add-zon
   pockets in dense areas (KiCad island-removal cleans these), so only islands >= 1.0 mm? are
   flagged; the detail shows connected regions and ignored tiny pockets. Unassigned (empty-net)
   zones are skipped.
+- `starved_thermal` ? same-net plated through-hole pads inside a zone fill must have at
+  least 2 of the 4 thermal-relief spokes connected to the pour (sampled inside the thermal
+  gap along ?X/?Y from the pad with rotation-aware half extents; zone polygon membership and
+  clearance ring modeled). Reports each pad/layer with the connected directions.
+- `reference_plane` ? on 4+ layer boards with inner-layer zone fills, every outer-layer track
+  segment midpoint must be referenced by copper on the adjacent inner plane (5 probes within
+  ~0.25 mm); wide reference-plane voids are reported with net, layers and location. Boards
+  with no inner plane fills (e.g. 2-layer) pass with `no inner reference-plane fills`.
 - `dangling_tracks` — stub detection for tracks with a non-empty net: both polyline endpoints
   must touch same-net copper on the track layer — a pad (circle/polygon overlap with half track
   width), a via spanning the layer, another track segment (or a non-adjacent own segment), or a
@@ -865,12 +873,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.34, build 34)
-cargo test --workspace       # 80 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.35, build 35)
+cargo test --workspace       # 82 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 34 = `0.1.34`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 35 = `0.1.35`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -905,6 +913,20 @@ cargo test --workspace       # 80 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.35 (build 35) starved-thermal + reference-plane DRC validation:**
+  `cargo test --workspace` 82 tests pass (new CAD tests
+  `drc_starved_thermal_flags_pad_with_three_blocked_spokes` and
+  `drc_reference_plane_flags_outer_track_over_inner_plane_void`).
+  - `starved_thermal`: AF1400X P3 1.0.2 board-only re-import passes with 4 plated THT pad
+    thermal connections having >= 2 spokes; the fixture with 3 blocked spokes fails for
+    `J1.1`.
+  - `reference_plane`: a 4-layer fixture with an In1 GND plane and an F.Cu track passes
+    when covered; adding a wide In1 keepout under the track fails with
+    `reference-plane void on In1.Cu`. On the AF1400X hybrid-routed board this check reports
+    **511 of 1494 outer-layer track segments** crossing reference-plane voids on In1/In2
+    (first 40 shown), reflecting inner-layer signal routing cutting the GND/+3V3 planes; the
+    other failing board-only checks remain the 6 intended connector/switch courtyard
+    overhangs and the isolated `+3V3` In2.Cu island (~1.25 mm?).
 - **v0.1.34 (build 34) pad shape accuracy + isolated-copper DRC validation:**
   `cargo test --workspace` 80 tests pass (new core `pad_shape_polygon_models_oval_and_roundrect_corners`
   test; new CAD `drc_detects_isolated_zone_copper_island` test).
@@ -1280,7 +1302,7 @@ cargo test --workspace       # 80 tests
   id and value only (not pad geometry/rotation of stale board snapshots); run `board sync`
   after library footprint changes. Edge-clearance checks use polygon/segment distances to the
   outline and cutouts; `pad_annular_ring` uses the minimum pad dimension for non-circular
-  through-hole pads and skips NPTH/SMD pads; pad clearance/zone geometry now models oval (stadium) and roundrect (corner radius ratio, stored from KiCad `roundrect_rratio` and written back) polygons instead of treating them as plain rectangles, while custom pads remain bounding-box approximations and scanline zone fill still does not remove sub-cell copper islands (see `isolated_copper` threshold); `hole_to_board_edge` checks hole center distance to
+  through-hole pads and skips NPTH/SMD pads; pad clearance/zone geometry now models oval (stadium) and roundrect (corner radius ratio, stored from KiCad `roundrect_rratio` and written back) polygons instead of treating them as plain rectangles, while custom pads remain bounding-box approximations and scanline zone fill still does not remove sub-cell copper islands (see `isolated_copper` threshold); `reference_plane` is a geometric midpoint/probe check (no current/return-path or impedance modeling), and `starved_thermal` samples the four cardinal spoke corridors of the native cross-spoke fill; `hole_to_board_edge` checks hole center distance to
   the nearest outline/cutout edge minus drill radius (no plated-slot support). `dangling_tracks`
   is endpoint-only (mid-track gaps are caught by clearance/connectivity); intentional stubs
   can be suppressed with audited DRC waivers (recorded in the report `waived` list), but

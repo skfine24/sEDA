@@ -1369,3 +1369,32 @@
   zone fill still uses the 0.25 mm scanline engine without island removal (isolated_copper
   threshold 1.0 mm^2 avoids tiny-pocket noise); starved-thermal, reference-plane continuity
   and impedance/stackup checks remain future work.
+
+
+## 2026-12-28 ? Build 35 (v0.1.35): starved-thermal + reference-plane continuity DRC checks
+
+- **Version:** `0.1.35` (build 35).
+- **Summary:**
+  - `ZoneFillLayer` now carries the zone clearance and polygon outline.
+  - New native DRC `starved_thermal`: for same-net plated THT pads whose center lies inside
+    a zone polygon on a filled layer, samples the 4 cardinal thermal-spoke corridors inside
+    the thermal clearance gap (rotation-aware pad half extents, netclass/zone clearance) and
+    requires >= 2 connected spokes; reports pad/layer with connected directions.
+  - New native DRC `reference_plane`: on 4+ layer boards with inner-layer non-empty-net zone
+    fills, each outer-layer track segment midpoint is probed (5 points within ~0.25 mm) on
+    the adjacent inner plane; wide voids (no plane fill under any probe) are reported with
+    net/layers/location (first 40 shown, total count in detail).
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cad/src/drc.rs`, `crates/seda-cad/tests/cad.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 82 tests pass (new starved-thermal and reference-plane CAD
+    tests).
+  - AF1400X P3 1.0.2 board-only re-import native DRC: `starved_thermal` passes (4 plated THT
+    pads); `reference_plane` flags 511/1494 outer-layer track segments over In1/In2 plane
+    voids (first 40 shown) because inner-layer signal routing cuts the planes; unchanged
+    findings: 6 intended courtyard overhangs, 1 isolated `+3V3` In2.Cu island (~1.25 mm^2).
+- **Known limitations:** reference-plane check is geometric only (outer-layer midpoint probes,
+  no differential/return-current analysis, impedance, stackup dielectric or length matching);
+  inner-layer tracks are not checked against opposite planes; starved-thermal approximates
+  rotated pad extent by bounding half-extents and uses native cross-spoke fill semantics;
+  native zone fill still has no island removal and no per-pad spoke-angle/width settings.

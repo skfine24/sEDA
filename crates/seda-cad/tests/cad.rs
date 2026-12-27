@@ -983,3 +983,92 @@ fn drc_detects_isolated_zone_copper_island() {
     let iso = report.checks.iter().find(|c| c.name == "isolated_copper").unwrap();
     assert!(iso.ok, "connected zone must pass: {} {:?}", iso.detail, iso.items);
 }
+
+#[test]
+fn drc_starved_thermal_flags_pad_with_three_blocked_spokes() {
+    let lib = Library::builtin();
+    let mut project = two_connector_project(&lib);
+    sync_board(&mut project, &lib);
+    move_footprint(&mut project, "J1", Some(10.0), Some(10.0), Some(0.0), None, None).unwrap();
+    move_footprint(&mut project, "J2", Some(30.0), Some(10.0), Some(0.0), None, None).unwrap();
+    add_zone(
+        &mut project,
+        "N1",
+        vec!["F.Cu".into()],
+        false,
+        Some(0.3),
+        vec![Point2::new(2.0, 2.0), Point2::new(58.0, 2.0), Point2::new(58.0, 38.0), Point2::new(2.0, 38.0)],
+    )
+    .unwrap();
+    let check = |p: &Project| {
+        run_drc(p, &lib).checks.into_iter().find(|c| c.name == "starved_thermal").unwrap()
+    };
+    let c = check(&project);
+    assert!(c.ok, "unblocked thermal should pass: {} {:?}", c.detail, c.items);
+
+    let pads = collect_pads(&project, &lib);
+    let p1 = pads.iter().find(|p| p.reference == "J1" && p.number == "1").unwrap();
+    let (cx, cy) = (p1.center.x, p1.center.y);
+    // Block east (+X), west (-X) and north (-Y) thermal spokes; leave south (+Y) open.
+    for rect in [
+        vec![Point2::new(cx + 0.15, cy - 0.8), Point2::new(cx + 4.0, cy - 0.8), Point2::new(cx + 4.0, cy + 0.8), Point2::new(cx + 0.15, cy + 0.8)],
+        vec![Point2::new(cx - 4.0, cy - 0.8), Point2::new(cx - 0.15, cy - 0.8), Point2::new(cx - 0.15, cy + 0.8), Point2::new(cx - 4.0, cy + 0.8)],
+        vec![Point2::new(cx - 0.8, cy - 4.0), Point2::new(cx + 0.8, cy - 4.0), Point2::new(cx + 0.8, cy - 0.15), Point2::new(cx - 0.8, cy - 0.15)],
+    ] {
+        add_zone(&mut project, "", vec!["F.Cu".into()], true, None, rect).unwrap();
+    }
+    let c = check(&project);
+    assert!(!c.ok, "blocked spokes must fail: {} {:?}", c.detail, c.items);
+    assert!(
+        c.items.iter().any(|i| i.contains("pad J1.1") && i.contains("thermal spoke")),
+        "{:?}",
+        c.items
+    );
+}
+
+#[test]
+fn drc_reference_plane_flags_outer_track_over_inner_plane_void() {
+    let lib = Library::builtin();
+    let mut project = two_connector_project(&lib);
+    seda_cad::set_copper_layers(&mut project, 4).unwrap();
+    sync_board(&mut project, &lib);
+    add_zone(
+        &mut project,
+        "GND",
+        vec!["In1.Cu".into()],
+        false,
+        Some(0.3),
+        vec![Point2::new(1.0, 1.0), Point2::new(59.0, 1.0), Point2::new(59.0, 39.0), Point2::new(1.0, 39.0)],
+    )
+    .unwrap();
+    add_track(
+        &mut project,
+        "N1",
+        "F.Cu",
+        Some(0.2),
+        vec![Point2::new(20.0, 30.0), Point2::new(40.0, 30.0)],
+    )
+    .unwrap();
+    let check = |p: &Project| {
+        run_drc(p, &lib).checks.into_iter().find(|c| c.name == "reference_plane").unwrap()
+    };
+    let c = check(&project);
+    assert!(c.ok, "continuous In1 plane should pass: {} {:?}", c.detail, c.items);
+    // Carve a wide In1 keepout under the middle of the F.Cu track.
+    add_zone(
+        &mut project,
+        "",
+        vec!["In1.Cu".into()],
+        true,
+        None,
+        vec![Point2::new(25.0, 25.0), Point2::new(35.0, 25.0), Point2::new(35.0, 35.0), Point2::new(25.0, 35.0)],
+    )
+    .unwrap();
+    let c = check(&project);
+    assert!(!c.ok, "track over plane void must fail: {} {:?}", c.detail, c.items);
+    assert!(
+        c.items.iter().any(|i| i.contains("reference-plane void on In1.Cu") && i.contains("(net N1)")),
+        "{:?}",
+        c.items
+    );
+}
