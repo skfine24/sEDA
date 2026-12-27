@@ -745,3 +745,135 @@ fn drc_board_edge_pad_hole_and_annular_ring_checks() {
         ring1.items
     );
 }
+
+#[test]
+fn drc_net_length_and_diff_pair_skew_limits() {
+    let lib = Library::builtin();
+    let mut project = two_connector_project(&lib);
+    // Rename the signal to USB_DP and add USB_DM on the second pins.
+    for lbl in project.schematic.labels.iter_mut() {
+        if lbl.name == "N1" {
+            lbl.name = "USB_DP".into();
+        }
+    }
+    project.schematic.no_connects.clear();
+    add_label(&mut project, &lib, "USB_DM", "J1.2");
+    add_label(&mut project, &lib, "USB_DM", "J2.2");
+    sync_board(&mut project, &lib);
+    move_footprint(&mut project, "J1", Some(15.0), Some(15.0), Some(0.0), None, Some(true)).unwrap();
+    move_footprint(&mut project, "J2", Some(35.0), Some(15.0), Some(0.0), None, Some(true)).unwrap();
+    let pads = collect_pads(&project, &lib);
+    let center = |r: &str, n: &str| {
+        let p = pads.iter().find(|p| p.reference == r && p.number == n).unwrap();
+        (p.center, p.width, p.height)
+    };
+    let (a1, _, _) = center("J1", "1");
+    let (b1, _, _) = center("J2", "1");
+    let (a2, _, _) = center("J1", "2");
+    let (b2, _, _) = center("J2", "2");
+    // USB_DP: straight ~20 mm. USB_DM: detour ~2.5 mm longer.
+    add_track(&mut project, "USB_DP", "F.Cu", Some(0.2), vec![a1, b1]).unwrap();
+    let up = Point2::new((a2.x + b2.x) / 2.0, a2.y - 4.0);
+    add_track(&mut project, "USB_DM", "F.Cu", Some(0.2), vec![a2, up, b2]).unwrap();
+    let report = run_drc(&project, &lib);
+    let net_len = report.checks.iter().find(|c| c.name == "net_length").unwrap();
+    assert!(net_len.ok, "no length limits configured: {}", net_len.detail);
+    let diff = report.checks.iter().find(|c| c.name == "diff_pair").unwrap();
+    assert!(diff.ok);
+    assert!(diff.detail.contains("no max_skew_mm"), "{}", diff.detail);
+
+    // Configure limits on a USB wildcard class.
+    project.netclasses.push(seda_core::NetClass {
+        name: "USB".into(),
+        clearance: 0.15,
+        width: 0.2,
+        via_diameter: 0.45,
+        via_drill: 0.25,
+        nets: Vec::new(),
+        patterns: vec!["USB_*".into()],
+        max_length_mm: Some(5.0),
+        max_skew_mm: Some(0.5),
+    });
+    let report = run_drc(&project, &lib);
+    let net_len = report.checks.iter().find(|c| c.name == "net_length").unwrap();
+    assert!(!net_len.ok);
+    assert!(net_len.items.iter().any(|i| i.contains("USB_DP") && i.contains("max_length_mm")));
+    let diff = report.checks.iter().find(|c| c.name == "diff_pair").unwrap();
+    assert!(!diff.ok);
+    assert!(diff.items.iter().any(|i| i.contains("pair USB_DP/USB_DM")), "{:?}", diff.items);
+    // Relaxing limits clears both checks.
+    for c in project.netclasses.iter_mut() {
+        if c.name == "USB" {
+            c.max_length_mm = None;
+            c.max_skew_mm = Some(50.0);
+        }
+    }
+    let report = run_drc(&project, &lib);
+    assert!(report.checks.iter().find(|c| c.name == "net_length").unwrap().ok);
+    let diff = report.checks.iter().find(|c| c.name == "diff_pair").unwrap();
+    assert!(diff.ok);
+    assert!(diff.detail.contains("1 of 1 candidate pair(s)"));
+}
+
+#[test]
+fn drc_solder_mask_web_check_is_opt_in() {
+    let lib = Library::builtin();
+    let mut project = two_connector_project(&lib);
+    sync_board(&mut project, &lib);
+    // Replace J2 with two closely spaced SMD pads on different nets (0.5 mm gap).
+    let fp = project
+        .board
+        .footprints
+        .iter_mut()
+        .find(|f| f.reference == "J2")
+        .unwrap();
+    fp.reference = "U9".into();
+    fp.pads = vec![
+        seda_core::BoardPad {
+            number: "1".into(),
+            name: String::new(),
+            x: -0.75,
+            y: 0.0,
+            width: 1.0,
+            height: 1.0,
+            shape: seda_core::PadShape::Rect,
+            smd: true,
+            drill_mm: 0.0,
+            plated: true,
+            layers: vec![0],
+            rotation: 0.0,
+            net: Some("A".into()),
+        },
+        seda_core::BoardPad {
+            number: "2".into(),
+            name: String::new(),
+            x: 0.75,
+            y: 0.0,
+            width: 1.0,
+            height: 1.0,
+            shape: seda_core::PadShape::Rect,
+            smd: true,
+            drill_mm: 0.0,
+            plated: true,
+            layers: vec![0],
+            rotation: 0.0,
+            net: Some("B".into()),
+        },
+    ];
+    let check = |p: &Project| {
+        run_drc(p, &lib)
+            .checks
+            .into_iter()
+            .find(|c| c.name == "solder_mask_web")
+            .unwrap()
+    };
+    let c = check(&project);
+    assert!(c.ok, "default 0 disables the check");
+    assert!(c.detail.contains("disabled"));
+    project.design_rules.solder_mask_web_mm = 0.6;
+    let c = check(&project);
+    assert!(!c.ok);
+    assert!(c.items.iter().any(|i| i.contains("U9.1") && i.contains("U9.2")), "{:?}", c.items);
+    project.design_rules.solder_mask_web_mm = 0.4;
+    assert!(check(&project).ok);
+}

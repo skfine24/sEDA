@@ -1254,6 +1254,9 @@ pub fn apply_kicad_pro(project: &mut Project, pro_text: &str, report: &mut Kicad
         if let Some(v) = num("min_text_thickness") {
             r.min_text_thickness = v;
         }
+        if let Some(v) = num("solder_mask_min_width") {
+            r.solder_mask_web_mm = v;
+        }
         // KiCad has separate hole-to-hole and hole-to-copper clearances; sEDA's
         // `hole_clearance` drives both, so keep the stricter value when importing.
         if let Some(v) = num("min_hole_to_hole") {

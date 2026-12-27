@@ -1465,6 +1465,221 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
         });
     }
 
+    // 11. Net length limits (netclass `max_length_mm`) and differential-pair skew
+    //     (`max_skew_mm` on `_P`/`_N` or `+`/`-` pairs).
+    {
+        let mut lengths: BTreeMap<String, f64> = BTreeMap::new();
+        for t in &board.tracks {
+            if t.net.is_empty() {
+                continue;
+            }
+            let len: f64 = t.segments().iter().map(|(a, b)| dist(*a, *b)).sum();
+            *lengths.entry(t.net.clone()).or_insert(0.0) += len;
+        }
+        let pads = collect_pads(project, library);
+        let mut copper_nets: BTreeSet<String> = lengths.keys().cloned().collect();
+        for p in &pads {
+            if !p.net.is_empty() && !p.layers.is_empty() {
+                copper_nets.insert(p.net.clone());
+            }
+        }
+        for v in &board.vias {
+            if !v.net.is_empty() {
+                copper_nets.insert(v.net.clone());
+            }
+        }
+
+        let mut items_out: Vec<String> = Vec::new();
+        let mut limited_classes = 0usize;
+        for c in &project.netclasses {
+            let Some(limit) = c.max_length_mm else { continue };
+            limited_classes += 1;
+            let mut nets: Vec<&String> = lengths
+                .keys()
+                .filter(|n| project.netclass_for(n).name == c.name)
+                .collect();
+            nets.sort();
+            for net in nets {
+                let len = lengths.get(net).copied().unwrap_or(0.0);
+                if len > limit + 1e-6 {
+                    items_out.push(format!(
+                        "net {net} routed length {len:.3} mm exceeds netclass '{}' max_length_mm {limit:.3} mm",
+                        c.name
+                    ));
+                }
+            }
+        }
+        let ok = items_out.is_empty();
+        checks.push(DrcCheck {
+            name: "net_length".into(),
+            ok,
+            detail: if limited_classes == 0 {
+                format!(
+                    "no max_length_mm limits configured ({} routed net(s) measured from track segments)",
+                    lengths.len()
+                )
+            } else if ok {
+                format!(
+                    "{} routed net(s) within {} class max_length_mm limit(s) ({} net(s) with track length)",
+                    lengths.len(),
+                    limited_classes,
+                    lengths.len()
+                )
+            } else {
+                format!("{} net length violation(s)", items_out.len())
+            },
+            items: items_out,
+        });
+
+        // Differential pairs by conventional suffixes.
+        let mut pairs: Vec<(String, String)> = Vec::new();
+        for net in &copper_nets {
+            let partner = if let Some(base) = net.strip_suffix("_P") {
+                Some(format!("{base}_N"))
+            } else if let Some(base) = net.strip_suffix("_DP") {
+                Some(format!("{base}_DM"))
+            } else if let Some(base) = net.strip_suffix('+') {
+                Some(format!("{base}-"))
+            } else {
+                None
+            };
+            if let Some(pn) = partner {
+                if copper_nets.contains(&pn) {
+                    pairs.push((net.clone(), pn));
+                }
+            }
+        }
+        pairs.sort();
+        let mut pair_items: Vec<String> = Vec::new();
+        let mut checked = 0usize;
+        let mut max_skew = 0.0f64;
+        for (pnet, nnet) in &pairs {
+            let cp = project.netclass_for(pnet);
+            let cn = project.netclass_for(nnet);
+            let limit = match (cp.max_skew_mm, cn.max_skew_mm) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (Some(a), None) => Some(a),
+                (None, Some(b)) => Some(b),
+                (None, None) => None,
+            };
+            let Some(limit) = limit else { continue };
+            checked += 1;
+            let lp = lengths.get(pnet).copied().unwrap_or(0.0);
+            let ln = lengths.get(nnet).copied().unwrap_or(0.0);
+            let skew = (lp - ln).abs();
+            max_skew = max_skew.max(skew);
+            if skew > limit + 1e-6 {
+                pair_items.push(format!(
+                    "pair {pnet}/{nnet}: routed length skew {skew:.3} mm exceeds max_skew_mm {limit:.3} mm ({pnet} {lp:.3} mm, {nnet} {ln:.3} mm)"
+                ));
+            }
+        }
+        let ok = pair_items.is_empty();
+        checks.push(DrcCheck {
+            name: "diff_pair".into(),
+            ok,
+            detail: if checked == 0 {
+                format!(
+                    "no max_skew_mm limits configured ({} candidate pair(s) detected by `_P/_N`, `_DP/_DM` or `+/-` names)",
+                    pairs.len()
+                )
+            } else if ok {
+                format!(
+                    "{checked} of {} candidate pair(s) checked against max_skew_mm; max skew {max_skew:.3} mm",
+                    pairs.len()
+                )
+            } else {
+                format!("{} diff-pair skew violation(s)", pair_items.len())
+            },
+            items: pair_items,
+        });
+    }
+
+    // 12. Solder-mask web between different-net pads on the same outer side.
+    {
+        let mut items_out: Vec<String> = Vec::new();
+        let rule = project.design_rules.solder_mask_web_mm;
+        if rule > 0.0 {
+            let pads = collect_pads(project, library);
+            let top = 0usize;
+            let bottom = project.board.copper_count().saturating_sub(1);
+            let shapes: Vec<Shape> = pads
+                .iter()
+                .map(|p| {
+                    if p.is_circle {
+                        Shape::Circle {
+                            c: p.center,
+                            r: p.radius,
+                        }
+                    } else {
+                        Shape::Poly {
+                            pts: p.polygon.clone(),
+                        }
+                    }
+                })
+                .collect();
+            let bboxes: Vec<[f64; 4]> = shapes.iter().map(shape_bbox).collect();
+            let n = pads.len();
+            for i in 0..n {
+                let a = &pads[i];
+                if a.layers.is_empty() || a.polygon.len() < 3 && !a.is_circle {
+                    continue;
+                }
+                for j in (i + 1)..n {
+                    let b = &pads[j];
+                    if b.layers.is_empty() {
+                        continue;
+                    }
+                    // Only pads with mask openings (copper pads) on a shared outer side.
+                    let shared_side = (a.layers.contains(&top) && b.layers.contains(&top))
+                        || (a.layers.contains(&bottom) && b.layers.contains(&bottom));
+                    if !shared_side {
+                        continue;
+                    }
+                    if a.net == b.net {
+                        continue;
+                    }
+                    if !bbox_intersects(bboxes[i], bboxes[j], rule + 0.01) {
+                        continue;
+                    }
+                    let gap = shape_distance(&shapes[i], &shapes[j]);
+                    if gap < rule - 1e-6 {
+                        items_out.push(format!(
+                            "pads {}.{} (net {}) and {}.{} (net {}): solder-mask web {:.3} mm < required {:.3} mm",
+                            a.reference,
+                            a.number,
+                            if a.net.is_empty() { "<no net>" } else { &a.net },
+                            b.reference,
+                            b.number,
+                            if b.net.is_empty() { "<no net>" } else { &b.net },
+                            gap.max(0.0),
+                            rule
+                        ));
+                        if items_out.len() >= 60 {
+                            break;
+                        }
+                    }
+                }
+                if items_out.len() >= 60 {
+                    break;
+                }
+            }
+        }
+        let ok = items_out.is_empty();
+        checks.push(DrcCheck {
+            name: "solder_mask_web".into(),
+            ok,
+            detail: if rule <= 0.0 {
+                "disabled (solder_mask_web_mm = 0)".into()
+            } else if ok {
+                format!("different-net outer pads respect solder-mask web {rule:.3} mm")
+            } else {
+                format!("{} solder-mask web violation(s)", items_out.len())
+            },
+            items: items_out,
+        });
+    }
+
     // Apply audited DRC waivers: matching items are removed from checks, recorded in
     // `waived`, and a check whose items are all waived becomes passing.
     let mut waived: Vec<DrcWaivedItem> = Vec::new();

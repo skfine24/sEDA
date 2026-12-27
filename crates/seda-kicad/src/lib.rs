@@ -560,6 +560,7 @@ pub fn write_kicad_pro(project: &Project, path: &Path, stem: &str) -> Result<(),
                     "min_via_annular_width": project.design_rules.min_annular_ring,
                     "min_text_height": project.design_rules.min_text_height,
                     "min_text_thickness": project.design_rules.min_text_thickness,
+                    "solder_mask_min_width": project.design_rules.solder_mask_web_mm,
                     "min_silk_clearance": 0.0,
                     "min_resolved_spokes": 2
                 }

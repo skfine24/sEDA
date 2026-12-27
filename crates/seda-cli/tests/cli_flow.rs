@@ -2218,7 +2218,28 @@ fn kicad_import_cli_and_netclass_pattern_cli() {
         .unwrap();
     assert_eq!(motor["width"], 1.0);
     assert_eq!(motor["patterns"], json!(["MOTOR[1-4]", "M[1-4]_SRC"]));
-    // The saved .kicad_pro mirror carries KiCad-compatible patterns and assignments.
+    // Length/skew limits and solder-mask web rule are accepted from the CLI.
+    let (code, usb, _) = run(
+        Some(&dest),
+        &[
+            "board",
+            "netclass",
+            "set",
+            "USB",
+            "--max-length",
+            "40",
+            "--max-skew",
+            "0.5",
+        ],
+    );
+    assert_eq!(code, 0);
+    assert_eq!(usb["netclass"]["max_length_mm"], 40.0);
+    assert_eq!(usb["netclass"]["max_skew_mm"], 0.5);
+    assert_eq!(usb["netclass"]["patterns"], json!(["USB_*"]));
+    let (code, rules, _) = run(Some(&dest), &["board", "rules", "--solder-mask-web", "0.1"]);
+    assert_eq!(code, 0);
+    assert_eq!(rules["design_rules"]["solder_mask_web_mm"], 0.1);
+    // Stored .kicad_pro mirror carries KiCad-compatible patterns and assignments.
     let pro: Value =
         serde_json::from_str(&std::fs::read_to_string(dest.join("mini.kicad_pro")).unwrap()).unwrap();
     let pats = pro["net_settings"]["netclass_patterns"].as_array().unwrap();

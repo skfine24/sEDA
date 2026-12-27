@@ -898,6 +898,12 @@ pub struct NetClass {
     /// Patterns are evaluated in class order after explicit `nets` assignments.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub patterns: Vec<String>,
+    /// Optional maximum total track length for nets in this class (mm); enforced by DRC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_length_mm: Option<f64>,
+    /// Optional maximum routed length skew between `_P`/`_N` (or `+`/`-`) pair nets (mm).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_skew_mm: Option<f64>,
 }
 
 impl Default for NetClass {
@@ -910,6 +916,8 @@ impl Default for NetClass {
             via_drill: 0.4,
             nets: Vec::new(),
             patterns: Vec::new(),
+            max_length_mm: None,
+            max_skew_mm: None,
         }
     }
 }
@@ -937,6 +945,10 @@ pub struct DesignRules {
     /// Minimum silkscreen text stroke thickness (mm), mirrored to `min_text_thickness`.
     #[serde(default = "default_min_text_thickness")]
     pub min_text_thickness: f64,
+    /// Minimum solder-mask web between different-net pads on the same outer side (mm).
+    /// 0 disables the check (solder mask web DRC).
+    #[serde(default)]
+    pub solder_mask_web_mm: f64,
 }
 
 fn default_min_text_height() -> f64 {
@@ -959,6 +971,7 @@ impl Default for DesignRules {
             hole_to_board_edge: default_hole_to_board_edge(),
             min_text_height: default_min_text_height(),
             min_text_thickness: default_min_text_thickness(),
+            solder_mask_web_mm: 0.0,
         }
     }
 }

@@ -109,6 +109,8 @@ fn wildcard_patterns_and_netclass_resolution() {
         via_drill: 0.25,
         nets: vec!["VBUS".into()],
         patterns: vec!["USB_*".into(), "CC[12]".into()],
+        max_length_mm: None,
+        max_skew_mm: None,
     });
     assert_eq!(p.netclass_for("USB_DP").name, "USB");
     assert_eq!(p.netclass_for("CC2").name, "USB");

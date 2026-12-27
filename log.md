@@ -1111,3 +1111,43 @@
   not read back (KiCad refill required), arcs/flattened and back-side text mirroring not
   preserved; imported board exports simplified footprints so KiCad emits library-mismatch
   warnings.
+
+
+## 2026-12-27 ? Build 29 (v0.1.29): DRC parity checks ? net length, diff-pair skew, solder-mask web
+
+- **Version:** `0.1.29` (build 29).
+- **Summary:**
+  - Native DRC gains three checks (all opt-in so previous projects keep their result):
+    - `net_length`: sums routed track length per net and compares against the matching
+      netclass `max_length_mm`.
+    - `diff_pair`: detects `_P`/`_N`, `_DP`/`_DM` and `+`/`-` pair nets in copper and compares
+      length skew against the stricter `max_skew_mm` of the pair's netclasses.
+    - `solder_mask_web`: minimum gap between different-net pads sharing an outer side against
+      `design_rules.solder_mask_web_mm` (0 = disabled).
+  - Model: `NetClass.max_length_mm` / `max_skew_mm` (optional, native schema), `DesignRules`
+    gains `solder_mask_web_mm` plus `min_text_height`/`min_text_thickness` (written to and
+    read from `.kicad_pro` as `min_text_height`, `min_text_thickness`,
+    `solder_mask_min_width`).
+  - CLI/HTTP/MCP/AI: `board netclass set --max-length --max-skew`; `board rules
+    --solder-mask-web`; `set_netclass` accepts `max_length_mm`/`max_skew_mm`; `update_rules`
+    accepts `solder_mask_web_mm`, `min_text_height`, `min_text_thickness` (11 rule fields);
+    AI edit-action description updated.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-core/src/model.rs`, `crates/seda-core/tests/core_basic.rs`,
+  `crates/seda-cad/src/drc.rs`, `crates/seda-cad/tests/cad.rs`,
+  `crates/seda-cli/src/netclass.rs`, `crates/seda-cli/src/main.rs`,
+  `crates/seda-cli/src/actions.rs`, `crates/seda-cli/src/serve.rs`,
+  `crates/seda-cli/src/ai.rs`, `crates/seda-cli/tests/cli_flow.rs`,
+  `crates/seda-kicad/src/import.rs`, `crates/seda-kicad/src/lib.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 73 tests pass. New CAD tests cover `net_length` violation/clear,
+    `diff_pair` skew violation for `USB_DP`/`USB_DM` with wildcard class limits, and opt-in
+    `solder_mask_web` (0 disabled, 0.6 mm flags a 0.5 mm gap, 0.4 mm passes).
+  - CLI test confirms `--max-length 40 --max-skew 0.5` store 40/0.5 on the imported `USB`
+    class and `board rules --solder-mask-web 0.1` updates rules.
+- **Known limitations:** net length excludes via barrel length and zone pours; diff-pair
+  detection is name-based (`_P/_N`, `_DP/_DM`, `+/-`) and uses track-length skew only (no
+  phase/uncoupled-length or impedance checks); solder-mask web uses pad copper geometry
+  (mask expansion not modeled) and pad pairs only (not vias/tracks); reference-plane,
+  starved-thermal, isolated-copper and KiCad custom-rule (.kicad_dru) parity remain future
+  work.

@@ -56,7 +56,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   checksums, plus two upload-ready archives: `gerbers.zip` (flat Gerber/Excellon files for the
   fab) and `package.zip` (every listed file + manifest, for archiving/hand-off).
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.28`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.29`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -166,7 +166,7 @@ blinky/
 | Library | `lib list [--query]`, `lib search <q>`, `lib show <id>`, `lib lint [--part id]`, `lib add <part.json>` |
 | Schematic | `sch describe`, `sch pins [--ref R]`, `sch add-part`, `sch connect --from A.1 --to B.2`, `sch wire --points "x,y;..."`, `sch add-label --name N --at x,y \| --at-pin R.1 --kind local\|global\|power`, `sch add-junction`, `sch add-nc`, `sch move`, `sch set`, `sch render --out file.svg`, `sch pdf --out file.pdf` (A4 landscape) |
 | Checks/derived | `erc`, `netlist`, `bom [--format json\|csv\|md\|xlsx\|jlc] [--out file] [--require-verified]` (xlsx defaults to `out/bom.xlsx`; jlc to `out/bom_jlc.csv` in MCP), `pos [--out file] [--format detailed\|jlc] [--smd-only]` (omitting `--out` prints CSV) |
-| PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board rules [--min-track-width M] [--min-clearance M] [--min-via-diameter M] [--min-via-drill M] [--hole-clearance M] [--copper-edge-clearance M] [--min-annular-ring M] [--hole-to-board-edge M]` (show/update DRC rules), `board waiver list \| add --check C --contains S [--reason R] \| remove ID` (audited DRC waivers), `board netclass list \| set NAME [--width --clearance --via-diameter --via-drill --nets "A,B" --patterns "USB_*,CC[12]"] \| remove NAME` (netclass management; nets are assigned exclusively, wildcard patterns are matched in class order after explicit nets, and Default cannot be removed), `board stats` (design-quality metrics, net lengths, layer usage, DRC summary), `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board set REF [--value V] [--mpn M]` (value mirrors to the schematic symbol), `board remove-footprint REF` (locked footprints must be unlocked), `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf` |
+| PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board rules [--min-track-width M] [--min-clearance M] [--min-via-diameter M] [--min-via-drill M] [--hole-clearance M] [--copper-edge-clearance M] [--min-annular-ring M] [--hole-to-board-edge M]` (show/update DRC rules), `board waiver list \| add --check C --contains S [--reason R] \| remove ID` (audited DRC waivers), `board netclass list \| set NAME [--width --clearance --via-diameter --via-drill --nets "A,B" --patterns "USB_*,CC[12]" --max-length MM --max-skew MM] \| remove NAME` (netclass management; nets are assigned exclusively, wildcard patterns are matched in class order after explicit nets, optional max-length/skew limits are DRC-enforced, and Default cannot be removed), `board stats` (design-quality metrics, net lengths, layer usage, DRC summary), `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board set REF [--value V] [--mpn M]` (value mirrors to the schematic symbol), `board remove-footprint REF` (locked footprints must be unlocked), `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf` |
 | Skills | `skill list`, `skill show <id>`, `skill add <file>`, `skill apply <id>`, `skill disable <id>`, `skill remove <id>`, `skill check` |
 | Routing | `route [--optimize] [--place] [--grid] [--passes] [--attempts] [--seed] [--via-cost] [--via-costs] [--net-weight NET=W] [--neck-down-width] [--auto-neck-down] [--objective] [--neck-caps] [--spcb PATH] [--drc]` |
 | Export | `gerber [--out DIR] [--zone-step MM]` (Gerber + Excellon, copper zone fill), `package [--out DIR] [--zone-step MM]` (complete manufacturing package: gerbers, BOM/CPL, PDFs, PNGs, `manifest.json`, `gerbers.zip`, `package.zip`), `sch render`, `board render` (SVG) |
@@ -395,10 +395,20 @@ placement/rotation/side/lock; `board add-track`, `board add-via`, `board add-zon
   `design_rules.hole_to_board_edge` (default 0.3 mm) from outline and cutout edges; holes
   outside the outline or inside a cutout are reported.
 
+- `net_length` ? total routed track length per net (polyline segments) against netclass
+  `max_length_mm`; passes with `no max_length_mm limits configured` when unset.
+- `diff_pair` ? length skew between `_P`/`_N`, `_DP`/`_DM` or `+`/`-` pair nets present in
+  copper against the stricter `max_skew_mm` of the pair's netclasses; passes with
+  `no max_skew_mm limits configured` (and lists candidate pairs) when unset. Via barrel length
+  is not included in the measured length.
+- `solder_mask_web` ? minimum gap between different-net pads sharing an outer side against
+  `design_rules.solder_mask_web_mm` (default 0 = disabled); checks pad polygon/circle distance
+  (our solder-mask openings equal pad copper, mask expansion is not modeled).
+
 DRC rules can be inspected or tuned without editing JSON by hand:
 `seda --project <dir> board rules` prints `design_rules`; pass any of `--min-track-width`,
 `--min-clearance`, `--min-via-diameter`, `--min-via-drill`, `--hole-clearance`,
-`--copper-edge-clearance`, `--min-annular-ring`, `--hole-to-board-edge` to update and save
+`--copper-edge-clearance`, `--min-annular-ring`, `--hole-to-board-edge`, `--solder-mask-web` to update and save
 (negative/non-finite values rejected). MCP `seda_board_rules` exposes the same read/update
 operation; older project files without `hole_to_board_edge` load with the 0.3 mm default.
 
@@ -784,12 +794,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.28, build 28)
-cargo test --workspace       # 71 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.29, build 29)
+cargo test --workspace       # 73 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 28 = `0.1.28`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 29 = `0.1.29`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -824,6 +834,14 @@ cargo test --workspace       # 71 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.29 (build 29) DRC parity checks (net length, diff-pair skew, solder-mask web):**
+  `cargo test --workspace` 73 tests pass (2 new CAD tests: `drc_net_length_and_diff_pair_skew_limits`,
+  `drc_solder_mask_web_check_is_opt_in`; CLI test extended with `--max-length`, `--max-skew`,
+  `board rules --solder-mask-web`). New checks are opt-in (disabled by default) so existing
+  projects keep their DRC result: `net_length` (netclass `max_length_mm`), `diff_pair`
+  (netclass `max_skew_mm` for `_P/_N`, `_DP/_DM`, `+/-` pairs) and `solder_mask_web`
+  (`design_rules.solder_mask_web_mm`). `update_rules` edit actions/HTTP accept
+  `solder_mask_web_mm`, `min_text_height`, `min_text_thickness`.
 - **v0.1.28 (build 28) KiCad PCB import + wildcard netclass patterns validation:**
   `cargo test --workspace` 71 tests pass (new `wildcard_match` + netclass resolution core test,
   two KiCad import tests, CLI `import-kicad` + netclass-pattern test).
