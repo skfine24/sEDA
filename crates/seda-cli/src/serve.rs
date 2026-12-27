@@ -275,6 +275,11 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
                 }
                 json!({"ok": true, "design_rules": ctx.project.design_rules})
             }
+            "set_netclass" => crate::netclass::set_netclass_from_value(&mut ctx.project, req)?,
+            "remove_netclass" => {
+                let name = req.get("name").and_then(|v| v.as_str()).ok_or("missing name")?;
+                crate::netclass::remove_netclass(&mut ctx.project, name)?
+            }
             "waiver_add" => {
                 let check = req
                     .get("check")

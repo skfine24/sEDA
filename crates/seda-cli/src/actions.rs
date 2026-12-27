@@ -305,6 +305,11 @@ pub fn apply_edit_action(
             }
             Ok(json!({"ok": true, "type": typ, "removed": id}))
         }
+        "set_netclass" => crate::netclass::set_netclass_from_value(project, action),
+        "remove_netclass" => {
+            let name = opt_str(action, "name").ok_or("missing name")?;
+            crate::netclass::remove_netclass(project, name)
+        }
         "update_rules" => {
             let mut rules = project.design_rules.clone();
             let mut changed = false;
@@ -446,6 +451,18 @@ mod tests {
         assert_eq!(project.board.zones.len(), 2);
         assert!(project.board.zones[1].keepout);
         assert_eq!(project.board.zones[1].layers, vec![0, 1]);
+        // Netclass edit actions (set_netclass / remove_netclass) are whitelisted.
+        apply_edit_action(
+            &mut project,
+            &lib,
+            &json!({"type": "set_netclass", "name": "POWER", "width": 0.5, "clearance": 0.3, "nets": "VCC, +5V"}),
+        )
+        .unwrap();
+        assert_eq!(project.netclass_for("VCC").name, "POWER");
+        assert_eq!(project.netclass_for("VCC").width, 0.5);
+        assert_eq!(project.netclass_for("VCC").nets, vec!["VCC".to_string(), "+5V".to_string()]);
+        apply_edit_action(&mut project, &lib, &json!({"type": "remove_netclass", "name": "POWER"})).unwrap();
+        assert_eq!(project.netclass_for("VCC").name, "Default");
         // Invalid part error includes action index and reason.
         let err = apply_edit_actions(
             &mut project,

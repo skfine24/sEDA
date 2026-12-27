@@ -6,6 +6,7 @@ mod actions;
 mod ai;
 mod archive;
 mod mcp;
+mod netclass;
 mod ops;
 mod project;
 mod serve;
@@ -293,6 +294,11 @@ enum BoardCmd {
         #[arg(long)]
         unlock: bool,
     },
+    /// Manage netclasses (list, set, remove).
+    Netclass {
+        #[command(subcommand)]
+        cmd: NetclassCmd,
+    },
     /// Manage audited DRC waivers (list, add, remove).
     Waiver {
         #[command(subcommand)]
@@ -428,6 +434,29 @@ enum BoardCmd {
         #[arg(long)]
         out: PathBuf,
     },
+}
+
+#[derive(Subcommand)]
+enum NetclassCmd {
+    /// List netclasses and their net assignments.
+    List,
+    /// Create/update a netclass (assigning nets removes them from other netclasses).
+    Set {
+        name: String,
+        #[arg(long)]
+        width: Option<f64>,
+        #[arg(long)]
+        clearance: Option<f64>,
+        #[arg(long)]
+        via_diameter: Option<f64>,
+        #[arg(long)]
+        via_drill: Option<f64>,
+        /// Comma-separated net names (replaces the class net list; empty string clears).
+        #[arg(long)]
+        nets: Option<String>,
+    },
+    /// Remove a netclass (Default cannot be removed; its nets fall back to Default).
+    Remove { name: String },
 }
 
 #[derive(Subcommand)]
@@ -1601,6 +1630,39 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             move_footprint(&mut ctx.project, &reference, x, y, rotation, side_enum, locked)?;
             result = json!({"ok": true, "reference": reference});
         }
+        BoardCmd::Netclass { cmd } => match cmd {
+            NetclassCmd::List => {
+                print_json(&json!({"ok": true, "netclasses": ctx.project.netclasses}))?;
+                return Ok(0);
+            }
+            NetclassCmd::Set {
+                name,
+                width,
+                clearance,
+                via_diameter,
+                via_drill,
+                nets,
+            } => {
+                let nets_list = nets.map(|s| {
+                    s.split(',')
+                        .map(|x| x.trim().to_string())
+                        .filter(|x| !x.is_empty())
+                        .collect::<Vec<_>>()
+                });
+                result = netclass::set_netclass(
+                    &mut ctx.project,
+                    &name,
+                    width,
+                    clearance,
+                    via_diameter,
+                    via_drill,
+                    nets_list,
+                )?;
+            }
+            NetclassCmd::Remove { name } => {
+                result = netclass::remove_netclass(&mut ctx.project, &name)?;
+            }
+        },
         BoardCmd::Waiver { cmd } => match cmd {
             WaiverCmd::List => {
                 print_json(&json!({

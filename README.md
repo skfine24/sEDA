@@ -49,7 +49,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   checksums, plus two upload-ready archives: `gerbers.zip` (flat Gerber/Excellon files for the
   fab) and `package.zip` (every listed file + manifest, for archiving/hand-off).
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.25`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.26`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -159,7 +159,7 @@ blinky/
 | Library | `lib list [--query]`, `lib search <q>`, `lib show <id>`, `lib lint [--part id]`, `lib add <part.json>` |
 | Schematic | `sch describe`, `sch pins [--ref R]`, `sch add-part`, `sch connect --from A.1 --to B.2`, `sch wire --points "x,y;..."`, `sch add-label --name N --at x,y \| --at-pin R.1 --kind local\|global\|power`, `sch add-junction`, `sch add-nc`, `sch move`, `sch set`, `sch render --out file.svg`, `sch pdf --out file.pdf` (A4 landscape) |
 | Checks/derived | `erc`, `netlist`, `bom [--format json\|csv\|md\|xlsx\|jlc] [--out file] [--require-verified]` (xlsx defaults to `out/bom.xlsx`; jlc to `out/bom_jlc.csv` in MCP), `pos [--out file] [--format detailed\|jlc] [--smd-only]` (omitting `--out` prints CSV) |
-| PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board rules [--min-track-width M] [--min-clearance M] [--min-via-diameter M] [--min-via-drill M] [--hole-clearance M] [--copper-edge-clearance M] [--min-annular-ring M] [--hole-to-board-edge M]` (show/update DRC rules), `board waiver list \| add --check C --contains S [--reason R] \| remove ID` (audited DRC waivers), `board stats` (design-quality metrics, net lengths, layer usage, DRC summary), `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board set REF [--value V] [--mpn M]` (value mirrors to the schematic symbol), `board remove-footprint REF` (locked footprints must be unlocked), `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf` |
+| PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board rules [--min-track-width M] [--min-clearance M] [--min-via-diameter M] [--min-via-drill M] [--hole-clearance M] [--copper-edge-clearance M] [--min-annular-ring M] [--hole-to-board-edge M]` (show/update DRC rules), `board waiver list \| add --check C --contains S [--reason R] \| remove ID` (audited DRC waivers), `board netclass list \| set NAME [--width --clearance --via-diameter --via-drill --nets "A,B"] \| remove NAME` (netclass management; nets are assigned exclusively and Default cannot be removed), `board stats` (design-quality metrics, net lengths, layer usage, DRC summary), `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board set REF [--value V] [--mpn M]` (value mirrors to the schematic symbol), `board remove-footprint REF` (locked footprints must be unlocked), `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf` |
 | Skills | `skill list`, `skill show <id>`, `skill add <file>`, `skill apply <id>`, `skill disable <id>`, `skill remove <id>`, `skill check` |
 | Routing | `route [--optimize] [--place] [--grid] [--passes] [--attempts] [--seed] [--via-cost] [--via-costs] [--net-weight NET=W] [--neck-down-width] [--auto-neck-down] [--objective] [--neck-caps] [--spcb PATH] [--drc]` |
 | Export | `gerber [--out DIR] [--zone-step MM]` (Gerber + Excellon, copper zone fill), `package [--out DIR] [--zone-step MM]` (complete manufacturing package: gerbers, BOM/CPL, PDFs, PNGs, `manifest.json`, `gerbers.zip`, `package.zip`), `sch render`, `board render` (SVG) |
@@ -308,7 +308,7 @@ not touch files/history until a later save.
   and are not double-saved by the command pipeline). All editor commands, CLI/MCP mutations,
   `apply-actions` and AI-proposal **Apply** share the same save path, so any applied change can
   be undone.
-- MCP `seda_undo` / `seda_redo` expose the same operations (50 tools total). History snapshots
+- MCP `seda_undo` / `seda_redo` expose the same operations (53 tools total). History snapshots
   are plaintext native project JSON inside the project folder; deleting `.seda/history` simply
   clears undo/redo availability.
 
@@ -581,7 +581,7 @@ and are cross-platform.
   returns `{ok:false,error}` to the model (so it can fix the proposal). On success the tool
   returns `{ok:true, proposal_id:"p-<8hex>", validated:true, committed:false, action_count,
   note}` and the final response gains `proposals:[{id, summary, actions, action_count}]` (max 5
-  proposals per reply; duplicate ids deduped). Whitelisted actions (20 types, each has `type`):
+  proposals per reply; duplicate ids deduped). Whitelisted actions (22 types, each has `type`):
   `move_footprint` (`reference`, optional `x`,`y`,`rotation`,`side`,`locked`), `update_footprint`
   (same + `value`,`mpn`), `add_footprint` (`part`, optional `reference`,`rotation`,`side`,`locked`,
   required `x`,`y`; board-only), `remove_footprint` (`reference`), `update_symbol` (`reference`,
@@ -592,7 +592,9 @@ and are cross-platform.
   `points`), `add_via` (`net`,`x`,`y`, optional `diameter`,`drill`), `remove_track`/`remove_via`
   (`id`), `add_zone` (`net`, `layers`: `"F.Cu,B.Cu"` or `layer`, `points`/`polygon`, optional
   `keepout`,`clearance_mm`), `set_outline` (`x0`,`y0`,`x1`,`y1` or `outline`: `"x0,y0,x1,y1"`),
-  `set_layers` (`layers`: 2|4|6|8), `update_rules` (any of the 8 rule fields, finite >= 0),
+  `set_layers` (`layers`: 2|4|6|8), `set_netclass` (`name`, optional positive `width`,
+  `clearance`, `via_diameter`, `via_drill`, `nets`: `"A,B"` or `[..]`, exclusive assignment),
+  `remove_netclass` (`name`; Default cannot be removed), `update_rules` (any of the 8 rule fields, finite >= 0),
   `add_waiver` (`check`,`contains`, optional `reason`), `remove_waiver` (`id`). Application
   routes (all explicit, all use the same executor): Web UI proposal card
   **Apply** (confirm dialog, posts `/api/command` `apply_actions`, adds an assistant note,
@@ -721,12 +723,12 @@ and are cross-platform.
   (`prompt` one-shot or `messages` history; returns `{ok, reply, model, usage, tools_used?,
   proposals?}` and can call the nine read-only tools and `seda_propose_edit`), `seda_ai_models`
   (upstream model ids via `GET <root>/models`).
-- MCP tools (52): `seda_project_new`, `seda_project_info`, `seda_save`,
+- MCP tools (53): `seda_project_new`, `seda_project_info`, `seda_save`,
   `seda_library_search`, `seda_library_get`, `seda_schematic_describe`,
   `seda_schematic_add_part`, `seda_schematic_connect`, `seda_schematic_wire`,
   `seda_schematic_label`, `seda_schematic_add_junction`, `seda_schematic_add_nc`, `seda_erc`,
   `seda_netlist`, `seda_bom`, `seda_board_sync`, `seda_board_describe`, `seda_board_setup`,
-  `seda_board_move`, `seda_board_set`, `seda_board_rules`, `seda_board_waivers`,
+  `seda_board_move`, `seda_board_set`, `seda_board_rules`, `seda_board_netclass`, `seda_board_waivers`,
   `seda_board_stats`, `seda_apply_actions`, `seda_archive_export`, `seda_archive_import`,
   `seda_undo`, `seda_redo`, `seda_board_remove_footprint`,
   `seda_board_add_footprint`, `seda_board_add_track`, `seda_board_add_via`,
@@ -738,7 +740,8 @@ and are cross-platform.
   `seda_schematic_set`. `seda_board_set` updates value/MPN (value mirrored to schematic);
   `seda_board_rules` reads or updates DRC design rules (values >= 0, saved when changed);
   `seda_board_waivers` lists/adds/removes audited DRC waivers (`action`, `id`, `check`,
-  `contains`, `reason`); `seda_board_stats` returns the read-only board statistics/DRC summary
+  `contains`, `reason`); `seda_board_netclass` lists/sets/removes netclasses (`action`, `name`,
+  `width`, `clearance`, `via_diameter`, `via_drill`, `nets`); `seda_board_stats` returns the read-only board statistics/DRC summary
   (`{ok, stats}`); `seda_apply_actions` applies an explicit 1..20 action batch (same whitelist
   as `seda_propose_edit`) and saves, intended for user/agent-confirmed proposal application;
   `seda_undo` / `seda_redo` restore the previous/undone project snapshot and regenerate
@@ -752,12 +755,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.25, build 25)
-cargo test --workspace       # 66 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.26, build 26)
+cargo test --workspace       # 67 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 25 = `0.1.25`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 26 = `0.1.26`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -792,6 +795,12 @@ cargo test --workspace       # 66 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.26 (build 26) netclass management validation:** `cargo test` 67 tests pass. New
+  `netclass` unit test (exclusive net assignment, comma-string dedupe, invalid dimensions and
+  reserved `Default` removal rejected); action test covers `set_netclass`/`remove_netclass`;
+  CLI workflow checks `board netclass list/set/remove`; HTTP test checks `set_netclass`/
+  `remove_netclass` commands and `/api/state` `board.netclasses`; MCP test adds
+  `seda_board_netclass` (53 tools) list/set/remove and checks saved revision.
 - **v0.1.25 (build 25) project archive export/import validation:** `cargo test` 66 tests pass.
   New `seda-export` zip unit test round-trips `stored_zip`/`read_stored_zip` and rejects
   truncated/corrupted (CRC) archives. New CLI test `project_archive_export_import_roundtrip`:
@@ -1066,7 +1075,8 @@ cargo test --workspace       # 66 tests
   projects duplicate up to 20 native files). Web UI proposal cards are kept in page memory only
   (not restored after reload). The edit-action whitelist covers footprints, symbols/parts,
   wires/labels/junctions/NC, tracks/vias, zones, outline, layer count, rules and waivers, but
-  not board text, netclass editing, skills, routing or file/library management; schematic
+  not board text, skills, routing or file/library management; (netclass editing is supported via
+  `set_netclass`/`remove_netclass`, CLI `board netclass` and MCP `seda_board_netclass`); schematic
   symbol deletion and wire/label editing remain manual/CLI-only in the Web UI.
   Tools depend on model function-calling support; if the endpoint rejects `tools` it falls back
   to plain chat (and no tool data is fetched beyond the compiled system prompt). Tool loops are

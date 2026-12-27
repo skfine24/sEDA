@@ -1,0 +1,205 @@
+//! Netclass management (shared by CLI `board netclass`, MCP `seda_board_netclass` and AI edit
+//! actions `set_netclass` / `remove_netclass`).
+
+use std::collections::BTreeSet;
+
+use serde_json::{json, Value};
+use seda_core::{NetClass, Project};
+
+fn parse_nets(value: Option<&Value>) -> Result<Option<Vec<String>>, String> {
+    let Some(v) = value else {
+        return Ok(None);
+    };
+    if v.is_null() {
+        return Ok(None);
+    }
+    let raw: Vec<String> = if let Some(s) = v.as_str() {
+        s.split(',').map(|x| x.trim().to_string()).collect()
+    } else if let Some(arr) = v.as_array() {
+        let mut out = Vec::with_capacity(arr.len());
+        for item in arr {
+            let s = item
+                .as_str()
+                .ok_or("nets entries must be strings")?
+                .trim()
+                .to_string();
+            out.push(s);
+        }
+        out
+    } else {
+        return Err("nets must be an array or comma-separated string".into());
+    };
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut out = Vec::new();
+    for n in raw {
+        if n.is_empty() {
+            continue;
+        }
+        if seen.insert(n.clone()) {
+            out.push(n);
+        }
+    }
+    Ok(Some(out))
+}
+
+/// Create/update a netclass. Nets are reassigned exclusively: assigning a net to this class
+/// removes it from every other class. Omitted fields keep their current values (new classes
+/// start from `NetClass::default()` values).
+pub fn set_netclass(
+    project: &mut Project,
+    name: &str,
+    width: Option<f64>,
+    clearance: Option<f64>,
+    via_diameter: Option<f64>,
+    via_drill: Option<f64>,
+    nets: Option<Vec<String>>,
+) -> Result<Value, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("netclass name must not be empty".into());
+    }
+    for (label, value) in [
+        ("width", width),
+        ("clearance", clearance),
+        ("via_diameter", via_diameter),
+        ("via_drill", via_drill),
+    ] {
+        if let Some(v) = value {
+            if !v.is_finite() || v <= 0.0 {
+                return Err(format!("{label} must be a positive finite number"));
+            }
+        }
+    }
+    if let Some(list) = &nets {
+        for other in project.netclasses.iter_mut() {
+            if other.name != name {
+                other.nets.retain(|n| !list.contains(n));
+            }
+        }
+    }
+    let class = if let Some(idx) = project.netclasses.iter().position(|c| c.name == name) {
+        let c = &mut project.netclasses[idx];
+        if let Some(v) = width {
+            c.width = v;
+        }
+        if let Some(v) = clearance {
+            c.clearance = v;
+        }
+        if let Some(v) = via_diameter {
+            c.via_diameter = v;
+        }
+        if let Some(v) = via_drill {
+            c.via_drill = v;
+        }
+        if let Some(list) = nets {
+            c.nets = list;
+        }
+        c.clone()
+    } else {
+        let mut c = NetClass {
+            name: name.to_string(),
+            ..NetClass::default()
+        };
+        if let Some(v) = width {
+            c.width = v;
+        }
+        if let Some(v) = clearance {
+            c.clearance = v;
+        }
+        if let Some(v) = via_diameter {
+            c.via_diameter = v;
+        }
+        if let Some(v) = via_drill {
+            c.via_drill = v;
+        }
+        if let Some(list) = nets {
+            c.nets = list;
+        }
+        project.netclasses.push(c.clone());
+        c
+    };
+    Ok(json!({"ok": true, "netclass": class, "netclasses": project.netclasses}))
+}
+
+/// Remove a netclass by name (the Default netclass cannot be removed; nets fall back to
+/// Default automatically).
+pub fn remove_netclass(project: &mut Project, name: &str) -> Result<Value, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("netclass name must not be empty".into());
+    }
+    if name == "Default" {
+        return Err("the Default netclass cannot be removed".into());
+    }
+    let before = project.netclasses.len();
+    project.netclasses.retain(|c| c.name != name);
+    if project.netclasses.len() == before {
+        return Err(format!("netclass '{name}' not found"));
+    }
+    Ok(json!({"ok": true, "removed": name, "netclasses": project.netclasses}))
+}
+
+/// Apply a `set_netclass`-shaped JSON object (`name`, optional `width`, `clearance`,
+/// `via_diameter`, `via_drill`, `nets`).
+pub fn set_netclass_from_value(project: &mut Project, action: &Value) -> Result<Value, String> {
+    let name = action
+        .get("name")
+        .and_then(|v| v.as_str())
+        .ok_or("missing netclass name")?;
+    let num = |key: &str| -> Result<Option<f64>, String> {
+        match action.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(v) => v
+                .as_f64()
+                .map(Some)
+                .ok_or_else(|| format!("'{key}' must be a number")),
+        }
+    };
+    let nets = parse_nets(action.get("nets"))?;
+    set_netclass(
+        project,
+        name,
+        num("width")?,
+        num("clearance")?,
+        num("via_diameter")?,
+        num("via_drill")?,
+        nets,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn netclass_assignment_is_exclusive_and_validated() {
+        let mut p = Project::new("nc");
+        let res = set_netclass_from_value(
+            &mut p,
+            &json!({"name": "POWER", "width": 0.5, "clearance": 0.3, "via_diameter": 1.0, "via_drill": 0.5, "nets": ["VCC", "GND", " VCC "]}),
+        )
+        .unwrap();
+        assert_eq!(res["netclass"]["name"], "POWER");
+        assert_eq!(res["netclass"]["nets"], json!(["VCC", "GND"]));
+        assert_eq!(p.netclass_for("VCC").name, "POWER");
+        assert_eq!(p.netclass_for("VCC").width, 0.5);
+        assert_eq!(p.netclass_for("OTHER").name, "Default");
+        // Reassigning GND to SIGNAL removes it from POWER.
+        set_netclass(&mut p, "SIGNAL", None, None, None, None, Some(vec!["GND".into(), "SIG1".into()])).unwrap();
+        assert_eq!(p.netclass_for("GND").name, "SIGNAL");
+        let power = p.netclasses.iter().find(|c| c.name == "POWER").unwrap();
+        assert_eq!(power.nets, vec!["VCC".to_string()]);
+        // Strings with commas work and dedupe.
+        set_netclass_from_value(&mut p, &json!({"name": "POWER", "nets": "VCC, +5V, VCC"})).unwrap();
+        let power = p.netclasses.iter().find(|c| c.name == "POWER").unwrap();
+        assert_eq!(power.nets, vec!["VCC".to_string(), "+5V".to_string()]);
+        // Invalid dimensions and reserved removal are rejected.
+        assert!(set_netclass(&mut p, "BAD", Some(0.0), None, None, None, None).is_err());
+        assert!(set_netclass(&mut p, "BAD", None, Some(-0.1), None, None, None).is_err());
+        assert!(remove_netclass(&mut p, "Default").is_err());
+        assert!(remove_netclass(&mut p, "NOPE").is_err());
+        let res = remove_netclass(&mut p, "POWER").unwrap();
+        assert_eq!(res["removed"], "POWER");
+        assert_eq!(p.netclass_for("VCC").name, "Default");
+    }
+}

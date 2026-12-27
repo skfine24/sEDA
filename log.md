@@ -980,3 +980,33 @@
 - **Known limitations:** stored-only ZIP reader (no deflate/data descriptors/ZIP64), archives
   unencrypted (integrity via manifest hashes only), import only into new/empty dir (no merge),
   excludes out/, history, `.seda/ai.json` by design.
+
+## 2026-12-27 — Build 26 (v0.1.26): netclass management (CLI, HTTP, MCP, AI edit actions)
+
+- **Version:** `0.1.26` (build 26).
+- **Summary:**
+  - New `seda-cli/netclass.rs`: `set_netclass` (create/update; positive finite dimensions;
+    optional nets list/CSV replaces the class nets and removes those nets from every other
+    class), `remove_netclass` (Default cannot be removed; nets fall back to Default),
+    `set_netclass_from_value` for JSON actions.
+  - AI edit-action whitelist extended to 22 types: `set_netclass`, `remove_netclass`
+    (`seda_propose_edit` description updated); never auto-applied (validated on a copy).
+  - CLI: `board netclass list`, `board netclass set NAME [--width --clearance --via-diameter
+    --via-drill --nets "A,B"]`, `board netclass remove NAME`.
+  - HTTP `/api/command`: `set_netclass`, `remove_netclass`; `/api/state` already exposes
+    `board.netclasses`.
+  - MCP: `seda_board_netclass` (`action: list|set|remove`, `name`, `width`, `clearance`,
+    `via_diameter`, `via_drill`, `nets`) — 53 tools total.
+  - README/log updated; version 0.1.26; tests 67.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cli/src/netclass.rs` (new), `crates/seda-cli/src/actions.rs`,
+  `crates/seda-cli/src/ai.rs`, `crates/seda-cli/src/main.rs`, `crates/seda-cli/src/serve.rs`,
+  `crates/seda-cli/src/mcp.rs`, `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 67 tests pass (new netclass unit test; extended actions, CLI,
+    HTTP and MCP tests).
+  - `seda board netclass` list/set/remove verified in CLI workflow; HTTP state shows updated
+    netclasses; MCP `seda_board_netclass` returns saved revision.
+- **Known limitations:** netclass assignment is by net name only (no wildcard/pattern rules,
+  no per-class zone/diff-pair rules); `Default` values remain editable but the class cannot be
+  removed; KiCad `.kicad_pro` netclass mirror regenerates on save.

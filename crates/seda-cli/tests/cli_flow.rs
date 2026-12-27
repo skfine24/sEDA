@@ -697,6 +697,9 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         json!({"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"seda_board_rules","arguments":{"project": project_s}}}),
         json!({"jsonrpc":"2.0","id":18,"method":"tools/call","params":{"name":"seda_archive_export","arguments":{"project": project_s, "out": dir.join("mcp-archive.zip").to_string_lossy().to_string()}}}),
         json!({"jsonrpc":"2.0","id":19,"method":"tools/call","params":{"name":"seda_archive_import","arguments":{"file": dir.join("mcp-archive.zip").to_string_lossy().to_string(), "dir": dir.join("imported").to_string_lossy().to_string()}}}),
+        json!({"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"seda_board_netclass","arguments":{"project": project_s}}}),
+        json!({"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"seda_board_netclass","arguments":{"project": project_s, "action": "set", "name": "POWER", "width": 0.5, "clearance": 0.3, "nets": "VCC, GND"}}}),
+        json!({"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"seda_board_netclass","arguments":{"project": project_s, "action": "remove", "name": "POWER"}}}),
     ];
     for req in &requests {
         writeln!(stdin, "{req}").unwrap();
@@ -712,7 +715,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     }
     let status = child.wait().unwrap();
     assert!(status.success());
-    assert_eq!(responses.len(), 19, "notification must not get a response");
+    assert_eq!(responses.len(), 22, "notification must not get a response");
     assert_eq!(responses[0]["result"]["serverInfo"]["name"], "seda");
     let tools = responses[1]["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
@@ -727,6 +730,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         "seda_board_add_footprint",
         "seda_board_set",
         "seda_board_rules",
+        "seda_board_netclass",
         "seda_board_waivers",
         "seda_board_stats",
         "seda_apply_actions",
@@ -748,7 +752,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     ] {
         assert!(names.contains(&expected), "missing tool {expected}");
     }
-    assert_eq!(tools.len(), 52, "MCP tool count");
+    assert_eq!(tools.len(), 53, "MCP tool count");
     assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));
     assert_eq!(responses[2]["result"]["isError"], false);
     assert_eq!(responses[2]["result"]["structuredContent"]["ok"], true);
@@ -828,6 +832,19 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     assert_eq!(imp["manifest"], true);
     assert!(dir.join("imported").join("out").join("netlist.json").is_file());
     assert!(dir.join("imported").join("mcp.kicad_pcb").is_file());
+    // Netclass tool: list default, set POWER (saved), remove POWER.
+    assert_eq!(responses[19]["result"]["isError"], false, "{:?}", responses[19]);
+    let ncs = responses[19]["result"]["structuredContent"]["output"]["netclasses"].as_array().unwrap();
+    assert_eq!(ncs.len(), 1);
+    assert_eq!(ncs[0]["name"], "Default");
+    assert_eq!(responses[20]["result"]["isError"], false, "{:?}", responses[20]);
+    let set_out = &responses[20]["result"]["structuredContent"]["output"];
+    assert_eq!(set_out["netclass"]["name"], "POWER");
+    assert_eq!(set_out["netclass"]["width"], 0.5);
+    assert_eq!(set_out["netclass"]["nets"], json!(["VCC", "GND"]));
+    assert!(set_out["saved"].as_str().is_some());
+    assert_eq!(responses[21]["result"]["isError"], false, "{:?}", responses[21]);
+    assert_eq!(responses[21]["result"]["structuredContent"]["output"]["removed"], "POWER");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1194,6 +1211,27 @@ fn board_set_remove_footprint_and_update_fields_cli() {
     assert_eq!(rules3["design_rules"]["hole_to_board_edge"], 0.5);
     let (code, _bad, _) = run(Some(&project), &["board", "rules", "--min-clearance", "-1"]);
     assert_ne!(code, 0);
+    // board netclass: list defaults, set with exclusive net assignment, remove default rejected.
+    let (code, nc, err) = run(Some(&project), &["board", "netclass", "list"]);
+    assert_eq!(code, 0, "{err} {nc}");
+    assert_eq!(nc["netclasses"].as_array().unwrap().len(), 1);
+    assert_eq!(nc["netclasses"][0]["name"], "Default");
+    let (code, nc2, err) = run(
+        Some(&project),
+        &[
+            "board", "netclass", "set", "POWER", "--width", "0.5", "--clearance", "0.3",
+            "--via-diameter", "1.0", "--via-drill", "0.5", "--nets", "VCC, GND",
+        ],
+    );
+    assert_eq!(code, 0, "{err} {nc2}");
+    assert_eq!(nc2["netclass"]["name"], "POWER");
+    assert_eq!(nc2["netclass"]["width"], 0.5);
+    assert_eq!(nc2["netclass"]["nets"], json!(["VCC", "GND"]));
+    let (code, _bad, _) = run(Some(&project), &["board", "netclass", "remove", "Default"]);
+    assert_ne!(code, 0, "Default netclass must not be removable");
+    let (code, rem, err) = run(Some(&project), &["board", "netclass", "remove", "POWER"]);
+    assert_eq!(code, 0, "{err} {rem}");
+    assert_eq!(rem["removed"], "POWER");
     // Add a board-only mounting hole, lock it, removal fails, unlock then remove works.
     let (code, hole, err) = run(
         Some(&project),
@@ -1415,6 +1453,20 @@ fn serve_http_editing_commands_and_library_search() {
     assert_eq!(state["board"]["design_rules"]["hole_to_board_edge"], 0.45);
     let res = post(json!({"cmd": "update_rules", "min_clearance": -1}));
     assert_eq!(res["ok"], false, "{res}");
+    // Netclass editing via the HTTP API (backing the sidebar netclass panel).
+    let res = post(json!({"cmd": "set_netclass", "name": "POWER", "width": 0.6, "clearance": 0.3, "nets": "VCC, GND"}));
+    assert_eq!(res["ok"], true, "{res}");
+    assert_eq!(res["netclass"]["name"], "POWER");
+    let (_, state_body) = http_request(port, "GET", "/api/state", None);
+    let state: Value = serde_json::from_str(&state_body).unwrap();
+    let power = state["board"]["netclasses"].as_array().unwrap().iter().find(|c| c["name"] == "POWER").unwrap();
+    assert_eq!(power["width"], 0.6);
+    assert_eq!(power["nets"], json!(["VCC", "GND"]));
+    let res = post(json!({"cmd": "remove_netclass", "name": "Default"}));
+    assert_eq!(res["ok"], false, "{res}");
+    let res = post(json!({"cmd": "remove_netclass", "name": "POWER"}));
+    assert_eq!(res["ok"], true, "{res}");
+    assert_eq!(res["removed"], "POWER");
     let res = post(json!({"cmd": "waiver_add", "check": "dangling_tracks", "contains": "track", "reason": "web test"}));
     assert_eq!(res["ok"], true, "{res}");
     let waiver_id = res["id"].as_str().unwrap().to_string();

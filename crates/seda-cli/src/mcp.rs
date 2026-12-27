@@ -199,6 +199,20 @@ fn tools() -> Value {
             }), &["reference"])
         },
         {
+            "name": "seda_board_netclass",
+            "description": "Manage netclasses. action 'list' (default) returns project.netclasses; 'set' creates/updates a netclass (name required; optional positive width, clearance, via_diameter, via_drill; optional nets array or comma string that replaces the class nets and removes those nets from other classes; saved); 'remove' deletes a non-Default netclass by name (nets fall back to Default).",
+            "inputSchema": schema(json!({
+                "project": project,
+                "action": {"type": "string", "enum": ["list", "set", "remove"], "description": "Default: list"},
+                "name": {"type": "string", "description": "Netclass name (for set/remove)"},
+                "width": {"type": "number", "description": "Track width (mm, > 0)"},
+                "clearance": {"type": "number", "description": "Clearance (mm, > 0)"},
+                "via_diameter": {"type": "number"},
+                "via_drill": {"type": "number"},
+                "nets": {"description": "Array of net names or comma-separated string"}
+            }), &[])
+        },
+        {
             "name": "seda_board_waivers",
             "description": "Manage audited DRC waivers: action 'list' (default) returns project.drc_waivers with counts, 'add' creates/updates a waiver (check name or '*', non-empty item substring 'contains', optional 'reason') and returns its id, 'remove' deletes by 'id'. Waived items still appear in DRC reports under `waived` with waiver id and reason.",
             "inputSchema": schema(json!({
@@ -238,7 +252,7 @@ fn tools() -> Value {
         },
         {
             "name": "seda_apply_actions",
-            "description": "Apply an explicit list of 1..20 edit actions and save the project. Intended for user/agent-confirmed application of AI edit proposals (seda_ai_ask proposals[].actions) or automation. Action types: move_footprint, update_footprint, add_footprint, remove_footprint, update_symbol, add_track, add_via, remove_track, remove_via, update_rules, add_waiver, remove_waiver (same shapes as the AI seda_propose_edit tool).",
+            "description": "Apply an explicit list of 1..20 edit actions and save the project. Intended for user/agent-confirmed application of AI edit proposals (seda_ai_ask proposals[].actions) or automation. Action types: move_footprint, update_footprint, add_footprint, remove_footprint, update_symbol, add_part, add_wire, add_label, add_junction, add_nc, add_track, add_via, remove_track, remove_via, add_zone, set_outline, set_layers, set_netclass, remove_netclass, update_rules, add_waiver, remove_waiver (same shapes as the AI seda_propose_edit tool).",
             "inputSchema": schema(json!({
                 "project": project,
                 "actions": {
@@ -855,6 +869,30 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                 "ok": true,
                 "stats": board_stats(&ctx.project, &lib),
             })))
+        }
+        "seda_board_netclass" => {
+            let (mut ctx, _) = open(args)?;
+            let action = str_arg(args, "action")
+                .unwrap_or_else(|| "list".into())
+                .to_lowercase();
+            match action.as_str() {
+                "list" => Ok(ok_result(json!({
+                    "ok": true,
+                    "netclasses": ctx.project.netclasses,
+                }))),
+                "set" => {
+                    let value = crate::netclass::set_netclass_from_value(&mut ctx.project, args)?;
+                    Ok(ok_result(finish(&mut ctx, value, true)?))
+                }
+                "remove" => {
+                    let name = str_arg(args, "name").ok_or("missing name")?;
+                    let value = crate::netclass::remove_netclass(&mut ctx.project, &name)?;
+                    Ok(ok_result(finish(&mut ctx, value, true)?))
+                }
+                other => Err(format!(
+                    "unknown netclass action '{other}' (list, set, remove)"
+                )),
+            }
         }
         "seda_board_waivers" => {
             let (mut ctx, _) = open(args)?;
