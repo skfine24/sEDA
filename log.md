@@ -1063,3 +1063,51 @@
   routing, schematic wire/label editing/deletion, KiCad import or 3D WebGL view); view/selection
   state (zoom/pan/selection/hidden layers) is page-memory only; layout is desktop-first with the
   dock hidden below 780 px; all JS/CSS lives in one ~174 KB HTML asset.
+
+
+## 2026-12-27 ? Build 28 (v0.1.28): KiCad `.kicad_pcb`/`.kicad_pro` import + wildcard netclass patterns
+
+- **Version:** `0.1.28` (build 28).
+- **Summary:**
+  - New `seda-kicad/import.rs`: S-expression reader plus KiCad PCB importer
+    (`parse_kicad_pcb`, `import_kicad_pcb`, `apply_kicad_pro`): layer stack + stackup
+    thickness, Edge.Cuts outline/cutouts (lines, rects, polys, arcs), footprints with pads
+    (smd/thru_hole/np_thru_hole, local nets from KiCad 10 inline `(net "NAME")` or legacy net
+    table, absolute-to-relative pad rotation conversion, custom pads approximated by
+    primitive bounding boxes, paste/mask-only apertures skipped), courtyards (empty when the
+    source has none), Reference/Value/MPN, hidden reference -> `silk_ref`, 3D model path/scale,
+    tracks/arcs (polyline approximation), vias, zone/keepout outlines, top-level silkscreen
+    text; `.kicad_pro` netclasses, `netclass_assignments`, `netclass_patterns`, design rules
+    including text height/thickness and the stricter hole-to-hole clearance.
+  - Core: `NetClass.patterns` wildcard patterns (`*`, `?`, `[abc]`, `[a-z]`, `[!...]`) with
+    `wildcard_match`; `Project::netclass_for` resolves explicit nets first, then patterns in
+    class order, then Default. `BoardPad.net` optional fallback net for imported board-only
+    projects (schematic nets still win in `pad_net_map`).
+  - KiCad writer fidelity fixes: absolute pad angle on export (`footprint.rotation + pad
+    rotation`), imported `Lib:Footprint` ids kept verbatim, courtyard `fp_rect` only when a
+    courtyard exists, hidden reference property when `silk_ref == false`, per-pad unique UUIDs,
+    `.kicad_pro` now writes KiCad-style `netclass_assignments` + `netclass_patterns` and
+    `min_hole_to_hole`, `min_text_height`, `min_text_thickness`, `min_silk_clearance`,
+    `min_resolved_spokes`.
+  - CLI: `seda import-kicad <pcb> <dir> [--name N] [--pro P] [--force]` (refuses to overwrite
+    the source board); `board netclass set --patterns "USB_*,CC[12]"`; HTTP/MCP/AI
+    `set_netclass` accept `patterns` through the shared `set_netclass_from_value`.
+  - `DesignRules` gains `min_text_height` (default 0.8) and `min_text_thickness` (0.06).
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-core/src/util.rs`, `crates/seda-core/src/model.rs`,
+  `crates/seda-core/tests/core_basic.rs`, `crates/seda-cad/src/lib.rs`,
+  `crates/seda-kicad/src/lib.rs`, `crates/seda-kicad/src/import.rs` (new),
+  `crates/seda-kicad/tests/kicad.rs`, `crates/seda-cli/src/netclass.rs`,
+  `crates/seda-cli/src/main.rs`, `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 71 tests pass (new core wildcard test, two KiCad import tests,
+    CLI import-kicad + netclass pattern test).
+  - AF1400X P3 1.0.2 temp import: 139 footprints, 423 copper pads, 2067 tracks, 240 vias,
+    2 zones, 69 texts, 106 nets, 4 layers. Re-export + `kicad-cli pcb drc --refill-zones
+    --save-board`: 0 errors, 0 unconnected, 0 parity; warnings only (133 footprint library
+    mismatches, 5 silk-over-copper, 2 silk-overlap, 4 non-mirrored back text).
+- **Known limitations:** board-only import (no `.kicad_sch` importer), footprint silk/fab
+  graphics and paste/mask-only apertures skipped, custom pads rectangularized, zone fills
+  not read back (KiCad refill required), arcs/flattened and back-side text mirroring not
+  preserved; imported board exports simplified footprints so KiCad emits library-mismatch
+  warnings.

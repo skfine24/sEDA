@@ -153,3 +153,153 @@ fn zone_outlines_and_keepouts_are_exported_to_kicad_pcb() {
     assert!(pcb.matches("(keepout").count() == 2);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn kicad_export_then_import_roundtrip_preserves_board_and_pad_nets() {
+    let (lib, mut project) = fixture();
+    add_zone(
+        &mut project,
+        "LED",
+        vec!["F.Cu".into()],
+        false,
+        Some(0.3),
+        vec![
+            Point2::new(5.0, 5.0),
+            Point2::new(20.0, 5.0),
+            Point2::new(20.0, 8.0),
+            Point2::new(5.0, 8.0),
+        ],
+    )
+    .unwrap();
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("seda-kicad-rt-{}-{stamp}", std::process::id()));
+    export_kicad(&project, &lib, &dir, "rt", true).unwrap();
+    let pcb_text = std::fs::read_to_string(dir.join("rt.kicad_pcb")).unwrap();
+    let (imported, report) = seda_kicad::parse_kicad_pcb(&pcb_text, "rt").unwrap();
+    assert_eq!(report.footprints, 2);
+    assert_eq!(report.tracks, 1);
+    assert_eq!(report.vias, 0);
+    assert_eq!(report.zones, 1);
+    assert_eq!(report.copper_layers, 2);
+    assert_eq!(report.outline_points, 4);
+    assert!(report.cutouts == 0);
+    assert_eq!(imported.board.footprints.len(), 2);
+    // Imported footprints are board-only and carry explicit pad nets.
+    assert!(imported.board.footprints.iter().all(|f| f.board_only));
+    let nets = seda_cad::pad_net_map(&imported, &lib);
+    assert_eq!(nets.get(&("R1".into(), "2".into())).map(String::as_str), Some("LED"));
+    assert_eq!(nets.get(&("D1".into(), "2".into())).map(String::as_str), Some("LED"));
+    // Zone outline and track geometry survive.
+    assert_eq!(imported.board.zones.len(), 1);
+    assert_eq!(imported.board.zones[0].net, "LED");
+    assert_eq!(imported.board.tracks[0].net, "LED");
+    assert_eq!(imported.board.tracks[0].layer, 0);
+    // Pad rotation exported as absolute angle and re-imported relative to the footprint.
+    let (lib2, mut rotated) = fixture();
+    move_footprint(&mut rotated, "R1", Some(10.0), Some(10.0), Some(90.0), None, None).unwrap();
+    let dir2 = dir.join("rot");
+    export_kicad(&rotated, &lib2, &dir2, "rot", true).unwrap();
+    let rot_text = std::fs::read_to_string(dir2.join("rot.kicad_pcb")).unwrap();
+    assert!(rot_text.contains("(at 10 10 90)"));
+    let (imp_rot, _) = seda_kicad::parse_kicad_pcb(&rot_text, "rot").unwrap();
+    let r1 = imp_rot.board.footprints.iter().find(|f| f.reference == "R1").unwrap();
+    assert!((r1.rotation - 90.0).abs() < 1e-9);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn kicad10_inline_net_paste_apertures_and_pro_rules_import() {
+    let pcb = r#"(kicad_pcb
+	(version 20260206)
+	(generator "pcbnew")
+	(case (thickness 0))
+	(general (thickness 1.2))
+	(layers
+		(0 "F.Cu" signal)
+		(4 "In1.Cu" signal)
+		(6 "In2.Cu" signal)
+		(2 "B.Cu" signal)
+	)
+	(net 0 "")
+	(footprint "Lib:QFN"
+		(layer "F.Cu")
+		(at 10 20 90)
+		(property "Reference" "U1" (at 0 0 0) (layer "F.SilkS") (hide yes))
+		(property "Value" "CHIP" (at 0 0 0) (layer "F.Fab"))
+		(fp_rect (start -2 -2) (end 2 2) (layer "F.CrtYd"))
+		(pad "" smd roundrect (at 0 0 90) (size 1 1) (layers "F.Paste"))
+		(pad "1" smd roundrect (at -1 0 90) (size 0.5 0.25) (layers "F.Cu" "F.Mask" "F.Paste") (net "SIG_A"))
+		(pad "2" thru_hole circle (at 1 0 90) (size 1.2 1.2) (drill 0.6) (layers "*.Cu" "*.Mask") (net 2 "GND"))
+	)
+	(segment (start 10 20) (end 20 20) (width 0.2) (layer "In1.Cu") (net "SIG_A"))
+	(via (at 20 20) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 2 "GND"))
+	(zone (net "GND") (layer "In2.Cu") (connect_pads (clearance 0.15)) (polygon (pts (xy 0 0) (xy 30 0) (xy 30 30) (xy 0 30))))
+	(gr_rect (start 0 0) (end 30 30) (layer "Edge.Cuts"))
+	(gr_text "HELLO" (at 5 5 0) (layer "F.SilkS") (effects (font (size 0.5 0.5) (thickness 0.08))))
+)"#;
+    let (mut project, report) = seda_kicad::parse_kicad_pcb(&pcb, "imp").unwrap();
+    assert_eq!(report.copper_layers, 4);
+    assert!((project.board.thickness_mm - 1.2).abs() < 1e-9);
+    assert_eq!(report.footprints, 1);
+    // Paste-only pad aperture skipped; copper pad + THT pad kept.
+    assert_eq!(report.pads, 2);
+    assert!(report.warnings.iter().any(|w| w.contains("paste/mask-only")));
+    let u1 = &project.board.footprints[0];
+    assert_eq!(u1.reference, "U1");
+    assert!(!u1.silk_ref);
+    assert_eq!(u1.courtyard.len(), 4);
+    assert!((u1.courtyard[0].x + 2.0).abs() < 1e-9);
+    let p1 = u1.pads.iter().find(|p| p.number == "1").unwrap();
+    // File angle 90 minus footprint rotation 90 => relative 0.
+    assert!(p1.rotation.abs() < 1e-9);
+    assert_eq!(p1.net.as_deref(), Some("SIG_A"));
+    assert_eq!(p1.layers, vec![0]);
+    let p2 = u1.pads.iter().find(|p| p.number == "2").unwrap();
+    assert_eq!(p2.net.as_deref(), Some("GND"));
+    assert_eq!(p2.layers, vec![0, 1, 2, 3]);
+    assert!((p2.drill_mm - 0.6).abs() < 1e-9);
+    assert_eq!(report.tracks, 1);
+    assert_eq!(project.board.tracks[0].layer, 1);
+    assert_eq!(project.board.tracks[0].net, "SIG_A");
+    assert_eq!(report.vias, 1);
+    assert!(project.board.vias[0].layers.is_empty());
+    assert_eq!(report.zones, 1);
+    assert!((project.board.zones[0].clearance_mm - 0.15).abs() < 1e-9);
+    assert_eq!(report.outline_points, 4);
+    assert_eq!(report.texts, 1);
+    assert_eq!(report.nets, 2);
+
+    // .kicad_pro rules + wildcard patterns.
+    let pro = r#"{
+      "board": {"design_settings": {"rules": {
+        "min_track_width": 0.15, "min_clearance": 0.12, "min_via_diameter": 0.45,
+        "min_through_hole_diameter": 0.25, "min_hole_clearance": 0.2,
+        "min_hole_to_hole": 0.25, "min_copper_edge_clearance": 0.3,
+        "min_via_annular_width": 0.05, "min_text_height": 0.35, "min_text_thickness": 0.06
+      }}},
+      "net_settings": {
+        "classes": [
+          {"name": "Default", "clearance": 0.12, "track_width": 0.15, "via_diameter": 0.45, "via_drill": 0.25},
+          {"name": "USB", "clearance": 0.15, "track_width": 0.2, "via_diameter": 0.45, "via_drill": 0.25},
+          {"name": "Battery", "clearance": 0.15, "track_width": 1.0, "via_diameter": 0.8, "via_drill": 0.4}
+        ],
+        "netclass_assignments": {"VBUS": "Battery"},
+        "netclass_patterns": [
+          {"netclass": "USB", "pattern": "USB_DP"},
+          {"netclass": "USB", "pattern": "USB_DM"},
+          {"netclass": "USB", "pattern": "CC[12]"}
+        ]
+      }
+    }"#;
+    let mut report = report;
+    seda_kicad::apply_kicad_pro(&mut project, pro, &mut report);
+    assert_eq!(project.design_rules.min_track_width, 0.15);
+    assert_eq!(project.design_rules.min_clearance, 0.12);
+    assert_eq!(project.design_rules.hole_clearance, 0.25);
+    assert_eq!(project.design_rules.min_text_height, 0.35);
+    assert_eq!(project.netclass_for("USB_DP").name, "USB");
+    assert_eq!(project.netclass_for("CC2").name, "USB");
+    assert_eq!(project.netclass_for("VBUS").name, "Battery");
+    assert_eq!(project.netclass_for("SIG_A").name, "Default");
+    assert_eq!(project.netclass_for("USB_DP").clearance, 0.15);
+}

@@ -538,6 +538,10 @@ pub struct BoardPad {
     /// Local pad rotation in degrees.
     #[serde(default)]
     pub rotation: f64,
+    /// Explicit net name for imported board-only projects (schema fallback only;
+    /// schematic-derived nets from `pad_net_map` take precedence when present).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -890,6 +894,10 @@ pub struct NetClass {
     pub via_drill: f64,
     #[serde(default)]
     pub nets: Vec<String>,
+    /// Wildcard net-name patterns (`*`, `?`, `[a-z]`), KiCad `netclass_patterns` style.
+    /// Patterns are evaluated in class order after explicit `nets` assignments.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub patterns: Vec<String>,
 }
 
 impl Default for NetClass {
@@ -901,6 +909,7 @@ impl Default for NetClass {
             via_diameter: 0.8,
             via_drill: 0.4,
             nets: Vec::new(),
+            patterns: Vec::new(),
         }
     }
 }
@@ -922,6 +931,19 @@ pub struct DesignRules {
     /// outline or cutout edges. Older project files without this field load with 0.3 mm.
     #[serde(default = "default_hole_to_board_edge")]
     pub hole_to_board_edge: f64,
+    /// Minimum silkscreen text height (mm), mirrored to KiCad `min_text_height`.
+    #[serde(default = "default_min_text_height")]
+    pub min_text_height: f64,
+    /// Minimum silkscreen text stroke thickness (mm), mirrored to `min_text_thickness`.
+    #[serde(default = "default_min_text_thickness")]
+    pub min_text_thickness: f64,
+}
+
+fn default_min_text_height() -> f64 {
+    0.8
+}
+fn default_min_text_thickness() -> f64 {
+    0.06
 }
 
 impl Default for DesignRules {
@@ -935,6 +957,8 @@ impl Default for DesignRules {
             copper_edge_clearance: 0.3,
             min_annular_ring: 0.13,
             hole_to_board_edge: default_hole_to_board_edge(),
+            min_text_height: default_min_text_height(),
+            min_text_thickness: default_min_text_thickness(),
         }
     }
 }
@@ -1060,6 +1084,14 @@ impl Project {
             .netclasses
             .iter()
             .find(|c| c.nets.iter().any(|n| n == net))
+        {
+            return c;
+        }
+        // Wildcard patterns: first class (declaration order) with a matching pattern wins.
+        if let Some(c) = self
+            .netclasses
+            .iter()
+            .find(|c| c.patterns.iter().any(|p| crate::util::wildcard_match(p, net)))
         {
             return c;
         }

@@ -63,6 +63,8 @@ enum Commands {
     Doctor,
     /// Create a new sEDA project directory.
     New(NewArgs),
+    /// Import a KiCad `.kicad_pcb` (+ sibling `.kicad_pro`) as a new board-only sEDA project.
+    ImportKicad(ImportKicadArgs),
     /// Show project summary.
     Info,
     /// Save native project + KiCad-compatible mirror + derived reports.
@@ -116,6 +118,23 @@ struct NewArgs {
     width: f64,
     #[arg(long, default_value_t = 40.0)]
     height: f64,
+}
+
+#[derive(Args)]
+struct ImportKicadArgs {
+    /// Source KiCad `.kicad_pcb` file.
+    pcb: PathBuf,
+    /// Target directory for the new sEDA project (must not contain a project unless --force).
+    dir: PathBuf,
+    /// Project name (defaults to the KiCad PCB file stem).
+    #[arg(long)]
+    name: Option<String>,
+    /// Optional `.kicad_pro` (defaults to the sibling of the PCB when present).
+    #[arg(long)]
+    pro: Option<PathBuf>,
+    /// Replace an existing sEDA project in the target directory.
+    #[arg(long)]
+    force: bool,
 }
 
 #[derive(Args)]
@@ -454,6 +473,9 @@ enum NetclassCmd {
         /// Comma-separated net names (replaces the class net list; empty string clears).
         #[arg(long)]
         nets: Option<String>,
+        /// Comma-separated wildcard net patterns such as `USB_*,CC[12]` (replaces the class patterns).
+        #[arg(long)]
+        patterns: Option<String>,
     },
     /// Remove a netclass (Default cannot be removed; its nets fall back to Default).
     Remove { name: String },
@@ -690,6 +712,7 @@ fn dispatch(cli: Cli) -> Result<i32, String> {
     match cli.command {
         Commands::Doctor => cmd_doctor(&cli.project),
         Commands::New(a) => cmd_new(a),
+        Commands::ImportKicad(a) => cmd_import_kicad(a),
         Commands::Info => cmd_info(&cli.project),
         Commands::Save => {
             let mut ctx = load_project(&cli.project)?;
@@ -1157,6 +1180,69 @@ fn cmd_new(args: NewArgs) -> Result<i32, String> {
         "outline": ctx.project.board.outline,
         "save": report,
     }))?;
+    Ok(0)
+}
+
+fn cmd_import_kicad(args: ImportKicadArgs) -> Result<i32, String> {
+    let pcb = &args.pcb;
+    let dir = &args.dir;
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    if !args.force {
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for e in entries.flatten() {
+                if e.path()
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|n| n.ends_with(".seda.json"))
+                    .unwrap_or(false)
+                {
+                    return Err(format!(
+                        "sEDA project already exists in {} (use --force to replace it)",
+                        dir.display()
+                    ));
+                }
+            }
+        }
+    }
+    let name = args.name.unwrap_or_else(|| {
+        pcb.file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("project")
+            .to_string()
+    });
+    let stem = safe_stem(&name);
+    // Never overwrite the source KiCad board when importing into its own directory.
+    let target_pcb = dir.join(format!("{stem}.kicad_pcb"));
+    let same_file = match (std::fs::canonicalize(pcb), std::fs::canonicalize(&target_pcb)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => pcb == &target_pcb,
+    };
+    if same_file {
+        return Err(format!(
+            "refusing to overwrite the source KiCad board {}; choose a different --dir or --name",
+            pcb.display()
+        ));
+    }
+    let pro = args.pro.or_else(|| seda_kicad::sibling_pro_path(pcb));
+    let import = seda_kicad::import_kicad_pcb(pcb, pro.as_deref(), &name)?;
+    std::fs::create_dir_all(dir.join(".seda").join("skills"))
+        .map_err(|e| format!("cannot create .seda/skills: {e}"))?;
+    let native_path = dir.join(format!("{stem}.seda.json"));
+    let mut ctx = ProjectCtx {
+        dir: dir.to_path_buf(),
+        native_path,
+        project: import.project,
+    };
+    let save = save_project(&mut ctx)?;
+    let mut report = serde_json::to_value(&import.report).map_err(|e| e.to_string())?;
+    if let Some(obj) = report.as_object_mut() {
+        obj.insert("ok".into(), json!(true));
+        obj.insert("dir".into(), json!(ctx.dir));
+        obj.insert("name".into(), json!(ctx.project.name));
+        obj.insert("native_file".into(), json!(ctx.native_path));
+        obj.insert("save".into(), json!(save));
+    }
+    print_json(&report)?;
     Ok(0)
 }
 
@@ -1642,13 +1728,16 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
                 via_diameter,
                 via_drill,
                 nets,
+                patterns,
             } => {
-                let nets_list = nets.map(|s| {
-                    s.split(',')
-                        .map(|x| x.trim().to_string())
-                        .filter(|x| !x.is_empty())
-                        .collect::<Vec<_>>()
-                });
+                let split_csv = |value: Option<String>| {
+                    value.map(|s| {
+                        s.split(',')
+                            .map(|x| x.trim().to_string())
+                            .filter(|x| !x.is_empty())
+                            .collect::<Vec<_>>()
+                    })
+                };
                 result = netclass::set_netclass(
                     &mut ctx.project,
                     &name,
@@ -1656,7 +1745,8 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
                     clearance,
                     via_diameter,
                     via_drill,
-                    nets_list,
+                    split_csv(nets),
+                    split_csv(patterns),
                 )?;
             }
             NetclassCmd::Remove { name } => {

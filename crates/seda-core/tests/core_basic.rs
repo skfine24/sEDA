@@ -86,3 +86,33 @@ fn design_rules_old_json_defaults_hole_to_board_edge() {
     assert_eq!(rules.hole_to_board_edge, 0.3);
     assert_eq!(seda_core::DesignRules::default().hole_to_board_edge, 0.3);
 }
+
+#[test]
+fn wildcard_patterns_and_netclass_resolution() {
+    use seda_core::{NetClass, Project};
+    assert!(seda_core::wildcard_match("USB_*", "USB_DP"));
+    assert!(!seda_core::wildcard_match("USB_*", "VBUS"));
+    assert!(seda_core::wildcard_match("M[1-4]B", "M2B"));
+    assert!(!seda_core::wildcard_match("M[1-4]B", "M5B"));
+    assert!(seda_core::wildcard_match("CC?", "CC1"));
+    assert!(seda_core::wildcard_match("CC[!2]", "CC1"));
+    assert!(!seda_core::wildcard_match("CC[!2]", "CC2"));
+    assert!(seda_core::wildcard_match("*", "anything"));
+    assert!(seda_core::wildcard_match("a*b*c", "aXXbYYc"));
+
+    let mut p = Project::new("nc");
+    p.netclasses.push(NetClass {
+        name: "USB".into(),
+        clearance: 0.15,
+        width: 0.2,
+        via_diameter: 0.45,
+        via_drill: 0.25,
+        nets: vec!["VBUS".into()],
+        patterns: vec!["USB_*".into(), "CC[12]".into()],
+    });
+    assert_eq!(p.netclass_for("USB_DP").name, "USB");
+    assert_eq!(p.netclass_for("CC2").name, "USB");
+    assert_eq!(p.netclass_for("VBUS").name, "USB");
+    assert_eq!(p.netclass_for("USB_DP").clearance, 0.15);
+    assert_eq!(p.netclass_for("GPIO0").name, "Default");
+}

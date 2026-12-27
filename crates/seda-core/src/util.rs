@@ -42,6 +42,99 @@ pub fn now_unix() -> u64 {
         .unwrap_or(0)
 }
 
+/// Shell-style wildcard match used for KiCad-compatible netclass patterns.
+///
+/// Supports `*` (any sequence), `?` (any single character), and character classes
+/// `[abc]`, `[a-z]`, `[!a-z]` / `[^a-z]`. Matching is case-sensitive like KiCad net names.
+pub fn wildcard_match(pattern: &str, text: &str) -> bool {
+    let p: Vec<char> = pattern.chars().collect();
+    let t: Vec<char> = text.chars().collect();
+    let (mut pi, mut ti) = (0usize, 0usize);
+    let mut star: Option<(usize, usize)> = None;
+    while ti < t.len() {
+        if pi < p.len() {
+            match p[pi] {
+                '*' => {
+                    star = Some((pi, ti));
+                    pi += 1;
+                    continue;
+                }
+                '?' => {
+                    pi += 1;
+                    ti += 1;
+                    continue;
+                }
+                '[' => {
+                    if let Some((next, matched)) = match_class(&p, pi, t[ti]) {
+                        if matched {
+                            pi = next;
+                            ti += 1;
+                            continue;
+                        }
+                    } else if t[ti] == '[' {
+                        // Unterminated class: treat '[' literally.
+                        pi += 1;
+                        ti += 1;
+                        continue;
+                    }
+                }
+                c if c == t[ti] => {
+                    pi += 1;
+                    ti += 1;
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        if let Some((sp, st)) = star {
+            pi = sp + 1;
+            ti = st + 1;
+            star = Some((sp, ti));
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == '*' {
+        pi += 1;
+    }
+    pi == p.len()
+}
+
+/// Parse a `[...]` character class starting at `start`; returns `(next_index, matched)`.
+/// `None` means the class is unterminated.
+fn match_class(p: &[char], start: usize, ch: char) -> Option<(usize, bool)> {
+    let mut i = start + 1;
+    if i >= p.len() {
+        return None;
+    }
+    let negate = p[i] == '!' || p[i] == '^';
+    if negate {
+        i += 1;
+    }
+    let mut matched = false;
+    let mut first = true;
+    while i < p.len() {
+        if p[i] == ']' && !first {
+            return Some((i + 1, matched != negate));
+        }
+        first = false;
+        let lo = p[i];
+        if i + 2 < p.len() && p[i + 1] == '-' && p[i + 2] != ']' {
+            let hi = p[i + 2];
+            if lo <= ch && ch <= hi {
+                matched = true;
+            }
+            i += 3;
+        } else {
+            if lo == ch {
+                matched = true;
+            }
+            i += 1;
+        }
+    }
+    None
+}
+
 /// Read a UTF-8 file, tolerating a leading BOM.
 pub fn read_text_bom(path: &std::path::Path) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;

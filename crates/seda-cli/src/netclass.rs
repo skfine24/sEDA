@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use serde_json::{json, Value};
 use seda_core::{NetClass, Project};
 
-fn parse_nets(value: Option<&Value>) -> Result<Option<Vec<String>>, String> {
+fn parse_list(value: Option<&Value>, label: &str) -> Result<Option<Vec<String>>, String> {
     let Some(v) = value else {
         return Ok(None);
     };
@@ -20,14 +20,14 @@ fn parse_nets(value: Option<&Value>) -> Result<Option<Vec<String>>, String> {
         for item in arr {
             let s = item
                 .as_str()
-                .ok_or("nets entries must be strings")?
+                .ok_or_else(|| format!("{label} entries must be strings"))?
                 .trim()
                 .to_string();
             out.push(s);
         }
         out
     } else {
-        return Err("nets must be an array or comma-separated string".into());
+        return Err(format!("{label} must be an array or comma-separated string"));
     };
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut out = Vec::new();
@@ -43,7 +43,8 @@ fn parse_nets(value: Option<&Value>) -> Result<Option<Vec<String>>, String> {
 }
 
 /// Create/update a netclass. Nets are reassigned exclusively: assigning a net to this class
-/// removes it from every other class. Omitted fields keep their current values (new classes
+/// removes it from every other class. Wildcard `patterns` (`*`, `?`, `[a-z]`) are matched in
+/// class order after explicit `nets` assignments. Omitted fields keep their current values (new classes
 /// start from `NetClass::default()` values).
 pub fn set_netclass(
     project: &mut Project,
@@ -53,6 +54,7 @@ pub fn set_netclass(
     via_diameter: Option<f64>,
     via_drill: Option<f64>,
     nets: Option<Vec<String>>,
+    patterns: Option<Vec<String>>,
 ) -> Result<Value, String> {
     let name = name.trim();
     if name.is_empty() {
@@ -94,6 +96,9 @@ pub fn set_netclass(
         if let Some(list) = nets {
             c.nets = list;
         }
+        if let Some(list) = patterns {
+            c.patterns = list;
+        }
         c.clone()
     } else {
         let mut c = NetClass {
@@ -114,6 +119,9 @@ pub fn set_netclass(
         }
         if let Some(list) = nets {
             c.nets = list;
+        }
+        if let Some(list) = patterns {
+            c.patterns = list;
         }
         project.netclasses.push(c.clone());
         c
@@ -155,7 +163,8 @@ pub fn set_netclass_from_value(project: &mut Project, action: &Value) -> Result<
                 .ok_or_else(|| format!("'{key}' must be a number")),
         }
     };
-    let nets = parse_nets(action.get("nets"))?;
+    let nets = parse_list(action.get("nets"), "nets")?;
+    let patterns = parse_list(action.get("patterns"), "patterns")?;
     set_netclass(
         project,
         name,
@@ -164,6 +173,7 @@ pub fn set_netclass_from_value(project: &mut Project, action: &Value) -> Result<
         num("via_diameter")?,
         num("via_drill")?,
         nets,
+        patterns,
     )
 }
 
@@ -185,7 +195,7 @@ mod tests {
         assert_eq!(p.netclass_for("VCC").width, 0.5);
         assert_eq!(p.netclass_for("OTHER").name, "Default");
         // Reassigning GND to SIGNAL removes it from POWER.
-        set_netclass(&mut p, "SIGNAL", None, None, None, None, Some(vec!["GND".into(), "SIG1".into()])).unwrap();
+        set_netclass(&mut p, "SIGNAL", None, None, None, None, Some(vec!["GND".into(), "SIG1".into()]), None).unwrap();
         assert_eq!(p.netclass_for("GND").name, "SIGNAL");
         let power = p.netclasses.iter().find(|c| c.name == "POWER").unwrap();
         assert_eq!(power.nets, vec!["VCC".to_string()]);
@@ -193,9 +203,23 @@ mod tests {
         set_netclass_from_value(&mut p, &json!({"name": "POWER", "nets": "VCC, +5V, VCC"})).unwrap();
         let power = p.netclasses.iter().find(|c| c.name == "POWER").unwrap();
         assert_eq!(power.nets, vec!["VCC".to_string(), "+5V".to_string()]);
+        // Wildcard patterns: explicit nets win over patterns; first matching class wins.
+        set_netclass_from_value(
+            &mut p,
+            &json!({"name": "USB", "clearance": 0.15, "patterns": ["USB_*", "CC[12]"]}),
+        )
+        .unwrap();
+        assert_eq!(p.netclass_for("USB_DP").name, "USB");
+        assert_eq!(p.netclass_for("CC1").name, "USB");
+        assert_eq!(p.netclass_for("CC3").name, "Default");
+        assert_eq!(p.netclass_for("VCC").name, "POWER");
+        assert_eq!(
+            p.netclass_for("USB_DP").patterns,
+            vec!["USB_*".to_string(), "CC[12]".to_string()]
+        );
         // Invalid dimensions and reserved removal are rejected.
-        assert!(set_netclass(&mut p, "BAD", Some(0.0), None, None, None, None).is_err());
-        assert!(set_netclass(&mut p, "BAD", None, Some(-0.1), None, None, None).is_err());
+        assert!(set_netclass(&mut p, "BAD", Some(0.0), None, None, None, None, None).is_err());
+        assert!(set_netclass(&mut p, "BAD", None, Some(-0.1), None, None, None, None).is_err());
         assert!(remove_netclass(&mut p, "Default").is_err());
         assert!(remove_netclass(&mut p, "NOPE").is_err());
         let res = remove_netclass(&mut p, "POWER").unwrap();

@@ -1,7 +1,14 @@
-//! KiCad-compatible file writers: `.kicad_pcb`, `.kicad_sch`, `.kicad_pro`.
+//! KiCad-compatible file writers: `.kicad_pcb`, `.kicad_sch`, `.kicad_pro`, plus a
+//! `.kicad_pcb`/`.kicad_pro` importer.
 //!
 //! These are interchange mirrors of the sEDA-native project; the native schema
 //! (`seda/1`) stays the source of truth.
+
+pub mod import;
+pub use import::{
+    apply_kicad_pro, import_kicad_pcb, parse_kicad_pcb, sibling_pro_path, KicadImport,
+    KicadImportReport,
+};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -214,7 +221,14 @@ pub fn write_kicad_pcb(
             Side::Top => "F.Cu",
             Side::Bottom => "B.Cu",
         };
-        let _ = writeln!(s, "\t(footprint \"seda:{}\"", escape_sexpr(&lib_id));
+        // sEDA library footprints live in the `seda` namespace; imported KiCad footprints
+        // keep their original `Lib:Footprint` identifier.
+        let kicad_fp_id = if fp.part_id.is_empty() {
+            lib_id.clone()
+        } else {
+            format!("seda:{lib_id}")
+        };
+        let _ = writeln!(s, "\t(footprint \"{}\"", escape_sexpr(&kicad_fp_id));
         let _ = writeln!(s, "\t\t(layer \"{}\")", fp_layer);
         let _ = writeln!(s, "\t\t(uuid \"{}\")", uuid_for(&format!("fp:{}:{}", project.name, fp.reference)));
         let _ = writeln!(
@@ -227,14 +241,41 @@ pub fn write_kicad_pcb(
         if fp.locked {
             let _ = writeln!(s, "\t\t(locked yes)");
         }
-        let cy_bb = seda_core::polygon_bbox(&fp.courtyard).unwrap_or([-2.0, -2.0, 2.0, 2.0]);
+        let cy_bb = seda_core::polygon_bbox(&fp.courtyard).unwrap_or_else(|| {
+            let mut bb: Option<[f64; 4]> = None;
+            for p in &fp.pads {
+                let x0 = p.x - p.width / 2.0;
+                let x1 = p.x + p.width / 2.0;
+                let y0 = p.y - p.height / 2.0;
+                let y1 = p.y + p.height / 2.0;
+                match &mut bb {
+                    Some(r) => {
+                        r[0] = r[0].min(x0);
+                        r[1] = r[1].min(y0);
+                        r[2] = r[2].max(x1);
+                        r[3] = r[3].max(y1);
+                    }
+                    None => bb = Some([x0, y0, x1, y1]),
+                }
+            }
+            bb.unwrap_or([-2.0, -2.0, 2.0, 2.0])
+        });
         let ref_y = cy_bb[1] - 0.8;
+        let ref_layer = if !fp.silk_ref {
+            "F.Fab"
+        } else if fp.side == Side::Top {
+            "F.SilkS"
+        } else {
+            "B.SilkS"
+        };
+        let ref_hide = if fp.silk_ref { "" } else { "\n\t\t\t(hide yes)" };
         let _ = writeln!(
             s,
-            "\t\t(property \"Reference\" \"{}\"\n\t\t\t(at 0 {} 0)\n\t\t\t(layer \"{}\")\n\t\t\t(uuid \"{}\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 0.9 0.9)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)",
+            "\t\t(property \"Reference\" \"{}\"\n\t\t\t(at 0 {} 0)\n\t\t\t(layer \"{}\" ){}\n\t\t\t(uuid \"{}\")\n\t\t\t(effects\n\t\t\t\t(font\n\t\t\t\t\t(size 0.9 0.9)\n\t\t\t\t\t(thickness 0.15)\n\t\t\t\t)\n\t\t\t)\n\t\t)",
             escape_sexpr(&fp.reference),
             fmt_num(ref_y),
-            if fp.side == Side::Top { "F.SilkS" } else { "B.SilkS" },
+            ref_layer,
+            ref_hide,
             uuid_for(&format!("refprop:{}:{}", project.name, fp.reference))
         );
         let _ = writeln!(
@@ -246,8 +287,8 @@ pub fn write_kicad_pcb(
         );
         let _ = writeln!(
             s,
-            "\t\t(property \"Footprint\" \"seda:{}\"\n\t\t\t(at 0 0 0)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"{}\")\n\t\t\t(effects (font (size 1 1) (thickness 0.15)))\n\t\t)",
-            escape_sexpr(&lib_id),
+            "\t\t(property \"Footprint\" \"{}\"\n\t\t\t(at 0 0 0)\n\t\t\t(layer \"F.Fab\")\n\t\t\t(hide yes)\n\t\t\t(uuid \"{}\")\n\t\t\t(effects (font (size 1 1) (thickness 0.15)))\n\t\t)",
+            escape_sexpr(&kicad_fp_id),
             uuid_for(&format!("fpprop:{}:{}", project.name, fp.reference))
         );
         let _ = writeln!(
@@ -264,17 +305,19 @@ pub fn write_kicad_pcb(
         let is_smd = fp.pads.iter().all(|p| p.smd) && !fp.pads.is_empty();
         let _ = writeln!(s, "\t\t(attr {})", if is_smd { "smd" } else { "through_hole" });
         let crt_layer = if fp.side == Side::Top { "F.CrtYd" } else { "B.CrtYd" };
-        let _ = writeln!(
-            s,
-            "\t\t(fp_rect\n\t\t\t(start {} {})\n\t\t\t(end {} {})\n\t\t\t(stroke\n\t\t\t\t(width 0.05)\n\t\t\t\t(type solid)\n\t\t\t)\n\t\t\t(fill none)\n\t\t\t(layer \"{}\")\n\t\t\t(uuid \"{}\")\n\t\t)",
-            fmt_num(cy_bb[0]),
-            fmt_num(cy_bb[1]),
-            fmt_num(cy_bb[2]),
-            fmt_num(cy_bb[3]),
-            crt_layer,
-            uuid_for(&format!("cy:{}:{}", project.name, fp.reference))
-        );
-        for pad in &fp.pads {
+        if fp.courtyard.len() >= 3 {
+            let _ = writeln!(
+                s,
+                "\t\t(fp_rect\n\t\t\t(start {} {})\n\t\t\t(end {} {})\n\t\t\t(stroke\n\t\t\t\t(width 0.05)\n\t\t\t\t(type solid)\n\t\t\t)\n\t\t\t(fill none)\n\t\t\t(layer \"{}\")\n\t\t\t(uuid \"{}\")\n\t\t)",
+                fmt_num(cy_bb[0]),
+                fmt_num(cy_bb[1]),
+                fmt_num(cy_bb[2]),
+                fmt_num(cy_bb[3]),
+                crt_layer,
+                uuid_for(&format!("cy:{}:{}", project.name, fp.reference))
+            );
+        }
+        for (pad_index, pad) in fp.pads.iter().enumerate() {
             let net = pad_nets
                 .get(&(fp.reference.clone(), pad.number.clone()))
                 .cloned()
@@ -300,12 +343,14 @@ pub fn write_kicad_pcb(
                 .collect::<Vec<_>>()
                 .join(" ");
             let _ = writeln!(s, "\t\t(pad \"{}\" {} {}", escape_sexpr(&pad.number), pad_kind, shape);
+            // KiCad stores the absolute pad angle in the board file.
+            let abs_pad_rot = (fp.rotation + pad.rotation) % 360.0;
             let _ = writeln!(
                 s,
                 "\t\t\t(at {} {} {})",
                 fmt_num(pad.x),
                 fmt_num(pad.y),
-                fmt_num(pad.rotation)
+                fmt_num(abs_pad_rot)
             );
             let _ = writeln!(s, "\t\t\t(size {} {})", fmt_num(pad.width), fmt_num(pad.height));
             if !pad.smd && pad.drill_mm > 0.0 {
@@ -321,7 +366,7 @@ pub fn write_kicad_pcb(
             let _ = writeln!(
                 s,
                 "\t\t\t(uuid \"{}\")",
-                uuid_for(&format!("pad:{}:{}:{}", project.name, fp.reference, pad.number))
+                uuid_for(&format!("pad:{}:{}:{}:{}", project.name, fp.reference, pad.number, pad_index))
             );
             let _ = writeln!(s, "\t\t)");
         }
@@ -485,10 +530,22 @@ pub fn write_kicad_pro(project: &Project, path: &Path, stem: &str) -> Result<(),
                 "track_width": c.width,
                 "via_diameter": c.via_diameter,
                 "via_drill": c.via_drill,
-                "nets": c.nets,
+                "priority": -1,
             })
         })
         .collect();
+    let mut assignments = serde_json::Map::new();
+    for c in &project.netclasses {
+        for n in &c.nets {
+            assignments.insert(n.clone(), serde_json::Value::String(c.name.clone()));
+        }
+    }
+    let mut patterns: Vec<serde_json::Value> = Vec::new();
+    for c in &project.netclasses {
+        for p in &c.patterns {
+            patterns.push(serde_json::json!({"netclass": c.name, "pattern": p}));
+        }
+    }
     let value = serde_json::json!({
         "board": {
             "design_settings": {
@@ -498,8 +555,13 @@ pub fn write_kicad_pro(project: &Project, path: &Path, stem: &str) -> Result<(),
                     "min_via_diameter": project.design_rules.min_via_diameter,
                     "min_through_hole_diameter": project.design_rules.min_via_drill,
                     "min_hole_clearance": project.design_rules.hole_clearance,
+                    "min_hole_to_hole": project.design_rules.hole_clearance,
                     "min_copper_edge_clearance": project.design_rules.copper_edge_clearance,
-                    "min_via_annular_width": project.design_rules.min_annular_ring
+                    "min_via_annular_width": project.design_rules.min_annular_ring,
+                    "min_text_height": project.design_rules.min_text_height,
+                    "min_text_thickness": project.design_rules.min_text_thickness,
+                    "min_silk_clearance": 0.0,
+                    "min_resolved_spokes": 2
                 }
             }
         },
@@ -508,7 +570,10 @@ pub fn write_kicad_pro(project: &Project, path: &Path, stem: &str) -> Result<(),
             "version": 1
         },
         "net_settings": {
-            "classes": classes
+            "classes": classes,
+            "meta": {"version": 5},
+            "netclass_assignments": assignments,
+            "netclass_patterns": patterns
         }
     });
     let mut text = serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?;

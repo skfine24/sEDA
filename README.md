@@ -28,6 +28,13 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
 - **Single self-contained executable** (`seda.exe` on Windows, `seda` on macOS/Linux). No
   Python, Node or KiCad installation is required for schematic/BOM/PCB CAD/native DRC/routing
   plan import/Gerber export. KiCad is optional for cross-validation (`kicad-cli pcb drc`).
+- **KiCad import (`seda import-kicad <file.kicad_pcb> <dir>`)**: converts an existing KiCad
+  board into a board-only sEDA project: copper stackup/thickness, Edge.Cuts outline/cutouts,
+  footprints (pads, local-net fallback, courtyards, reference/value, 3D model path), tracks
+  (including arcs as polylines), vias, zone/keepout outlines and silkscreen text, plus
+  netclasses (explicit assignments and wildcard `netclass_patterns`) and design rules from the
+  sibling `.kicad_pro`. Tested against the 139-footprint AF1400X P3 1.0.2 board: 0 KiCad DRC
+  errors, 0 unconnected and 0 parity after KiCad zone refill.
 - **Two save formats**: the sEDA-native project (`<name>.seda.json`, schema `seda/1`) is the
   source of truth; every save also writes KiCad-compatible mirrors (`<name>.kicad_sch`,
   `<name>.kicad_pcb`, `<name>.kicad_pro`) plus derived `out/netlist.json`, `out/erc.json`,
@@ -49,7 +56,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   checksums, plus two upload-ready archives: `gerbers.zip` (flat Gerber/Excellon files for the
   fab) and `package.zip` (every listed file + manifest, for archiving/hand-off).
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.27`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.28`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -155,11 +162,11 @@ blinky/
 
 | Area | Commands |
 |---|---|
-| Project | `doctor`, `new`, `info`, `save`, `undo`, `redo`, `archive export [--out FILE]`, `archive import --file ZIP --dir DIR` |
+| Project | `doctor`, `new`, `import-kicad <pcb> <dir> [--name N] [--pro P] [--force]`, `info`, `save`, `undo`, `redo`, `archive export [--out FILE]`, `archive import --file ZIP --dir DIR` |
 | Library | `lib list [--query]`, `lib search <q>`, `lib show <id>`, `lib lint [--part id]`, `lib add <part.json>` |
 | Schematic | `sch describe`, `sch pins [--ref R]`, `sch add-part`, `sch connect --from A.1 --to B.2`, `sch wire --points "x,y;..."`, `sch add-label --name N --at x,y \| --at-pin R.1 --kind local\|global\|power`, `sch add-junction`, `sch add-nc`, `sch move`, `sch set`, `sch render --out file.svg`, `sch pdf --out file.pdf` (A4 landscape) |
 | Checks/derived | `erc`, `netlist`, `bom [--format json\|csv\|md\|xlsx\|jlc] [--out file] [--require-verified]` (xlsx defaults to `out/bom.xlsx`; jlc to `out/bom_jlc.csv` in MCP), `pos [--out file] [--format detailed\|jlc] [--smd-only]` (omitting `--out` prints CSV) |
-| PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board rules [--min-track-width M] [--min-clearance M] [--min-via-diameter M] [--min-via-drill M] [--hole-clearance M] [--copper-edge-clearance M] [--min-annular-ring M] [--hole-to-board-edge M]` (show/update DRC rules), `board waiver list \| add --check C --contains S [--reason R] \| remove ID` (audited DRC waivers), `board netclass list \| set NAME [--width --clearance --via-diameter --via-drill --nets "A,B"] \| remove NAME` (netclass management; nets are assigned exclusively and Default cannot be removed), `board stats` (design-quality metrics, net lengths, layer usage, DRC summary), `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board set REF [--value V] [--mpn M]` (value mirrors to the schematic symbol), `board remove-footprint REF` (locked footprints must be unlocked), `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf` |
+| PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board rules [--min-track-width M] [--min-clearance M] [--min-via-diameter M] [--min-via-drill M] [--hole-clearance M] [--copper-edge-clearance M] [--min-annular-ring M] [--hole-to-board-edge M]` (show/update DRC rules), `board waiver list \| add --check C --contains S [--reason R] \| remove ID` (audited DRC waivers), `board netclass list \| set NAME [--width --clearance --via-diameter --via-drill --nets "A,B" --patterns "USB_*,CC[12]"] \| remove NAME` (netclass management; nets are assigned exclusively, wildcard patterns are matched in class order after explicit nets, and Default cannot be removed), `board stats` (design-quality metrics, net lengths, layer usage, DRC summary), `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board set REF [--value V] [--mpn M]` (value mirrors to the schematic symbol), `board remove-footprint REF` (locked footprints must be unlocked), `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf` |
 | Skills | `skill list`, `skill show <id>`, `skill add <file>`, `skill apply <id>`, `skill disable <id>`, `skill remove <id>`, `skill check` |
 | Routing | `route [--optimize] [--place] [--grid] [--passes] [--attempts] [--seed] [--via-cost] [--via-costs] [--net-weight NET=W] [--neck-down-width] [--auto-neck-down] [--objective] [--neck-caps] [--spcb PATH] [--drc]` |
 | Export | `gerber [--out DIR] [--zone-step MM]` (Gerber + Excellon, copper zone fill), `package [--out DIR] [--zone-step MM]` (complete manufacturing package: gerbers, BOM/CPL, PDFs, PNGs, `manifest.json`, `gerbers.zip`, `package.zip`), `sch render`, `board render` (SVG) |
@@ -593,7 +600,8 @@ and are cross-platform.
   (`id`), `add_zone` (`net`, `layers`: `"F.Cu,B.Cu"` or `layer`, `points`/`polygon`, optional
   `keepout`,`clearance_mm`), `set_outline` (`x0`,`y0`,`x1`,`y1` or `outline`: `"x0,y0,x1,y1"`),
   `set_layers` (`layers`: 2|4|6|8), `set_netclass` (`name`, optional positive `width`,
-  `clearance`, `via_diameter`, `via_drill`, `nets`: `"A,B"` or `[..]`, exclusive assignment),
+  `clearance`, `via_diameter`, `via_drill`, `nets`: `"A,B"` or `[..]`, exclusive assignment,
+  `patterns`: wildcard net patterns `"USB_*,CC[12]"` or `[..]`),
   `remove_netclass` (`name`; Default cannot be removed), `update_rules` (any of the 8 rule fields, finite >= 0),
   `add_waiver` (`check`,`contains`, optional `reason`), `remove_waiver` (`id`). Application
   routes (all explicit, all use the same executor): Web UI proposal card
@@ -776,12 +784,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.27, build 27)
-cargo test --workspace       # 67 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.28, build 28)
+cargo test --workspace       # 71 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 27 = `0.1.27`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 28 = `0.1.28`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -816,6 +824,21 @@ cargo test --workspace       # 67 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.28 (build 28) KiCad PCB import + wildcard netclass patterns validation:**
+  `cargo test --workspace` 71 tests pass (new `wildcard_match` + netclass resolution core test,
+  two KiCad import tests, CLI `import-kicad` + netclass-pattern test).
+  - Real board: AF1400X P3 1.0.2 (`kicad_pcb` version 20260206) imported from a temp copy:
+    4 copper layers, 1.0 mm, 139 footprints, 423 copper pads (10 paste/mask-only apertures
+    skipped), 2067 tracks, 240 vias, 2 zone outlines, 69 texts, 106 nets, 4-point outline.
+    Re-exported native board ran `kicad-cli pcb drc --refill-zones --save-board`: **0 errors,
+    0 unconnected, 0 parity**; remaining warnings are 133 footprint-library cache mismatches
+    (simplified imported footprints), 5 silk-over-copper, 2 silk-overlap and 4 non-mirrored
+    back text. Imported `.kicad_pro`: 5 netclasses (`Default`, `Battery`, `Motor`, `Power`,
+    `USB`) with 19 `netclass_patterns` and KiCad rules (`min_track_width` 0.1,
+    `min_clearance` 0.1, `min_text_height` 0.35, `min_hole_to_hole` 0.2).
+  - Round-trip fixture: export -> `parse_kicad_pcb` preserves footprints, pad nets, track,
+    zone outline, 4-point outline; rotated footprint pad angle exported absolute (90) and
+    re-imported relative (0).
 - **v0.1.27 (build 27) Professional studio UI validation:** `cargo test` 67 tests pass. The HTTP
   serve test asserts 41 new editor markers (studio shell: `topbar`, `rail-pcb`, `rail-sch`,
   `dock-tabs`, panes, `palette-input`, `statusbar`; helpers: `showDock`, `openPalette`,
@@ -1064,9 +1087,17 @@ cargo test --workspace       # 67 tests
 ## Current limitations (honest scope)
 
 - Single-sheet schematic (hierarchical sheets, buses and multi-unit symbol UI are future work).
-- No KiCad schematic import; `.kicad_sch`/`.kicad_pcb` are write mirrors. Bottom-side footprints
-  are exported with B.Cu pads/layers and were spot-checked against KiCad pad layers/positions,
-  but arbitrary bottom rotations/silk mirroring are not exhaustively validated.
+- KiCad `.kicad_pcb` + `.kicad_pro` import creates a **board-only** project (no schematic
+  import yet; pads carry explicit fallback nets). The importer reads copper stackup, outline,
+  footprints/pads (roundrect/circle/oval/rect; custom pads approximated by primitive bounding
+  boxes), tracks/arcs (arcs as polylines), vias, zone/keepout outlines (unfilled; refill in
+  KiCad), silkscreen text, netclasses (explicit + wildcard patterns) and design rules. Not
+  imported: schematic, footprint silk/fab graphics, paste/mask-only pad apertures, oval drill
+  slots (imported as round), exact custom-pad polygons, filled zone copper, mirrored back-side
+  text. `.kicad_sch` remains write-only. KiCad stores absolute pad angles; sEDA stores relative
+  pad rotation and writes the absolute angle on export. Bottom-side footprints are exported
+  with B.Cu pads/layers and were spot-checked against KiCad pad layers/positions, but arbitrary
+  bottom rotations/silk mirroring are not exhaustively validated.
 - Native DRC `zone_fill`/`connectivity` audit the **native** scanline zone fill (0.25 mm grid,
   solid connection, no thermal-relief spokes; max 4M samples per zone/layer) — the same engine
   as native Gerber export. Separate pour islands are tracked as distinct regions, but grid

@@ -2141,3 +2141,89 @@ fn project_archive_export_import_roundtrip() {
     assert!(!evil_dest.exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn kicad_import_cli_and_netclass_pattern_cli() {
+    let src = temp_dir("kicad-src");
+    let dest = temp_dir("kicad-import");
+    let pcb = src.join("mini.kicad_pcb");
+    std::fs::write(
+        &pcb,
+        r#"(kicad_pcb
+	(version 20260206)
+	(general (thickness 1.0))
+	(layers (0 "F.Cu" signal) (2 "B.Cu" signal))
+	(footprint "Lib:Test"
+		(layer "F.Cu")
+		(at 5 5 0)
+		(property "Reference" "U1" (at 0 0 0) (layer "F.SilkS"))
+		(property "Value" "TEST" (at 0 0 0) (layer "F.Fab"))
+		(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu" "F.Mask" "F.Paste") (net "USB_DP"))
+		(pad "2" smd rect (at 2 0) (size 1 1) (layers "F.Cu" "F.Mask" "F.Paste") (net "VBUS"))
+	)
+	(segment (start 5 5) (end 7 5) (width 0.2) (layer "F.Cu") (net "USB_DP"))
+	(gr_rect (start 0 0) (end 20 20) (layer "Edge.Cuts"))
+)"#,
+    )
+    .unwrap();
+    std::fs::write(
+        src.join("mini.kicad_pro"),
+        r#"{"net_settings":{"classes":[{"name":"Default","clearance":0.2,"track_width":0.25,"via_diameter":0.8,"via_drill":0.4},{"name":"USB","clearance":0.15,"track_width":0.2,"via_diameter":0.45,"via_drill":0.25}],"netclass_patterns":[{"netclass":"USB","pattern":"USB_*"}]}}"#,
+    )
+    .unwrap();
+    let (code, out, err) = run(
+        None,
+        &[
+            "import-kicad",
+            pcb.to_str().unwrap(),
+            dest.to_str().unwrap(),
+            "--name",
+            "mini",
+        ],
+    );
+    assert_eq!(code, 0, "stderr: {err}\nstdout: {out}");
+    assert_eq!(out["ok"], true);
+    assert_eq!(out["footprints"], 1);
+    assert_eq!(out["tracks"], 1);
+    assert_eq!(out["nets"], 2);
+    assert_eq!(out["pro_path"].as_str().is_some(), true);
+    assert!(dest.join("mini.seda.json").is_file());
+    assert!(dest.join("mini.kicad_pcb").is_file());
+    // Imported project keeps the KiCad USB wildcard pattern.
+    let (code, info, _) = run(Some(&dest), &["info"]);
+    assert_eq!(code, 0);
+    assert_eq!(info["board"]["footprints"], 1);
+    // CLI netclass patterns are stored and reported.
+    let (code, res, _) = run(
+        Some(&dest),
+        &[
+            "board",
+            "netclass",
+            "set",
+            "MOTOR",
+            "--width",
+            "1.0",
+            "--patterns",
+            "MOTOR[1-4],M[1-4]_SRC",
+        ],
+    );
+    assert_eq!(code, 0);
+    assert_eq!(res["netclass"]["patterns"], json!(["MOTOR[1-4]", "M[1-4]_SRC"]));
+    let (_, listed, _) = run(Some(&dest), &["board", "netclass", "list"]);
+    let motor = listed["netclasses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "MOTOR")
+        .unwrap();
+    assert_eq!(motor["width"], 1.0);
+    assert_eq!(motor["patterns"], json!(["MOTOR[1-4]", "M[1-4]_SRC"]));
+    // The saved .kicad_pro mirror carries KiCad-compatible patterns and assignments.
+    let pro: Value =
+        serde_json::from_str(&std::fs::read_to_string(dest.join("mini.kicad_pro")).unwrap()).unwrap();
+    let pats = pro["net_settings"]["netclass_patterns"].as_array().unwrap();
+    assert!(pats.iter().any(|p| p["netclass"] == "MOTOR" && p["pattern"] == "MOTOR[1-4]"));
+    assert!(pats.iter().any(|p| p["netclass"] == "USB" && p["pattern"] == "USB_*"));
+    let _ = std::fs::remove_dir_all(&src);
+    let _ = std::fs::remove_dir_all(&dest);
+}

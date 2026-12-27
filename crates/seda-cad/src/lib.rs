@@ -117,6 +117,7 @@ pub fn instantiate_footprint(
             plated: p.plated,
             layers: pad_layers_for(p, side, copper_count),
             rotation: p.rotation,
+            net: None,
         })
         .collect();
     BoardFootprint {
@@ -289,6 +290,7 @@ pub fn sync_board(project: &mut Project, library: &Library) -> BoardSyncReport {
                     plated: p.plated,
                     layers: pad_layers_for(p, side, copper_count),
                     rotation: p.rotation,
+                    net: None,
                 })
                 .collect();
             existing.value = sym.value.clone();
@@ -378,6 +380,13 @@ pub fn pad_net_map(project: &Project, library: &Library) -> BTreeMap<(String, St
                         out.entry((fp.reference.clone(), pad)).or_insert_with(|| net.name.clone());
                     }
                 }
+            }
+        }
+        // Imported board-only projects carry pad nets directly (no schematic netlist).
+        for pad in &fp.pads {
+            if let Some(net) = pad.net.as_ref().filter(|n| !n.is_empty()) {
+                out.entry((fp.reference.clone(), pad.number.clone()))
+                    .or_insert_with(|| net.clone());
             }
         }
     }
