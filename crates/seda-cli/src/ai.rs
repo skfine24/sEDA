@@ -304,7 +304,7 @@ pub fn build_system_prompt(project: &Project, library: &Library) -> String {
     s.push_str("You are the built-in AI design assistant inside sEDA, a standalone AI-first EDA tool (schematic capture + ERC, BOM, PCB CAD + native DRC, Gerber/Excellon export, KiCad-compatible mirrors, design skills and sPCB-Routing integration).\n");
     s.push_str("Answer in the user's language (Korean if the user writes in Korean). Be concise, technically accurate and specific. If you are unsure or lack data, say so.\n");
     s.push_str("You are chatting inside the sEDA Web UI. You can explain issues, review the design, and suggest exact sEDA CLI or MCP commands; you cannot directly modify project files from chat, so tell the user or agent what to run. Never invent MPN stock, prices or DRC results.\n");
-    s.push_str("You may call read-only project tools (seda_erc, seda_drc, seda_bom, seda_netlist, seda_board, seda_schematic, seda_search_library, seda_get_part) to fetch exact details that are not in the summary below. Tools cannot modify the project. Use them when needed instead of guessing, and cite their results.\n\n");
+    s.push_str("You may call read-only project tools (seda_erc, seda_drc, seda_bom, seda_netlist, seda_board, seda_board_stats, seda_schematic, seda_search_library, seda_get_part) to fetch exact details that are not in the summary below. Tools cannot modify the project. Use them when needed instead of guessing, and cite their results.\n\n");
     s.push_str("Current project context:\n");
     s.push_str(&format!(
         "- Project: {} (revision {}, {} copper layer(s): {}, thickness {:.2} mm)\n",
@@ -550,6 +550,11 @@ pub fn tool_specs() -> Value {
             "parameters": no_args
         }},
         {"type": "function", "function": {
+            "name": "seda_board_stats",
+            "description": "Return board statistics and design-quality metrics: outline/net area, layer stack, copper totals with per-layer track length, component/pad counts, courtyard utilization, per-net track length/track segments/vias/zones/layers, and a native DRC summary.",
+            "parameters": no_args
+        }},
+        {"type": "function", "function": {
             "name": "seda_schematic",
             "description": "Return the schematic state: all symbols with reference/value/part/footprint/position/rotation/DNP/lock and counts of wires, labels, junctions and no-connects.",
             "parameters": no_args
@@ -708,6 +713,7 @@ pub fn execute_tool(
                 "design_rules": project.design_rules,
             }))
         }
+        "seda_board_stats" => Ok(seda_cad::board_stats(project, library)),
         "seda_schematic" => {
             let symbols: Vec<Value> = project
                 .schematic
@@ -1539,13 +1545,14 @@ mod tests {
             "seda_bom",
             "seda_netlist",
             "seda_board",
+            "seda_board_stats",
             "seda_schematic",
             "seda_search_library",
             "seda_get_part",
         ] {
             assert!(names.contains(&expected), "missing tool spec {expected}");
         }
-        assert_eq!(names.len(), 8);
+        assert_eq!(names.len(), 9);
         let lib = Library::builtin();
         let mut project = Project::new("tooltest");
         let part = lib.get("R_0603").unwrap();
@@ -1576,6 +1583,10 @@ mod tests {
         let board = execute_tool("seda_board", &json!({}), &project, &lib).unwrap();
         assert_eq!(board["summary"]["footprints"], 0);
         assert!(board["layers"].as_array().unwrap().len() >= 2);
+        let stats = execute_tool("seda_board_stats", &json!({}), &project, &lib).unwrap();
+        assert_eq!(stats["components"]["footprints"], 0);
+        assert!(stats["nets"].is_array());
+        assert!(stats["drc"]["total_checks"].as_u64().unwrap() >= 14, "{stats}");
         let sch = execute_tool("seda_schematic", &json!({}), &project, &lib).unwrap();
         assert_eq!(sch["symbols"].as_array().unwrap().len(), 1);
         assert_eq!(sch["symbols"][0]["reference"], "R1");

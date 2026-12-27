@@ -725,3 +725,34 @@
 - **Known limitations:** Web UI has no click-to-waive on DRC items (waivers are entered as
   check + substring + reason); rules/waiver commands rely on the same server-side validation
   as CLI/MCP.
+
+## 2026-12-27 — Build 18 (v0.1.18): board statistics / design-quality metrics (seda board stats, MCP & AI tool)
+
+- **Version:** `0.1.18` (build 18).
+- **Summary:**
+  - `seda-cad`: new `stats.rs` (`board_stats`) computing board outline/cutout/net area, layer
+    stack, component/pad counts (top/bottom/board-only/locked/SMD/THT), courtyard area and
+    utilization %, copper totals (tracks, segments, total length, min/max width, vias,
+    copper/keepout zones, texts) with per-layer track counts/lengths, sorted per-net rows (pads,
+    tracks, segments, track length, vias, zones, track layers, zone layers), and a compact
+    native DRC summary (ok/errors/waived_count/warnings/total_checks/failed_checks/waived_checks).
+    Values rounded to 3 decimals; read-only.
+  - CLI: `seda board stats` prints `{ok, stats}`.
+  - MCP: `seda_board_stats` (47 tools total).
+  - AI read-only project tools: added `seda_board_stats` (9 tools total); system prompt list
+    and mock integration assertion updated; unit test executes the new tool.
+  - README/log updated; version 0.1.18; tests 60.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cad/src/stats.rs` (new), `crates/seda-cad/src/lib.rs`,
+  `crates/seda-cad/tests/cad.rs`, `crates/seda-cli/src/main.rs`, `crates/seda-cli/src/mcp.rs`,
+  `crates/seda-cli/src/ai.rs`, `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 60 tests pass (cad 13 + cad unit 1; ai unit 7; cli_flow 8;
+    bom 3; core 5; export 8 incl. zip unit; gerber 3; kicad 2; library 3; schematic 4;
+    skills 3).
+  - CLI `board stats` on R1 project (footprint 1, outline 2400 mm², tracks 0, DRC ok).
+  - MCP tool list 47 + `seda_board_stats` returns board/components/copper/nets/drc.
+- **Known limitations:** courtyard utilization is a simple sum of courtyard areas divided by
+  net outline area (overlapping courtyards/board cutouts not clipped); net track length is
+  plain 2D segment sum (no impedance/delay/length-matching rules); DRC summary in stats is
+  computed live per call.

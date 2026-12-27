@@ -638,6 +638,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"seda_ai_models","arguments":{"project": project_s}}}),
         json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"seda_board_rules","arguments":{"project": project_s}}}),
         json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"seda_board_waivers","arguments":{"project": project_s}}}),
+        json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"seda_board_stats","arguments":{"project": project_s}}}),
     ];
     for req in &requests {
         writeln!(stdin, "{req}").unwrap();
@@ -653,7 +654,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     }
     let status = child.wait().unwrap();
     assert!(status.success());
-    assert_eq!(responses.len(), 10, "notification must not get a response");
+    assert_eq!(responses.len(), 11, "notification must not get a response");
     assert_eq!(responses[0]["result"]["serverInfo"]["name"], "seda");
     let tools = responses[1]["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
@@ -669,6 +670,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         "seda_board_set",
         "seda_board_rules",
         "seda_board_waivers",
+        "seda_board_stats",
         "seda_board_remove_footprint",
         "seda_schematic_move",
         "seda_board_check",
@@ -683,7 +685,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     ] {
         assert!(names.contains(&expected), "missing tool {expected}");
     }
-    assert_eq!(tools.len(), 46, "MCP tool count");
+    assert_eq!(tools.len(), 47, "MCP tool count");
     assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));
     assert_eq!(responses[2]["result"]["isError"], false);
     assert_eq!(responses[2]["result"]["structuredContent"]["ok"], true);
@@ -716,6 +718,14 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     let waivers = &responses[9]["result"]["structuredContent"]["output"];
     assert_eq!(waivers["count"], 0);
     assert_eq!(waivers["waivers"].as_array().unwrap().len(), 0);
+    // Board stats tool returns metrics and a DRC summary.
+    assert_eq!(responses[10]["result"]["isError"], false);
+    let stats = &responses[10]["result"]["structuredContent"]["output"]["stats"];
+    assert_eq!(stats["components"]["footprints"], 0);
+    assert_eq!(stats["board"]["layers"], 2);
+    assert!(stats["drc"]["total_checks"].as_u64().unwrap() >= 14);
+    assert!(stats["drc"]["failed_checks"].is_array());
+    assert!(stats["nets"].is_array());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1057,6 +1067,14 @@ fn board_set_remove_footprint_and_update_fields_cli() {
     // board set without options is a usage error.
     let (code, _fail, _) = run(Some(&project), &["board", "set", "R1"]);
     assert_ne!(code, 0);
+    // board stats reports metrics and a DRC summary.
+    let (code, stats, err) = run(Some(&project), &["board", "stats"]);
+    assert_eq!(code, 0, "{err} {stats}");
+    assert_eq!(stats["ok"], true);
+    assert_eq!(stats["stats"]["components"]["footprints"], 1);
+    assert_eq!(stats["stats"]["board"]["outline_area_mm2"], 2400.0);
+    assert_eq!(stats["stats"]["copper"]["tracks"], 0);
+    assert_eq!(stats["stats"]["drc"]["ok"], true, "{stats}");
     // board rules: show defaults, update rules, reject negative values.
     let (code, rules, err) = run(Some(&project), &["board", "rules"]);
     assert_eq!(code, 0, "{err} {rules}");
@@ -1352,7 +1370,7 @@ fn ai_tool_calling_cli_web_and_no_tools_fallback() {
     // Round 1: request advertises 8 tools, sends the trigger prompt.
     let tools = reqs[0]["body"]["tools"].as_array().unwrap();
     assert!(tools.iter().any(|t| t["function"]["name"] == "seda_erc"), "{tools:?}");
-    assert_eq!(tools.len(), 8);
+    assert_eq!(tools.len(), 9);
     assert_eq!(reqs[0]["body"]["tool_choice"], "auto");
     assert_eq!(reqs[0]["body"]["messages"][1]["content"], "TOOL_TRIGGER check ERC");
     // Round 2: assistant tool_calls echoed + tool result message with real ERC output.

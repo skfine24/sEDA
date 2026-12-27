@@ -341,6 +341,62 @@ fn drc_dangling_track_endpoints_detected() {
 }
 
 #[test]
+fn board_stats_reports_net_lengths_and_layers() {
+    let lib = Library::builtin();
+    let mut project = two_connector_project(&lib);
+    sync_board(&mut project, &lib);
+    move_footprint(&mut project, "J1", Some(10.0), Some(10.0), Some(0.0), None, None).unwrap();
+    move_footprint(&mut project, "J2", Some(30.0), Some(10.0), Some(0.0), None, None).unwrap();
+    let pads = collect_pads(&project, &lib);
+    let p1 = pads.iter().find(|p| p.reference == "J1" && p.number == "1").unwrap().center;
+    let p2 = pads.iter().find(|p| p.reference == "J2" && p.number == "1").unwrap().center;
+    add_track(&mut project, "N1", "F.Cu", Some(0.25), vec![p1, p2]).unwrap();
+    add_via(
+        &mut project,
+        "N1",
+        (p1.x + p2.x) / 2.0,
+        p1.y,
+        Some(0.8),
+        Some(0.4),
+    )
+    .unwrap();
+    let stats = seda_cad::board_stats(&project, &lib);
+    assert_eq!(stats["board"]["layers"], 2);
+    assert_eq!(stats["board"]["outline_area_mm2"], 2400.0);
+    assert_eq!(stats["board"]["net_area_mm2"], 2400.0);
+    assert_eq!(stats["components"]["footprints"], 2);
+    assert_eq!(stats["components"]["top"], 2);
+    assert_eq!(stats["components"]["bottom"], 0);
+    assert_eq!(stats["components"]["tht_pads"], 4);
+    assert!(stats["components"]["courtyard_area_mm2"].as_f64().unwrap() > 0.0);
+    assert!(stats["components"]["courtyard_utilization_pct"].as_f64().unwrap() > 0.0);
+    let copper = &stats["copper"];
+    assert_eq!(copper["tracks"], 1);
+    assert_eq!(copper["track_segments"], 1);
+    assert_eq!(copper["vias"], 1);
+    assert_eq!(copper["min_track_width_mm"], 0.25);
+    let len = copper["track_length_mm"].as_f64().unwrap();
+    assert!((len - 20.0).abs() < 0.01, "track length {len}");
+    let by_layer = copper["by_layer"].as_array().unwrap();
+    assert_eq!(by_layer[0]["name"], "F.Cu");
+    assert_eq!(by_layer[0]["tracks"], 1);
+    assert!((by_layer[0]["track_length_mm"].as_f64().unwrap() - 20.0).abs() < 0.01);
+    assert_eq!(by_layer[1]["name"], "B.Cu");
+    assert_eq!(by_layer[1]["tracks"], 0);
+    let nets = stats["nets"].as_array().unwrap();
+    let n1 = nets.iter().find(|n| n["name"] == "N1").expect("N1 in nets");
+    assert_eq!(n1["pads"], 2);
+    assert_eq!(n1["tracks"], 1);
+    assert_eq!(n1["track_segments"], 1);
+    assert!((n1["track_length_mm"].as_f64().unwrap() - 20.0).abs() < 0.01);
+    assert_eq!(n1["vias"], 1);
+    assert_eq!(n1["layers"][0], "F.Cu");
+    assert_eq!(stats["drc"]["ok"], true, "{}", stats["drc"]);
+    assert_eq!(stats["drc"]["errors"], 0);
+    assert!(stats["drc"]["total_checks"].as_u64().unwrap() >= 14);
+}
+
+#[test]
 fn drc_zone_fill_connects_same_net_pads_and_reports_empty_fill() {
     let lib = Library::builtin();
     let mut project = two_connector_project(&lib);

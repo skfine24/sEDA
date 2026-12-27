@@ -17,9 +17,9 @@ use clap::{Args, Parser, Subcommand};
 use serde_json::{json, Value};
 use seda_bom::{bom_to_csv, bom_to_jlc_csv, bom_to_markdown, build_bom, BomOptions};
 use seda_cad::{
-    add_board_footprint, add_board_text, add_track, add_via, add_zone, board_summary,
-    import_spcb_plans, move_footprint, remove_footprint, render_board_svg, run_drc,
-    set_copper_layers, set_footprint_fields, set_outline_rect, sync_board,
+    add_board_footprint, add_board_text, add_track, add_via, add_zone, board_stats,
+    board_summary, import_spcb_plans, move_footprint, remove_footprint, render_board_svg,
+    run_drc, set_copper_layers, set_footprint_fields, set_outline_rect, sync_board,
 };
 use seda_core::{PartDef, Project};
 use seda_export::{
@@ -257,6 +257,8 @@ struct BoardArgs {
 enum BoardCmd {
     Sync,
     Describe,
+    /// Show board statistics and design-quality metrics (net lengths, layer usage, density, DRC summary).
+    Stats,
     Setup {
         /// Outline rectangle as `x0,y0,x1,y1` mm.
         #[arg(long)]
@@ -1438,6 +1440,10 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
         BoardCmd::Describe => {
             result = ops::board_describe(&ctx.project, &library);
             print_json(&result)?;
+            return Ok(0);
+        }
+        BoardCmd::Stats => {
+            print_json(&json!({"ok": true, "stats": board_stats(&ctx.project, &library)}))?;
             return Ok(0);
         }
         BoardCmd::Setup {

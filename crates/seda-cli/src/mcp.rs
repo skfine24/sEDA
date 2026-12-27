@@ -14,7 +14,7 @@ use crate::ops;
 use crate::project::{load_library, load_project, safe_stem, save_project, ProjectCtx};
 use seda_bom::{bom_to_csv, bom_to_jlc_csv, build_bom, BomOptions};
 use seda_cad::{
-    add_board_footprint, add_board_text, add_track, add_via, add_zone, move_footprint,
+    add_board_footprint, add_board_text, add_track, add_via, add_zone, board_stats, move_footprint,
     remove_footprint, render_board_svg, remove_track, remove_via, run_drc, set_copper_layers,
     set_footprint_fields, set_outline_rect, sync_board,
 };
@@ -209,6 +209,11 @@ fn tools() -> Value {
                 "contains": {"type": "string", "description": "Substring of the violation item text for add"},
                 "reason": {"type": "string", "description": "Audit reason for add"}
             }), &[])
+        },
+        {
+            "name": "seda_board_stats",
+            "description": "Board statistics and design-quality metrics: outline/net area, layer stack, copper totals and per-layer track length, component/pad counts, courtyard utilization, per-net track length/segments/vias/zones/layers, and native DRC summary (ok/errors/waived/failed checks).",
+            "inputSchema": schema(json!({"project": project}), &[])
         },
         {
             "name": "seda_board_rules",
@@ -766,6 +771,13 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                 bool_arg(args, "locked"),
             )?;
             Ok(ok_result(finish(&mut ctx, json!({"ok": true, "reference": reference}), true)?))
+        }
+        "seda_board_stats" => {
+            let (ctx, lib) = open(args)?;
+            Ok(ok_result(json!({
+                "ok": true,
+                "stats": board_stats(&ctx.project, &lib),
+            })))
         }
         "seda_board_waivers" => {
             let (mut ctx, _) = open(args)?;
