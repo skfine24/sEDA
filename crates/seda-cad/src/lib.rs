@@ -15,7 +15,7 @@ use seda_core::{
 use seda_library::Library;
 use seda_schematic::extract_netlist;
 
-pub use drc::{run_drc, DrcCheck, DrcReport};
+pub use drc::{run_drc, DrcCheck, DrcReport, DrcWaivedItem};
 pub use render::render_board_svg;
 pub use zone_fill::zone_fill_runs;
 

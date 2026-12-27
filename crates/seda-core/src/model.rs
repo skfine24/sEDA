@@ -974,6 +974,19 @@ pub struct AppliedSkill {
     pub source: String,
 }
 
+/// Audited exception for one native DRC item. `check` is a check name or `*`;
+/// `contains` is a substring of the violation item text (empty matches any item).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct DrcWaiver {
+    #[serde(default)]
+    pub id: String,
+    pub check: String,
+    #[serde(default)]
+    pub contains: String,
+    #[serde(default)]
+    pub reason: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {
     #[serde(default = "schema_default")]
@@ -993,6 +1006,9 @@ pub struct Project {
     pub netclasses: Vec<NetClass>,
     #[serde(default)]
     pub design_rules: DesignRules,
+    /// Audited DRC waivers applied by `run_drc` (waived items are listed in the report).
+    #[serde(default)]
+    pub drc_waivers: Vec<DrcWaiver>,
     #[serde(default)]
     pub placement: PlacementOptions,
     #[serde(default)]
@@ -1030,6 +1046,7 @@ impl Project {
             board,
             netclasses: default_netclasses(),
             design_rules: DesignRules::default(),
+            drc_waivers: Vec::new(),
             placement: PlacementOptions::default(),
             routing: RoutingOptions::default(),
             applied_skills: Vec::new(),

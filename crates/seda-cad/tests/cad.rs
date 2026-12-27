@@ -297,6 +297,33 @@ fn drc_dangling_track_endpoints_detected() {
     let dang = d2.checks.iter().find(|c| c.name == "dangling_tracks").unwrap();
     assert!(!dang.ok, "{}", dang.detail);
     assert!(dang.items.iter().any(|i| i.contains("is dangling")), "{:?}", dang.items);
+    let dangling_count = dang.items.len();
+    assert_eq!(d2.waived_count, 0);
+    // A matching waiver suppresses the dangling item and is recorded in the report.
+    project.drc_waivers.push(seda_core::DrcWaiver {
+        id: "w-test".into(),
+        check: "dangling_tracks".into(),
+        contains: "is dangling".into(),
+        reason: "waiver test".into(),
+    });
+    let d2w = run_drc(&project, &lib);
+    let dang = d2w.checks.iter().find(|c| c.name == "dangling_tracks").unwrap();
+    assert!(dang.ok, "{}: {:?}", dang.detail, dang.items);
+    assert!(dang.items.is_empty());
+    assert!(dang.detail.contains("waived"), "{}", dang.detail);
+    assert_eq!(d2w.waived_count, dangling_count);
+    assert_eq!(d2w.waived.len(), dangling_count);
+    assert!(d2w
+        .waived
+        .iter()
+        .all(|w| w.check == "dangling_tracks" && w.waiver_id == "w-test" && w.reason == "waiver test"));
+    assert!(d2w.ok, "{:?}", d2w.checks.iter().filter(|c| !c.ok).collect::<Vec<_>>());
+    // A non-matching waiver leaves the check failing.
+    project.drc_waivers[0].contains = "no-such-text".into();
+    let d2n = run_drc(&project, &lib);
+    assert!(!d2n.ok);
+    assert_eq!(d2n.waived_count, 0);
+    project.drc_waivers.clear();
     // A branch whose both ends lie on the main track is connected at both ends.
     project.board.tracks.clear();
     add_track(&mut project, "N1", "F.Cu", Some(0.25), vec![p1, p2]).unwrap();

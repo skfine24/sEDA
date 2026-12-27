@@ -604,6 +604,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"seda_ai_status","arguments":{"project": project_s}}}),
         json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"seda_ai_models","arguments":{"project": project_s}}}),
         json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"seda_board_rules","arguments":{"project": project_s}}}),
+        json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"seda_board_waivers","arguments":{"project": project_s}}}),
     ];
     for req in &requests {
         writeln!(stdin, "{req}").unwrap();
@@ -619,7 +620,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     }
     let status = child.wait().unwrap();
     assert!(status.success());
-    assert_eq!(responses.len(), 9, "notification must not get a response");
+    assert_eq!(responses.len(), 10, "notification must not get a response");
     assert_eq!(responses[0]["result"]["serverInfo"]["name"], "seda");
     let tools = responses[1]["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
@@ -634,6 +635,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         "seda_board_add_footprint",
         "seda_board_set",
         "seda_board_rules",
+        "seda_board_waivers",
         "seda_board_remove_footprint",
         "seda_schematic_move",
         "seda_board_check",
@@ -648,7 +650,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     ] {
         assert!(names.contains(&expected), "missing tool {expected}");
     }
-    assert_eq!(tools.len(), 45, "MCP tool count");
+    assert_eq!(tools.len(), 46, "MCP tool count");
     assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));
     assert_eq!(responses[2]["result"]["isError"], false);
     assert_eq!(responses[2]["result"]["structuredContent"]["ok"], true);
@@ -676,6 +678,11 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     let rules = &responses[8]["result"]["structuredContent"]["output"]["design_rules"];
     assert_eq!(rules["hole_to_board_edge"], 0.3);
     assert_eq!(rules["min_annular_ring"], 0.13);
+    // Waiver tool lists an empty waiver list for a fresh project.
+    assert_eq!(responses[9]["result"]["isError"], false);
+    let waivers = &responses[9]["result"]["structuredContent"]["output"];
+    assert_eq!(waivers["count"], 0);
+    assert_eq!(waivers["waivers"].as_array().unwrap().len(), 0);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1385,5 +1392,89 @@ fn ai_tool_calling_cli_web_and_no_tools_fallback() {
     assert_eq!(reqs[8]["body"]["stream"], true);
     assert!(reqs[9]["body"].get("tools").is_none());
     assert_eq!(reqs[9]["body"]["stream"], true);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn drc_waiver_cli_workflow() {
+    let dir = temp_dir("waiver");
+    let project = dir.join("p");
+    let project_s = project.to_string_lossy().to_string();
+    let (code, _, err) = run(None, &["new", &project_s, "--name", "waive"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = run(Some(&project), &["sch", "add-part", "--part", "Conn_01x02", "--ref", "J1"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = run(Some(&project), &["board", "sync"]);
+    assert_eq!(code, 0, "{err}");
+    // A track on a net with no pads has two dangling endpoints.
+    let (code, track, err) = run(
+        Some(&project),
+        &["board", "add-track", "--net", "X", "--layer", "F.Cu", "--width", "0.25", "--points", "20,20;25,20"],
+    );
+    assert_eq!(code, 0, "{err} {track}");
+    let (code, drc, _) = run(Some(&project), &["board", "check"]);
+    assert_eq!(code, 2, "dangling track should fail DRC: {drc}");
+    let dang = drc["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "dangling_tracks")
+        .unwrap();
+    assert_eq!(dang["ok"], false);
+    let dangling_items = dang["items"].as_array().unwrap().len();
+    assert_eq!(dangling_items, 2, "{dang}");
+    // Add a waiver covering the dangling track items.
+    let (code, add, err) = run(
+        Some(&project),
+        &[
+            "board",
+            "waiver",
+            "add",
+            "--check",
+            "dangling_tracks",
+            "--contains",
+            "track",
+            "--reason",
+            "temporary test track",
+        ],
+    );
+    assert_eq!(code, 0, "{err} {add}");
+    let id = add["id"].as_str().unwrap().to_string();
+    assert!(id.starts_with("w-"), "{id}");
+    assert_eq!(add["waivers"].as_array().unwrap().len(), 1);
+    let (code, list, _) = run(Some(&project), &["board", "waiver", "list"]);
+    assert_eq!(code, 0);
+    assert_eq!(list["count"], 1);
+    assert_eq!(list["waivers"][0]["reason"], "temporary test track");
+    // DRC now passes with an audit trail of waived items.
+    let (code, drc2, _) = run(Some(&project), &["board", "check"]);
+    assert_eq!(code, 0, "waived DRC should pass: {drc2}");
+    assert_eq!(drc2["waived_count"], 2);
+    assert_eq!(drc2["waived"].as_array().unwrap().len(), 2);
+    assert_eq!(drc2["waived"][0]["waiver_id"], id.as_str());
+    let dang = drc2["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "dangling_tracks")
+        .unwrap();
+    assert_eq!(dang["ok"], true);
+    assert!(dang["items"].as_array().unwrap().is_empty());
+    assert!(dang["detail"].as_str().unwrap().contains("waived"), "{dang}");
+    // Invalid waiver add is rejected.
+    let (code, _bad, _) = run(
+        Some(&project),
+        &["board", "waiver", "add", "--check", "dangling_tracks", "--contains", " "],
+    );
+    assert_ne!(code, 0);
+    // Removing the waiver restores the failure; removing again errors.
+    let (code, rem, err) = run(Some(&project), &["board", "waiver", "remove", &id]);
+    assert_eq!(code, 0, "{err} {rem}");
+    assert_eq!(rem["removed"], id.as_str());
+    let (code, drc3, _) = run(Some(&project), &["board", "check"]);
+    assert_eq!(code, 2, "{drc3}");
+    assert_eq!(drc3["waived_count"], 0);
+    let (code, _missing, _) = run(Some(&project), &["board", "waiver", "remove", &id]);
+    assert_ne!(code, 0);
     let _ = std::fs::remove_dir_all(&dir);
 }

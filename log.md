@@ -630,3 +630,37 @@
 - **Known limitations:** endpoint-only stub detection (mid-track gaps handled by clearance and
   connectivity); no DRC waiver mechanism yet, so intentional antenna/stub traces fail the
   check; tracks with empty net are treated as graphic copper and skipped.
+
+## 2026-12-27 — Build 15 (v0.1.15): audited DRC waivers (project.drc_waivers, CLI/MCP management, report audit trail)
+
+- **Version:** `0.1.15` (build 15).
+- **Summary:**
+  - `seda-core`: new `DrcWaiver { id, check, contains, reason }` and `Project.drc_waivers`
+    (serde default empty for older projects; `Project::new` initializes empty).
+  - `seda-cad` DRC: after all checks run, matching waivers (`check == name | "*"`, item contains
+    `contains`, empty contains matches any item) remove items from checks and record them in
+    `DrcReport.waived` (`DrcWaivedItem { check, item, waiver_id, reason }`) with
+    `waived_count`; checks whose items are all waived become ok and their detail gets
+    `(N item(s) waived)`; non-item failures are untouched. Exported `DrcWaivedItem`.
+  - CLI `board waiver list | add --check <name|*> --contains <substring> [--reason <text>] |
+    remove <id>`: deterministic id `w-<8 hex sha256(check|contains|reason)>`, duplicate id
+    updates, empty check/contains rejected, add/remove autosave, list prints count+waivers.
+  - MCP `seda_board_waivers`: `action: list|add|remove` with `id`, `check`, `contains`,
+    `reason` (46 tools total).
+  - README/log updated; version 0.1.15; tests 58.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-core/src/model.rs`, `crates/seda-cad/src/drc.rs`, `crates/seda-cad/src/lib.rs`,
+  `crates/seda-cad/tests/cad.rs`, `crates/seda-cli/src/main.rs`, `crates/seda-cli/src/mcp.rs`,
+  `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 58 tests pass (cad 12 incl. waiver audit trail assertions; ai
+    unit 7; cli_flow 8 incl. `drc_waiver_cli_workflow`; bom 3; core 5; export 7; gerber 3;
+    kicad 2; library 3; schematic 4; skills 3; cad unit 1).
+  - CLI workflow: dangling net-X track fails DRC (exit 2); waiver add/list; DRC passes (exit 0)
+    with `waived_count: 2`, `waived[]` entries carrying waiver id + reason, empty items and
+    `waived` in detail; invalid add rejected; remove restores failure; missing id errors.
+  - MCP test asserts 46 tools and `seda_board_waivers` list (count 0 on fresh project).
+- **Known limitations:** waiver matching is substring-based (no structured item ids/coordinates);
+  waivers only suppress item-driven failures; no Web UI waiver editor yet; blanket waivers
+  (`check: "*"`, broad contains/empty contains) are possible via JSON/MCP and should be
+  reviewed.

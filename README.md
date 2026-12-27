@@ -42,7 +42,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   placement PDFs, 2D/3D PNGs and a `manifest.json` (`seda-package/1`) with file sizes and
   SHA-256 checksums.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.14`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.15`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -150,7 +150,7 @@ blinky/
 | Library | `lib list [--query]`, `lib search <q>`, `lib show <id>`, `lib lint [--part id]`, `lib add <part.json>` |
 | Schematic | `sch describe`, `sch pins [--ref R]`, `sch add-part`, `sch connect --from A.1 --to B.2`, `sch wire --points "x,y;..."`, `sch add-label --name N --at x,y \| --at-pin R.1 --kind local\|global\|power`, `sch add-junction`, `sch add-nc`, `sch move`, `sch set`, `sch render --out file.svg`, `sch pdf --out file.pdf` (A4 landscape) |
 | Checks/derived | `erc`, `netlist`, `bom [--format json\|csv\|md\|xlsx\|jlc] [--out file] [--require-verified]` (xlsx defaults to `out/bom.xlsx`; jlc to `out/bom_jlc.csv` in MCP), `pos [--out file] [--format detailed\|jlc] [--smd-only]` (omitting `--out` prints CSV) |
-| PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board rules [--min-track-width M] [--min-clearance M] [--min-via-diameter M] [--min-via-drill M] [--hole-clearance M] [--copper-edge-clearance M] [--min-annular-ring M] [--hole-to-board-edge M]` (show/update DRC rules), `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board set REF [--value V] [--mpn M]` (value mirrors to the schematic symbol), `board remove-footprint REF` (locked footprints must be unlocked), `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf` |
+| PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board rules [--min-track-width M] [--min-clearance M] [--min-via-diameter M] [--min-via-drill M] [--hole-clearance M] [--copper-edge-clearance M] [--min-annular-ring M] [--hole-to-board-edge M]` (show/update DRC rules), `board waiver list \| add --check C --contains S [--reason R] \| remove ID` (audited DRC waivers), `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board set REF [--value V] [--mpn M]` (value mirrors to the schematic symbol), `board remove-footprint REF` (locked footprints must be unlocked), `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf` |
 | Skills | `skill list`, `skill show <id>`, `skill add <file>`, `skill apply <id>`, `skill disable <id>`, `skill remove <id>`, `skill check` |
 | Routing | `route [--optimize] [--place] [--grid] [--passes] [--attempts] [--seed] [--via-cost] [--via-costs] [--net-weight NET=W] [--neck-down-width] [--auto-neck-down] [--objective] [--neck-caps] [--spcb PATH] [--drc]` |
 | Export | `gerber [--out DIR] [--zone-step MM]` (Gerber + Excellon, copper zone fill), `package [--out DIR] [--zone-step MM]` (complete manufacturing package + manifest.json), `sch render`, `board render` (SVG) |
@@ -334,6 +334,19 @@ DRC rules can be inspected or tuned without editing JSON by hand:
 `--copper-edge-clearance`, `--min-annular-ring`, `--hole-to-board-edge` to update and save
 (negative/non-finite values rejected). MCP `seda_board_rules` exposes the same read/update
 operation; older project files without `hole_to_board_edge` load with the 0.3 mm default.
+
+**Audited DRC waivers** (`project.drc_waivers`, build 15+): each waiver is
+`{id, check, contains, reason}`. `check` matches a check name (e.g. `dangling_tracks`) or `*`;
+`contains` is a substring of the violation item text (empty matches any item). Matching items
+are removed from the check's `items`, and the check passes when no unwaived items remain
+(its detail gets ` (N item(s) waived)`). Every suppressed item is preserved in the report under
+`waived` as `{check, item, waiver_id, reason}` with `waived_count`, keeping a full audit trail;
+non-matching waivers have no effect. Manage them with
+`seda --project <dir> board waiver list | add --check <name|*> --contains <substring> [--reason <text>] | remove <id>`
+(waiver ids are deterministic `w-<8 hex>` from check/contains/reason; add with an existing id
+updates it; empty check/contains rejected and add/remove save the project) or MCP
+`seda_board_waivers` (`action: list|add|remove`). Waivers only suppress item-driven failures;
+non-item failures (e.g. missing outline polygon) remain.
 
 Non-plated through-hole pads (`plated: false` in library footprints) carry no copper layers,
 are exported as NPTH drills and are checked as NPTH holes. Zones are written to
@@ -542,12 +555,13 @@ and are cross-platform.
   (`prompt` one-shot or `messages` history; returns `{ok, reply, model, usage, tools_used?}` and
   can call the read-only project tools), `seda_ai_models` (upstream model ids via
   `GET <root>/models`).
-- MCP tools (45): `seda_project_new`, `seda_project_info`, `seda_save`,
+- MCP tools (46): `seda_project_new`, `seda_project_info`, `seda_save`,
   `seda_library_search`, `seda_library_get`, `seda_schematic_describe`,
   `seda_schematic_add_part`, `seda_schematic_connect`, `seda_schematic_wire`,
   `seda_schematic_label`, `seda_schematic_add_junction`, `seda_schematic_add_nc`, `seda_erc`,
   `seda_netlist`, `seda_bom`, `seda_board_sync`, `seda_board_describe`, `seda_board_setup`,
-  `seda_board_move`, `seda_board_set`, `seda_board_rules`, `seda_board_remove_footprint`,
+  `seda_board_move`, `seda_board_set`, `seda_board_rules`, `seda_board_waivers`,
+  `seda_board_remove_footprint`,
   `seda_board_add_footprint`, `seda_board_add_track`, `seda_board_add_via`,
   `seda_board_add_zone`, `seda_board_add_text`, `seda_board_remove_track`,
   `seda_board_remove_via`, `seda_board_check`,
@@ -556,19 +570,21 @@ and are cross-platform.
   `seda_ai_setup`, `seda_ai_ask`, `seda_ai_models`, plus `seda_schematic_move` and
   `seda_schematic_set`. `seda_board_set` updates value/MPN (value mirrored to schematic);
   `seda_board_rules` reads or updates DRC design rules (values >= 0, saved when changed);
-  `seda_board_remove_footprint` removes by reference with lock protection.
+  `seda_board_waivers` lists/adds/removes audited DRC waivers (`action`, `id`, `check`,
+  `contains`, `reason`); `seda_board_remove_footprint` removes by reference with lock
+  protection.
   Responses include `content` text and `structuredContent: {ok, output}`; tool errors set
   `isError: true` with structured `{ok:false, error}`.
 
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.14, build 14)
-cargo test --workspace       # 57 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.15, build 15)
+cargo test --workspace       # 58 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 14 = `0.1.14`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 15 = `0.1.15`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -603,6 +619,18 @@ cargo test --workspace       # 57 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.15 (build 15) audited DRC waivers validation:** `cargo test` 58 tests pass.
+  `seda-cad` test extends the dangling-track stub case: with a waiver
+  (`check: dangling_tracks`, `contains: "is dangling"`, reason) the dangling check passes, items
+  are empty, detail contains `waived`, `waived_count` equals the suppressed count and each
+  `waived[]` entry carries `check` / `waiver_id` / `reason`; a non-matching `contains` leaves
+  the check failing with `waived_count = 0`. CLI flow test `drc_waiver_cli_workflow` creates a
+  net-X track with 2 dangling endpoints (`board check` exit 2), adds a waiver via
+  `board waiver add` (id `w-...`, list count 1), verifies `board check` exit 0 with
+  `waived_count: 2`, `waived[]` audit entries, empty check items and `waived` in detail,
+  rejects an empty `--contains`, removes the waiver (check fails again, exit 2), and errors
+  when removing a missing id. MCP test asserts 46 tools and `seda_board_waivers` list returns
+  `count: 0`.
 - **v0.1.14 (build 14) dangling track endpoint DRC validation:** `cargo test` 57 tests pass.
   `seda-cad` test `drc_dangling_track_endpoints_detected` verifies: no tracks passes; a
   pad-to-pad N1 track passes `dangling_tracks`; a stub starting on the main track with a free
@@ -740,9 +768,10 @@ cargo test --workspace       # 57 tests
   outline and cutouts; `pad_annular_ring` uses the minimum pad dimension for non-circular
   through-hole pads and skips NPTH/SMD pads; `hole_to_board_edge` checks hole center distance to
   the nearest outline/cutout edge minus drill radius (no plated-slot support). `dangling_tracks`
-  is endpoint-only (mid-track gaps are caught by clearance/connectivity) and has no waiver
-  system yet, so intentional antenna stubs would need to be removed or waived in a future
-  release; tracks with an empty net are treated as graphic copper and skipped.
+  is endpoint-only (mid-track gaps are caught by clearance/connectivity); intentional stubs
+  can be suppressed with audited DRC waivers (recorded in the report `waived` list), but
+  waiver matching is substring-based rather than structured item ids, and there is no Web UI
+  waiver editor yet. Tracks with an empty net are treated as graphic copper and skipped.
 - KiCad footprint library entries are not installed, so `kicad-cli drc` reports
   `lib_footprint_issues` warnings (no errors).
 - Built-in library sourcing entries are unverified placeholders until DigiKey validation is

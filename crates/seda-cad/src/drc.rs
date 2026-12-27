@@ -65,12 +65,26 @@ pub struct DrcCheck {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct DrcWaivedItem {
+    pub check: String,
+    pub item: String,
+    pub waiver_id: String,
+    #[serde(default)]
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct DrcReport {
     pub ok: bool,
     pub errors: usize,
     pub checks: Vec<DrcCheck>,
     #[serde(default)]
     pub warnings: Vec<String>,
+    /// Violations suppressed by matching `project.drc_waivers` entries (audit trail).
+    #[serde(default)]
+    pub waived: Vec<DrcWaivedItem>,
+    #[serde(default)]
+    pub waived_count: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -1451,12 +1465,50 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
         });
     }
 
+    // Apply audited DRC waivers: matching items are removed from checks, recorded in
+    // `waived`, and a check whose items are all waived becomes passing.
+    let mut waived: Vec<DrcWaivedItem> = Vec::new();
+    if !project.drc_waivers.is_empty() {
+        for check in &mut checks {
+            if check.items.is_empty() {
+                continue;
+            }
+            let before = check.items.len();
+            let mut kept: Vec<String> = Vec::with_capacity(before);
+            for item in check.items.drain(..) {
+                let matched = project.drc_waivers.iter().find(|w| {
+                    (w.check == "*" || w.check == check.name)
+                        && (w.contains.is_empty() || item.contains(&w.contains))
+                });
+                match matched {
+                    Some(w) => waived.push(DrcWaivedItem {
+                        check: check.name.clone(),
+                        item,
+                        waiver_id: w.id.clone(),
+                        reason: w.reason.clone(),
+                    }),
+                    None => kept.push(item),
+                }
+            }
+            let removed = before - kept.len();
+            check.items = kept;
+            if removed > 0 {
+                if check.items.is_empty() {
+                    check.ok = true;
+                }
+                check.detail = format!("{} ({removed} item(s) waived)", check.detail);
+            }
+        }
+    }
+    let waived_count = waived.len();
     let errors = checks.iter().filter(|c| !c.ok).count();
     DrcReport {
         ok: errors == 0,
         errors,
         checks,
         warnings,
+        waived,
+        waived_count,
     }
 }
 

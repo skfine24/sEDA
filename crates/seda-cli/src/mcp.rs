@@ -199,6 +199,18 @@ fn tools() -> Value {
             }), &["reference"])
         },
         {
+            "name": "seda_board_waivers",
+            "description": "Manage audited DRC waivers: action 'list' (default) returns project.drc_waivers with counts, 'add' creates/updates a waiver (check name or '*', non-empty item substring 'contains', optional 'reason') and returns its id, 'remove' deletes by 'id'. Waived items still appear in DRC reports under `waived` with waiver id and reason.",
+            "inputSchema": schema(json!({
+                "project": project,
+                "action": {"type": "string", "enum": ["list", "add", "remove"], "description": "Default: list"},
+                "id": {"type": "string", "description": "Waiver id for remove"},
+                "check": {"type": "string", "description": "DRC check name or '*' for add"},
+                "contains": {"type": "string", "description": "Substring of the violation item text for add"},
+                "reason": {"type": "string", "description": "Audit reason for add"}
+            }), &[])
+        },
+        {
             "name": "seda_board_rules",
             "description": "Show or update native DRC design rules (min track width, min clearance, via diameter/drill, hole clearance, copper-to-edge clearance, min annular ring, hole-to-board-edge). Omit all rule values to read the current rules; provided values must be finite and >= 0 and are saved.",
             "inputSchema": schema(json!({
@@ -754,6 +766,69 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                 bool_arg(args, "locked"),
             )?;
             Ok(ok_result(finish(&mut ctx, json!({"ok": true, "reference": reference}), true)?))
+        }
+        "seda_board_waivers" => {
+            let (mut ctx, _) = open(args)?;
+            let action = str_arg(args, "action")
+                .unwrap_or_else(|| "list".into())
+                .to_lowercase();
+            match action.as_str() {
+                "list" => Ok(ok_result(json!({
+                    "ok": true,
+                    "count": ctx.project.drc_waivers.len(),
+                    "waivers": ctx.project.drc_waivers,
+                }))),
+                "add" => {
+                    let check = str_arg(args, "check").ok_or("missing check")?.trim().to_string();
+                    let contains = str_arg(args, "contains")
+                        .ok_or("missing contains")?
+                        .trim()
+                        .to_string();
+                    if check.is_empty() || contains.is_empty() {
+                        return Err("check and contains must not be empty".into());
+                    }
+                    let reason = str_arg(args, "reason").unwrap_or_default();
+                    let id = format!(
+                        "w-{}",
+                        &seda_core::sha256_hex_str(&format!("{check}|{contains}|{reason}"))[..8]
+                    );
+                    if let Some(existing) = ctx.project.drc_waivers.iter_mut().find(|w| w.id == id) {
+                        existing.check = check.clone();
+                        existing.contains = contains.clone();
+                        existing.reason = reason.clone();
+                    } else {
+                        ctx.project.drc_waivers.push(seda_core::DrcWaiver {
+                            id: id.clone(),
+                            check,
+                            contains,
+                            reason,
+                        });
+                    }
+                    let value = json!({
+                        "ok": true,
+                        "id": id,
+                        "waivers": ctx.project.drc_waivers,
+                    });
+                    Ok(ok_result(finish(&mut ctx, value, true)?))
+                }
+                "remove" => {
+                    let id = str_arg(args, "id").ok_or("missing id")?;
+                    let before = ctx.project.drc_waivers.len();
+                    ctx.project.drc_waivers.retain(|w| w.id != id);
+                    if ctx.project.drc_waivers.len() == before {
+                        return Err(format!("DRC waiver '{id}' not found"));
+                    }
+                    let value = json!({
+                        "ok": true,
+                        "removed": id,
+                        "waivers": ctx.project.drc_waivers,
+                    });
+                    Ok(ok_result(finish(&mut ctx, value, true)?))
+                }
+                other => Err(format!(
+                    "unknown waiver action '{other}' (list, add, remove)"
+                )),
+            }
         }
         "seda_board_rules" => {
             let (mut ctx, _) = open(args)?;

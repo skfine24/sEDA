@@ -280,6 +280,11 @@ enum BoardCmd {
         #[arg(long)]
         unlock: bool,
     },
+    /// Manage audited DRC waivers (list, add, remove).
+    Waiver {
+        #[command(subcommand)]
+        cmd: WaiverCmd,
+    },
     /// Show or update native DRC design rules.
     Rules {
         #[arg(long)]
@@ -410,6 +415,23 @@ enum BoardCmd {
         #[arg(long)]
         out: PathBuf,
     },
+}
+
+#[derive(Subcommand)]
+enum WaiverCmd {
+    /// List DRC waivers in the project.
+    List,
+    /// Add (or update) a waiver matching a check name (or '*') and an item substring.
+    Add {
+        #[arg(long)]
+        check: String,
+        #[arg(long)]
+        contains: String,
+        #[arg(long, default_value = "")]
+        reason: String,
+    },
+    /// Remove a DRC waiver by id.
+    Remove { id: String },
 }
 
 #[derive(Args)]
@@ -1468,6 +1490,63 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             move_footprint(&mut ctx.project, &reference, x, y, rotation, side_enum, locked)?;
             result = json!({"ok": true, "reference": reference});
         }
+        BoardCmd::Waiver { cmd } => match cmd {
+            WaiverCmd::List => {
+                print_json(&json!({
+                    "ok": true,
+                    "count": ctx.project.drc_waivers.len(),
+                    "waivers": ctx.project.drc_waivers,
+                }))?;
+                return Ok(0);
+            }
+            WaiverCmd::Add {
+                check,
+                contains,
+                reason,
+            } => {
+                let check = check.trim().to_string();
+                let contains = contains.trim().to_string();
+                if check.is_empty() {
+                    return Err("--check must not be empty (use '*' for any check)".into());
+                }
+                if contains.is_empty() {
+                    return Err("--contains must not be empty".into());
+                }
+                let id = format!(
+                    "w-{}",
+                    &seda_core::sha256_hex_str(&format!("{check}|{contains}|{reason}"))[..8]
+                );
+                if let Some(existing) = ctx.project.drc_waivers.iter_mut().find(|w| w.id == id) {
+                    existing.check = check.clone();
+                    existing.contains = contains.clone();
+                    existing.reason = reason.clone();
+                } else {
+                    ctx.project.drc_waivers.push(seda_core::DrcWaiver {
+                        id: id.clone(),
+                        check,
+                        contains,
+                        reason,
+                    });
+                }
+                result = json!({
+                    "ok": true,
+                    "id": id,
+                    "waivers": ctx.project.drc_waivers,
+                });
+            }
+            WaiverCmd::Remove { id } => {
+                let before = ctx.project.drc_waivers.len();
+                ctx.project.drc_waivers.retain(|w| w.id != id);
+                if ctx.project.drc_waivers.len() == before {
+                    return Err(format!("DRC waiver '{id}' not found"));
+                }
+                result = json!({
+                    "ok": true,
+                    "removed": id,
+                    "waivers": ctx.project.drc_waivers,
+                });
+            }
+        },
         BoardCmd::Rules {
             min_track_width,
             min_clearance,
