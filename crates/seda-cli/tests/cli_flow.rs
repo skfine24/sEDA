@@ -748,11 +748,13 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         "seda_ai_setup",
         "seda_ai_ask",
         "seda_ai_models",
+        "seda_kicad_import",
+        "seda_kicad_import_sch",
         "seda_skill_apply",
     ] {
         assert!(names.contains(&expected), "missing tool {expected}");
     }
-    assert_eq!(tools.len(), 53, "MCP tool count");
+    assert_eq!(tools.len(), 55, "MCP tool count");
     assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));
     assert_eq!(responses[2]["result"]["isError"], false);
     assert_eq!(responses[2]["result"]["structuredContent"]["ok"], true);

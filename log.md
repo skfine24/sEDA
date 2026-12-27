@@ -1196,3 +1196,41 @@
   exact power-symbol graphics not preserved; KiCad ERC of the source schematic could not be
   run for comparison on this machine (`kicad-cli sch erc` crashed with `std::bad_alloc` on the
   AF1400X file).
+
+
+## 2026-12-27 ? Build 31 (v0.1.31): sPCB constraint forwarding (netclasses/length/diff-pairs) + MCP KiCad import tools
+
+- **Version:** `0.1.31` (build 31).
+- **Summary:**
+  - New `seda-cli/route_req.rs`: `build_spcb_requirements(project, library)` resolves all
+    project nets (schematic netlist + pad net map + tracks/vias/zones) through sEDA
+    netclasses (explicit nets, wildcard patterns, Default) and emits an sPCB requirements
+    JSON: per-net `overrides` (width/clearance/via diameter/drill), `length_groups` for
+    netclasses with `max_length_mm`, explicit `diff_pairs` for `_P/_N`, `_DP/_DM`, `+/-`
+    pairs whose netclass sets `max_skew_mm`, `auto_diff_pairs: false` (avoids crystal
+    `XTAL_P/XTAL_N` false pairs) and `skip_zone_nets: true` (preserves previous default).
+  - `seda route` writes `out/spcb-work/<stem>.requirements.json` and passes `--requirements`
+    to `spcb plan`/`spcb optimize`; report adds `requirements` path and
+    `requirements_summary` (`overrides`, `length_groups`, `diff_pairs`, `auto_diff_pairs`).
+  - New shared `seda-cli/kicad_import.rs` module; CLI `import-kicad` / `import-kicad-sch`
+    handlers now delegate to it; MCP server gains `seda_kicad_import` and
+    `seda_kicad_import_sch` tools (53 -> 55 tools) using the same flow.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cli/src/route_req.rs` (new), `crates/seda-cli/src/kicad_import.rs` (new),
+  `crates/seda-cli/src/main.rs`, `crates/seda-cli/src/mcp.rs`,
+  `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 76 tests pass (new `route_req` unit test; MCP tool count/list
+    updated to 55).
+  - Real sPCB routing on an `examples/blinky` copy with `--place --seed 1 --grid 0.25
+    --passes 10`: ok true, spcb exit 0, 4 overrides, 0 unrouted, native DRC ok; requirements
+    JSON accepted via `--requirements`.
+  - Note: during this pass stale `seda.exe mcp` child processes from the local OpenCode MCP
+    bridge held `target/release/seda.exe` and rustc hit transient stack-overflow/corruption
+    crashes; stopping those stale processes, `cargo clean`, and rebuilding produced clean
+    builds/tests (no project configuration change).
+- **Known limitations:** sPCB still does not honor neighbour-net clearance in routing
+  (sEDA forwards own-net values only; local DRC closure still required on dense boards);
+  overrides include every project net (larger requirements JSON); diff-pair specs are
+  name-based and use track-length skew limits only; MCP import tools create new projects only
+  (no merge into the current project).

@@ -241,6 +241,27 @@ fn tools() -> Value {
             }), &["file", "dir"])
         },
         {
+            "name": "seda_kicad_import",
+            "description": "Import a KiCad .kicad_pcb (+ optional/sibling .kicad_pro) as a new board-only sEDA project directory: copper stackup, outline/cutouts, footprints/pads (explicit fallback nets), tracks/arcs, vias, zone outlines, silkscreen text, netclasses/patterns and design rules. Refuses to overwrite the source board; existing project in dir requires force.",
+            "inputSchema": schema(json!({
+                "pcb": {"type": "string", "description": "Source KiCad .kicad_pcb path"},
+                "dir": {"type": "string", "description": "New target project directory"},
+                "name": {"type": "string", "description": "Project name (default: PCB file stem)"},
+                "pro": {"type": "string", "description": "Optional .kicad_pro path (default: sibling of PCB)"},
+                "force": {"type": "boolean", "description": "Replace an existing sEDA project in dir"}
+            }), &["pcb", "dir"])
+        },
+        {
+            "name": "seda_kicad_import_sch",
+            "description": "Import a flat single-sheet KiCad .kicad_sch as a new schematic-only sEDA project: lib_symbols as project library overlay (library/kicad_imported_<name>.json), rotated/mirrored instances, wires, labels, junctions, no-connects, text, power labels and PWR_FLAG drivers, placeholder footprints, then save and report netlist count and ERC summary.",
+            "inputSchema": schema(json!({
+                "sch": {"type": "string", "description": "Source KiCad .kicad_sch path (flat single sheet)"},
+                "dir": {"type": "string", "description": "New target project directory"},
+                "name": {"type": "string", "description": "Project name (default: schematic file stem)"},
+                "force": {"type": "boolean", "description": "Replace an existing sEDA project in dir"}
+            }), &["sch", "dir"])
+        },
+        {
             "name": "seda_undo",
             "description": "Undo the most recent content-changing save for the project: restore the previous native project snapshot, push the current state to the redo stack, regenerate KiCad mirrors/outputs, and return {ok, action:'undo', save, history:{undo,redo}}.",
             "inputSchema": schema(json!({"project": project}), &[])
@@ -842,6 +863,29 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
             let file = str_arg(args, "file").ok_or("missing file")?;
             let dir = str_arg(args, "dir").ok_or("missing dir")?;
             let value = crate::archive::import_archive(Path::new(&file), Path::new(&dir))?;
+            Ok(ok_result(value))
+        }
+        "seda_kicad_import" => {
+            let pcb = str_arg(args, "pcb").ok_or("missing pcb")?;
+            let dir = str_arg(args, "dir").ok_or("missing dir")?;
+            let name = str_arg(args, "name").map(|s| s.to_string());
+            let pro = str_arg(args, "pro").map(PathBuf::from);
+            let force = args.get("force").and_then(|v| v.as_bool()).unwrap_or(false);
+            let value = crate::kicad_import::import_pcb(
+                Path::new(&pcb),
+                Path::new(&dir),
+                name,
+                pro.as_deref(),
+                force,
+            )?;
+            Ok(ok_result(value))
+        }
+        "seda_kicad_import_sch" => {
+            let sch = str_arg(args, "sch").ok_or("missing sch")?;
+            let dir = str_arg(args, "dir").ok_or("missing dir")?;
+            let name = str_arg(args, "name").map(|s| s.to_string());
+            let force = args.get("force").and_then(|v| v.as_bool()).unwrap_or(false);
+            let value = crate::kicad_import::import_sch(Path::new(&sch), Path::new(&dir), name, force)?;
             Ok(ok_result(value))
         }
         "seda_undo" | "seda_redo" => {

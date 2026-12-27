@@ -63,8 +63,16 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   placement PDFs, 2D/3D PNGs, a `manifest.json` (`seda-package/1`) with file sizes and SHA-256
   checksums, plus two upload-ready archives: `gerbers.zip` (flat Gerber/Excellon files for the
   fab) and `package.zip` (every listed file + manifest, for archiving/hand-off).
+- **Routing constraints forwarded to sPCB (build 31+)**: before calling `spcb`, `seda route`
+  writes `out/spcb-work/<name>.requirements.json` resolved from sEDA netclasses: explicit
+  width/clearance/via overrides for every net (explicit assignment -> wildcard patterns ->
+  Default), one `length_groups` entry per netclass with `max_length_mm`, explicit
+  `diff_pairs` (`_P/_N`, `_DP/_DM`, `+/-`) for classes with `max_skew_mm`, and
+  `auto_diff_pairs: false` (so crystal `XTAL_P/XTAL_N` nets are not mistaken for diff pairs).
+  This works around sPCB ignoring KiCad `netclass_patterns`; the report returns
+  `requirements` and `requirements_summary`.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.30`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.31`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -284,7 +292,9 @@ arguments (project defaults → skill → CLI overrides).
 ## sPCB routing bridge
 
 1. `seda route` writes a clean work board (no tracks/vias) to
-   `out/spcb-work/<name>.kicad_pcb` + `.kicad_pro` (with netclasses/rules from the project).
+   `out/spcb-work/<name>.kicad_pcb` + `.kicad_pro` (with netclasses/rules from the project)
+   and `out/spcb-work/<name>.requirements.json` (resolved per-net overrides, length groups and
+   explicit diff pairs; passed as `--requirements` to `spcb plan`/`spcb optimize`).
 2. Locates `spcb` via `--spcb`, `SPCB_BIN`, same directory, PATH, or the sibling
    `../sPCB-Routing/target/{release,debug}/spcb(.exe)` workspace.
 3. Runs:
@@ -323,7 +333,7 @@ not touch files/history until a later save.
   and are not double-saved by the command pipeline). All editor commands, CLI/MCP mutations,
   `apply-actions` and AI-proposal **Apply** share the same save path, so any applied change can
   be undone.
-- MCP `seda_undo` / `seda_redo` expose the same operations (53 tools total). History snapshots
+- MCP `seda_undo` / `seda_redo` expose the same operations (55 tools total). History snapshots
   are plaintext native project JSON inside the project folder; deleting `.seda/history` simply
   clears undo/redo availability.
 
@@ -770,7 +780,8 @@ and are cross-platform.
   (`prompt` one-shot or `messages` history; returns `{ok, reply, model, usage, tools_used?,
   proposals?}` and can call the nine read-only tools and `seda_propose_edit`), `seda_ai_models`
   (upstream model ids via `GET <root>/models`).
-- MCP tools (53): `seda_project_new`, `seda_project_info`, `seda_save`,
+- MCP tools (55): `seda_project_new`, `seda_project_info`, `seda_save`,
+  `seda_kicad_import`, `seda_kicad_import_sch`,
   `seda_library_search`, `seda_library_get`, `seda_schematic_describe`,
   `seda_schematic_add_part`, `seda_schematic_connect`, `seda_schematic_wire`,
   `seda_schematic_label`, `seda_schematic_add_junction`, `seda_schematic_add_nc`, `seda_erc`,
@@ -794,20 +805,23 @@ and are cross-platform.
   `seda_undo` / `seda_redo` restore the previous/undone project snapshot and regenerate
   mirrors/outputs while maintaining the opposite history stack; `seda_archive_export` /
   `seda_archive_import` pack/unpack portable project archives (sources + manifest, excluding
-  out/, history and `.seda/ai.json`); `seda_board_remove_footprint` removes by reference with
-  lock protection.
+  out/, history and `.seda/ai.json`); `seda_kicad_import` (`pcb`, `dir`, optional `name`,
+  `pro`, `force`) and `seda_kicad_import_sch` (`sch`, `dir`, optional `name`, `force`) create
+  new board-only/schematic-only projects from KiCad files (same shared flow as CLI
+  `import-kicad` / `import-kicad-sch`); `seda_board_remove_footprint` removes by reference
+  with lock protection.
   Responses include `content` text and `structuredContent: {ok, output}`; tool errors set
   `isError: true` with structured `{ok:false, error}`.
 
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.30, build 30)
-cargo test --workspace       # 75 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.31, build 31)
+cargo test --workspace       # 76 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 30 = `0.1.30`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 31 = `0.1.31`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -842,6 +856,15 @@ cargo test --workspace       # 75 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.31 (build 31) sPCB netclass/diff-pair forwarding + MCP KiCad import tools:**
+  `cargo test --workspace` 76 tests pass (new `route_req` unit test resolving wildcard
+  netclass patterns into sPCB overrides, length groups and explicit diff pairs; MCP tool count
+  updated to 55).
+  - Real sPCB run on an `examples/blinky` copy: `seda route --place --seed 1 --grid 0.25
+    --passes 10` exited `ok: true`, `spcb_exit_code: 0`, 4 explicit net overrides, 0 unrouted,
+    native DRC ok; generated `blinky.requirements.json` was accepted via `--requirements`.
+  - `seda_kicad_import` / `seda_kicad_import_sch` MCP tools call the same shared
+    `kicad_import` module as the CLI commands.
 - **v0.1.30 (build 30) KiCad `.kicad_sch` flat schematic import validation:**
   `cargo test --workspace` 75 tests pass (new KiCad schematic import unit test + CLI
   `import-kicad-sch` round-trip test).
@@ -897,7 +920,7 @@ cargo test --workspace       # 75 tests
   reserved `Default` removal rejected); action test covers `set_netclass`/`remove_netclass`;
   CLI workflow checks `board netclass list/set/remove`; HTTP test checks `set_netclass`/
   `remove_netclass` commands and `/api/state` `board.netclasses`; MCP test adds
-  `seda_board_netclass` (53 tools) list/set/remove and checks saved revision.
+  `seda_board_netclass` (55 tools) list/set/remove and checks saved revision.
 - **v0.1.25 (build 25) project archive export/import validation:** `cargo test` 66 tests pass.
   New `seda-export` zip unit test round-trips `stored_zip`/`read_stored_zip` and rejects
   truncated/corrupted (CRC) archives. New CLI test `project_archive_export_import_roundtrip`:

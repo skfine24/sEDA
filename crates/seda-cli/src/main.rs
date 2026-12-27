@@ -5,10 +5,12 @@
 mod actions;
 mod ai;
 mod archive;
+mod kicad_import;
 mod mcp;
 mod netclass;
 mod ops;
 mod project;
+mod route_req;
 mod serve;
 
 use std::collections::BTreeMap;
@@ -1210,142 +1212,19 @@ fn cmd_new(args: NewArgs) -> Result<i32, String> {
 }
 
 fn cmd_import_kicad(args: ImportKicadArgs) -> Result<i32, String> {
-    let pcb = &args.pcb;
-    let dir = &args.dir;
-    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-    if !args.force {
-        if let Ok(entries) = std::fs::read_dir(dir) {
-            for e in entries.flatten() {
-                if e.path()
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .map(|n| n.ends_with(".seda.json"))
-                    .unwrap_or(false)
-                {
-                    return Err(format!(
-                        "sEDA project already exists in {} (use --force to replace it)",
-                        dir.display()
-                    ));
-                }
-            }
-        }
-    }
-    let name = args.name.unwrap_or_else(|| {
-        pcb.file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("project")
-            .to_string()
-    });
-    let stem = safe_stem(&name);
-    // Never overwrite the source KiCad board when importing into its own directory.
-    let target_pcb = dir.join(format!("{stem}.kicad_pcb"));
-    let same_file = match (std::fs::canonicalize(pcb), std::fs::canonicalize(&target_pcb)) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => pcb == &target_pcb,
-    };
-    if same_file {
-        return Err(format!(
-            "refusing to overwrite the source KiCad board {}; choose a different --dir or --name",
-            pcb.display()
-        ));
-    }
-    let pro = args.pro.or_else(|| seda_kicad::sibling_pro_path(pcb));
-    let import = seda_kicad::import_kicad_pcb(pcb, pro.as_deref(), &name)?;
-    std::fs::create_dir_all(dir.join(".seda").join("skills"))
-        .map_err(|e| format!("cannot create .seda/skills: {e}"))?;
-    let native_path = dir.join(format!("{stem}.seda.json"));
-    let mut ctx = ProjectCtx {
-        dir: dir.to_path_buf(),
-        native_path,
-        project: import.project,
-    };
-    let save = save_project(&mut ctx)?;
-    let mut report = serde_json::to_value(&import.report).map_err(|e| e.to_string())?;
-    if let Some(obj) = report.as_object_mut() {
-        obj.insert("ok".into(), json!(true));
-        obj.insert("dir".into(), json!(ctx.dir));
-        obj.insert("name".into(), json!(ctx.project.name));
-        obj.insert("native_file".into(), json!(ctx.native_path));
-        obj.insert("save".into(), json!(save));
-    }
+    let report = kicad_import::import_pcb(
+        &args.pcb,
+        &args.dir,
+        args.name,
+        args.pro.as_deref(),
+        args.force,
+    )?;
     print_json(&report)?;
     Ok(0)
 }
 
 fn cmd_import_kicad_sch(args: ImportKicadSchArgs) -> Result<i32, String> {
-    let sch = &args.sch;
-    let dir = &args.dir;
-    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-    if !args.force {
-        if let Ok(entries) = std::fs::read_dir(dir) {
-            for e in entries.flatten() {
-                if e.path()
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .map(|n| n.ends_with(".seda.json"))
-                    .unwrap_or(false)
-                {
-                    return Err(format!(
-                        "sEDA project already exists in {} (use --force to replace it)",
-                        dir.display()
-                    ));
-                }
-            }
-        }
-    }
-    let name = args.name.unwrap_or_else(|| {
-        sch.file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("project")
-            .to_string()
-    });
-    let stem = safe_stem(&name);
-    let target_sch = dir.join(format!("{stem}.kicad_sch"));
-    let same_file = match (std::fs::canonicalize(sch), std::fs::canonicalize(&target_sch)) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => sch == &target_sch,
-    };
-    if same_file {
-        return Err(format!(
-            "refusing to overwrite the source KiCad schematic {}; choose a different --dir or --name",
-            sch.display()
-        ));
-    }
-    let import = seda_kicad::import_kicad_sch(sch, &name)?;
-    std::fs::create_dir_all(dir.join(".seda").join("skills"))
-        .map_err(|e| format!("cannot create .seda/skills: {e}"))?;
-    // Project-local library overlay with the imported lib_symbols as parts.
-    let lib_dir = dir.join("library");
-    std::fs::create_dir_all(&lib_dir).map_err(|e| format!("cannot create {}: {e}", lib_dir.display()))?;
-    let lib_file = lib_dir.join(format!("kicad_imported_{stem}.json"));
-    let parts_json = serde_json::to_string_pretty(&json!({
-        "parts": import.parts,
-    }))
-    .map_err(|e| e.to_string())?;
-    std::fs::write(&lib_file, format!("{parts_json}\n"))
-        .map_err(|e| format!("cannot write {}: {e}", lib_file.display()))?;
-    let native_path = dir.join(format!("{stem}.seda.json"));
-    let mut ctx = ProjectCtx {
-        dir: dir.to_path_buf(),
-        native_path,
-        project: import.project,
-    };
-    let save = save_project(&mut ctx)?;
-    let library = load_library(&ctx)?;
-    let netlist = extract_netlist(&ctx.project, &library);
-    let erc = run_erc(&ctx.project, &library);
-    let mut report = serde_json::to_value(&import.report).map_err(|e| e.to_string())?;
-    if let Some(obj) = report.as_object_mut() {
-        obj.insert("ok".into(), json!(true));
-        obj.insert("dir".into(), json!(ctx.dir));
-        obj.insert("name".into(), json!(ctx.project.name));
-        obj.insert("imported_parts".into(), json!(import.parts.len()));
-        obj.insert("library_file".into(), json!(lib_file));
-        obj.insert("native_file".into(), json!(ctx.native_path));
-        obj.insert("nets".into(), json!(netlist.nets.len()));
-        obj.insert("erc".into(), json!({"ok": erc.ok, "errors": erc.errors, "warnings": erc.warnings}));
-        obj.insert("save".into(), json!(save));
-    }
+    let report = kicad_import::import_sch(&args.sch, &args.dir, args.name, args.force)?;
     print_json(&report)?;
     Ok(0)
 }
@@ -2318,6 +2197,14 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
     warnings.extend(skill_warnings);
     warnings.extend(write_kicad_pcb(&ctx.project, &library, &work_pcb, false)?);
     write_kicad_pro(&ctx.project, &work_pro, &stem)?;
+    // Resolve sEDA netclasses (explicit + wildcard patterns + length/skew limits) into
+    // explicit sPCB requirements: sPCB does not apply KiCad `netclass_patterns`.
+    let req_path = work_dir.join(format!("{stem}.requirements.json"));
+    let (req_value, req_summary) = route_req::build_spcb_requirements(&ctx.project, &library);
+    let mut req_text = serde_json::to_string_pretty(&req_value).map_err(|e| e.to_string())?;
+    req_text.push('\n');
+    std::fs::write(&req_path, req_text)
+        .map_err(|e| format!("cannot write {}: {e}", req_path.display()))?;
 
     // Remove stale plan files so a failed routing run cannot import old data.
     for kind in ["route", "placement", "validation"] {
@@ -2477,6 +2364,7 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
     if !merged.plane_layers.is_empty() {
         spcb_args.extend(["--plane-layers".into(), merged.plane_layers.join(",")]);
     }
+    spcb_args.extend(["--requirements".into(), req_path.to_string_lossy().to_string()]);
     // `spcb optimize` is routing-only and does not take placement net weights.
     if !args.optimize {
         for (net, weight) in &net_weights {
@@ -2573,6 +2461,8 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         "spcb_exit_code": spcb_exit,
         "spcb_stderr": if stderr.is_empty() { Value::Null } else { json!(stderr) },
         "spcb_summary": spcb_summary,
+        "requirements": req_path,
+        "requirements_summary": req_summary,
         "plans_dir": plans_dir,
         "route_plan": if route_path.is_file() { Some(route_path.clone()) } else { None },
         "placement_plan": if placement_path.is_file() { Some(placement_path.clone()) } else { None },
