@@ -164,11 +164,12 @@ impl MockAi {
             while !st.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
-                        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                        let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
                         let mut buf: Vec<u8> = Vec::new();
                         let mut tmp = [0u8; 4096];
                         let mut header_end: Option<usize> = None;
                         let mut content_length = 0usize;
+                        let mut read_timeouts = 0usize;
                         loop {
                             match stream.read(&mut tmp) {
                                 Ok(0) => break,
@@ -191,6 +192,20 @@ impl MockAi {
                                         if buf.len() >= he + content_length {
                                             break;
                                         }
+                                    }
+                                }
+                                Err(e)
+                                    if e.kind() == std::io::ErrorKind::Interrupted =>
+                                {
+                                    continue
+                                }
+                                Err(e)
+                                    if e.kind() == std::io::ErrorKind::WouldBlock
+                                        || e.kind() == std::io::ErrorKind::TimedOut =>
+                                {
+                                    read_timeouts += 1;
+                                    if read_timeouts > 2 {
+                                        break;
                                     }
                                 }
                                 Err(_) => break,
@@ -680,6 +695,8 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         json!({"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"seda_board_rules","arguments":{"project": project_s}}}),
         json!({"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"seda_redo","arguments":{"project": project_s}}}),
         json!({"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"seda_board_rules","arguments":{"project": project_s}}}),
+        json!({"jsonrpc":"2.0","id":18,"method":"tools/call","params":{"name":"seda_archive_export","arguments":{"project": project_s, "out": dir.join("mcp-archive.zip").to_string_lossy().to_string()}}}),
+        json!({"jsonrpc":"2.0","id":19,"method":"tools/call","params":{"name":"seda_archive_import","arguments":{"file": dir.join("mcp-archive.zip").to_string_lossy().to_string(), "dir": dir.join("imported").to_string_lossy().to_string()}}}),
     ];
     for req in &requests {
         writeln!(stdin, "{req}").unwrap();
@@ -695,7 +712,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     }
     let status = child.wait().unwrap();
     assert!(status.success());
-    assert_eq!(responses.len(), 17, "notification must not get a response");
+    assert_eq!(responses.len(), 19, "notification must not get a response");
     assert_eq!(responses[0]["result"]["serverInfo"]["name"], "seda");
     let tools = responses[1]["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
@@ -713,6 +730,8 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         "seda_board_waivers",
         "seda_board_stats",
         "seda_apply_actions",
+        "seda_archive_export",
+        "seda_archive_import",
         "seda_undo",
         "seda_redo",
         "seda_board_remove_footprint",
@@ -729,7 +748,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     ] {
         assert!(names.contains(&expected), "missing tool {expected}");
     }
-    assert_eq!(tools.len(), 50, "MCP tool count");
+    assert_eq!(tools.len(), 52, "MCP tool count");
     assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));
     assert_eq!(responses[2]["result"]["isError"], false);
     assert_eq!(responses[2]["result"]["structuredContent"]["ok"], true);
@@ -794,6 +813,21 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         responses[16]["result"]["structuredContent"]["output"]["design_rules"]["hole_to_board_edge"],
         0.35
     );
+    // Project archive export/import tools.
+    assert_eq!(responses[17]["result"]["isError"], false, "{:?}", responses[17]);
+    let exp = &responses[17]["result"]["structuredContent"]["output"];
+    assert_eq!(exp["ok"], true);
+    assert_eq!(exp["name"], "mcp");
+    let archive_path = dir.join("mcp-archive.zip");
+    assert!(archive_path.is_file());
+    assert!(exp["files"].as_u64().unwrap() >= 1);
+    assert_eq!(responses[18]["result"]["isError"], false, "{:?}", responses[18]);
+    let imp = &responses[18]["result"]["structuredContent"]["output"];
+    assert_eq!(imp["ok"], true);
+    assert_eq!(imp["name"], "mcp");
+    assert_eq!(imp["manifest"], true);
+    assert!(dir.join("imported").join("out").join("netlist.json").is_file());
+    assert!(dir.join("imported").join("mcp.kicad_pcb").is_file());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1923,5 +1957,97 @@ fn undo_redo_history_cli() {
     assert_eq!(code, 0);
     assert_eq!(rules["design_rules"]["min_clearance"], 0.15, "no-op save must not add history");
     assert_eq!(u4["action"], "undo");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn project_archive_export_import_roundtrip() {
+    let dir = temp_dir("archive");
+    let project = dir.join("p");
+    let project_s = project.to_string_lossy().to_string();
+    let (code, _, err) = run(None, &["new", &project_s, "--name", "arch"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = run(Some(&project), &["sch", "add-part", "--part", "R_0603", "--ref", "R1", "--value", "10k"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = run(Some(&project), &["board", "sync"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = run(Some(&project), &["board", "rules", "--hole-to-board-edge", "0.5"]);
+    assert_eq!(code, 0, "{err}");
+    // AI config (secret) and history must never be archived.
+    std::fs::write(
+        project.join(".seda").join("ai.json"),
+        r#"{"base_url":"http://example.invalid/v1","model":"m","api_key":"SECRET-ARCHIVE-KEY"}"#,
+    )
+    .unwrap();
+    assert!(project.join(".seda").join("history").join("undo").is_dir());
+    // Default output path: <project>/out/<name>.seda.zip
+    let (code, def, err) = run(Some(&project), &["archive", "export"]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(def["ok"], true);
+    let default_path = std::path::PathBuf::from(def["out"].as_str().unwrap());
+    assert!(default_path.is_file(), "{}", default_path.display());
+    assert!(default_path.ends_with("out/arch.seda.zip") || default_path.ends_with("out\\arch.seda.zip"));
+    // Explicit output path.
+    let archive_path = dir.join("proj.seda.zip");
+    let (code, exp, err) = run(Some(&project), &["archive", "export", "--out", archive_path.to_str().unwrap()]);
+    assert_eq!(code, 0, "{err} {exp}");
+    assert_eq!(exp["ok"], true);
+    assert_eq!(exp["name"], "arch");
+    assert!(exp["files"].as_u64().unwrap() >= 4);
+    assert!(exp["bytes"].as_u64().unwrap() > 1000);
+    let raw = std::fs::read(&archive_path).unwrap();
+    assert!(raw.starts_with(b"PK\x03\x04"));
+    let text = String::from_utf8_lossy(&raw);
+    assert!(text.contains("archive.json"), "manifest entry missing");
+    assert!(text.contains("arch.seda.json"), "native project missing from archive");
+    assert!(text.contains("arch.kicad_pcb"), "KiCad mirror missing from archive");
+    assert!(!text.contains(".seda/ai.json"), "AI config must be excluded");
+    assert!(!text.contains("SECRET-ARCHIVE-KEY"), "AI key must not be archived");
+    assert!(!text.contains(".seda/history"), "history snapshots must be excluded");
+    assert!(!text.contains("out/netlist.json"), "out/ artifacts must be excluded");
+    // Import into a new directory: files restored, outputs regenerated.
+    let dest = dir.join("imported");
+    let (code, imp, err) = run(None, &["archive", "import", "--file", archive_path.to_str().unwrap(), "--dir", dest.to_str().unwrap()]);
+    assert_eq!(code, 0, "{err} {imp}");
+    assert_eq!(imp["ok"], true);
+    assert_eq!(imp["name"], "arch");
+    assert_eq!(imp["manifest"], true);
+    assert!(dest.join("arch.seda.json").is_file());
+    assert!(dest.join("arch.kicad_pcb").is_file());
+    assert!(dest.join("out").join("netlist.json").is_file());
+    assert!(dest.join("out").join("schematic.pdf").is_file());
+    assert!(!dest.join(".seda").join("ai.json").exists());
+    let (code, sd, _) = run(Some(&dest), &["sch", "describe"]);
+    assert_eq!(code, 0);
+    let r1 = sd["symbols"].as_array().unwrap().iter().find(|s| s["reference"] == "R1").unwrap();
+    assert_eq!(r1["value"], "10k");
+    let (code, rules, _) = run(Some(&dest), &["board", "rules"]);
+    assert_eq!(code, 0);
+    assert_eq!(rules["design_rules"]["hole_to_board_edge"], 0.5);
+    // Import into a non-empty directory fails.
+    let (code, _nonempty, _) = run(None, &["archive", "import", "--file", archive_path.to_str().unwrap(), "--dir", dest.to_str().unwrap()]);
+    assert_ne!(code, 0);
+    // Tampered archive fails manifest checksum validation before writing anything.
+    let pos = raw.windows(3).position(|w| w == b"10k").expect("10k bytes in archive");
+    let mut tampered = raw.clone();
+    tampered[pos] = b'2';
+    let tampered_path = dir.join("tampered.seda.zip");
+    std::fs::write(&tampered_path, &tampered).unwrap();
+    let bad_dest = dir.join("tampered_out");
+    let (code, _bad, _) = run(None, &["archive", "import", "--file", tampered_path.to_str().unwrap(), "--dir", bad_dest.to_str().unwrap()]);
+    assert_ne!(code, 0, "tampered archive should fail");
+    assert!(!bad_dest.exists(), "failed validation must not create target dir");
+    // Unsafe path traversal entries are rejected.
+    let evil_zip = seda_export::stored_zip(&[
+        ("project.seda.json".to_string(), b"{}".to_vec()),
+        ("../evil.txt".to_string(), b"evil".to_vec()),
+    ]);
+    let evil_path = dir.join("evil.zip");
+    std::fs::write(&evil_path, &evil_zip).unwrap();
+    let evil_dest = dir.join("evil_out");
+    let (code, _evil, _) = run(None, &["archive", "import", "--file", evil_path.to_str().unwrap(), "--dir", evil_dest.to_str().unwrap()]);
+    assert_ne!(code, 0, "path traversal archive must fail");
+    assert!(!dir.join("evil.txt").exists());
+    assert!(!evil_dest.exists());
     let _ = std::fs::remove_dir_all(&dir);
 }

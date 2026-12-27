@@ -4,6 +4,7 @@
 
 mod actions;
 mod ai;
+mod archive;
 mod mcp;
 mod ops;
 mod project;
@@ -95,6 +96,8 @@ enum Commands {
     Ai(AiArgs),
     /// Apply an explicit list of edit actions from a JSON file (AI edit proposals, automation).
     ApplyActions(ApplyActionsArgs),
+    /// Export/import a portable project archive (stored ZIP with native project sources).
+    Archive(ArchiveArgs),
     /// Serve the embedded Web schematic/PCB editor.
     Serve(ServeArgs),
     /// Run the dedicated MCP stdio server.
@@ -595,6 +598,29 @@ struct ApplyActionsArgs {
 }
 
 #[derive(Args)]
+struct ArchiveArgs {
+    #[command(subcommand)]
+    cmd: ArchiveCmd,
+}
+
+#[derive(Subcommand)]
+enum ArchiveCmd {
+    /// Export the project sources (excl. out/, .seda/history, .seda/ai.json) into a stored ZIP.
+    Export {
+        /// Output archive path (default: <project>/out/<name>.seda.zip).
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Import a project archive into a new or empty directory and regenerate outputs.
+    Import {
+        #[arg(long)]
+        file: PathBuf,
+        #[arg(long)]
+        dir: PathBuf,
+    },
+}
+
+#[derive(Args)]
 struct ServeArgs {
     #[arg(long, default_value_t = 8765)]
     port: u16,
@@ -657,6 +683,7 @@ fn dispatch(cli: Cli) -> Result<i32, String> {
         Commands::Package(a) => cmd_package(&cli.project, a),
         Commands::Ai(a) => cmd_ai(&cli.project, a),
         Commands::ApplyActions(a) => cmd_apply_actions(&cli.project, a, cli.no_save),
+        Commands::Archive(a) => cmd_archive(&cli.project, a),
         Commands::Serve(a) => {
             let ctx = load_project(&cli.project)?;
             serve::cmd_serve(ctx.dir, a.host, a.port, a.no_open)
@@ -840,6 +867,25 @@ fn cmd_history(project_path: &Path, action: &str) -> Result<i32, String> {
     };
     print_json(&res)?;
     Ok(0)
+}
+
+fn cmd_archive(project_path: &Path, args: ArchiveArgs) -> Result<i32, String> {
+    match args.cmd {
+        ArchiveCmd::Export { out } => {
+            let out = match out {
+                Some(p) => p,
+                None => archive::default_archive_path(project_path)?,
+            };
+            let res = archive::export_archive(project_path, &out)?;
+            print_json(&res)?;
+            Ok(0)
+        }
+        ArchiveCmd::Import { file, dir } => {
+            let res = archive::import_archive(&file, &dir)?;
+            print_json(&res)?;
+            Ok(0)
+        }
+    }
 }
 
 fn cmd_apply_actions(

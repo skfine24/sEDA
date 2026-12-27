@@ -49,7 +49,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   checksums, plus two upload-ready archives: `gerbers.zip` (flat Gerber/Excellon files for the
   fab) and `package.zip` (every listed file + manifest, for archiving/hand-off).
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.24`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.25`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -155,7 +155,7 @@ blinky/
 
 | Area | Commands |
 |---|---|
-| Project | `doctor`, `new`, `info`, `save`, `undo`, `redo` |
+| Project | `doctor`, `new`, `info`, `save`, `undo`, `redo`, `archive export [--out FILE]`, `archive import --file ZIP --dir DIR` |
 | Library | `lib list [--query]`, `lib search <q>`, `lib show <id>`, `lib lint [--part id]`, `lib add <part.json>` |
 | Schematic | `sch describe`, `sch pins [--ref R]`, `sch add-part`, `sch connect --from A.1 --to B.2`, `sch wire --points "x,y;..."`, `sch add-label --name N --at x,y \| --at-pin R.1 --kind local\|global\|power`, `sch add-junction`, `sch add-nc`, `sch move`, `sch set`, `sch render --out file.svg`, `sch pdf --out file.pdf` (A4 landscape) |
 | Checks/derived | `erc`, `netlist`, `bom [--format json\|csv\|md\|xlsx\|jlc] [--out file] [--require-verified]` (xlsx defaults to `out/bom.xlsx`; jlc to `out/bom_jlc.csv` in MCP), `pos [--out file] [--format detailed\|jlc] [--smd-only]` (omitting `--out` prints CSV) |
@@ -311,6 +311,30 @@ not touch files/history until a later save.
 - MCP `seda_undo` / `seda_redo` expose the same operations (50 tools total). History snapshots
   are plaintext native project JSON inside the project folder; deleting `.seda/history` simply
   clears undo/redo availability.
+
+## Project archives (build 25+)
+
+`seda --project <dir> archive export [--out FILE]` writes a portable stored-ZIP archive
+(default `<project>/out/<name>.seda.zip`) using `seda_export::stored_zip`. It contains the
+editable project sources, sorted by relative path: native `<name>.seda.json`, KiCad mirrors
+(`.kicad_sch/.kicad_pcb/.kicad_pro`), `.seda/skills/**`, project `library/**`, `skills/**` and
+other regular project files, plus `archive.json` (`seda-archive/1` manifest with tool version,
+project name/revision, `created_unix` and per-file `{path, bytes, sha256}`). Excluded on
+purpose: `out/`, `target/`, `.git/`, `.seda/history/` (undo snapshots), `.seda/ai.json` (API
+keys), any `*.seda.zip` and symlinks (never followed). Output:
+`{ok, out, name, revision, files, bytes}`.
+
+`seda archive import --file FILE --dir DIR` reads the stored ZIP (`read_stored_zip`: method 0
+only, CRC32 verified, no data descriptors/ZIP64, max 1000 entries / 256 MiB), rejects unsafe
+entry paths (absolute, `..`, `.`, backslash, `:`, duplicates), optionally validates the
+`archive.json` schema and SHA-256 hashes before writing anything, requires a root
+`*.seda.json`, and requires `DIR` to be new or empty (no merging into existing projects). It
+writes the files, loads the native project and runs the normal save (regenerating KiCad
+mirrors and `out/` artifacts, including PDF/XLSX/CPL). Output:
+`{ok, dir, name, revision, native, files, manifest, save:{...}}`.
+MCP `seda_archive_export` (`project`, optional `out`) and `seda_archive_import` (`file`, `dir`)
+expose the same operations (52 tools total). Archives are unencrypted; `archive.json` protects
+integrity (tampering fails import), not confidentiality.
 
 ## PCB CAD and native DRC
 
@@ -697,14 +721,14 @@ and are cross-platform.
   (`prompt` one-shot or `messages` history; returns `{ok, reply, model, usage, tools_used?,
   proposals?}` and can call the nine read-only tools and `seda_propose_edit`), `seda_ai_models`
   (upstream model ids via `GET <root>/models`).
-- MCP tools (50): `seda_project_new`, `seda_project_info`, `seda_save`,
+- MCP tools (52): `seda_project_new`, `seda_project_info`, `seda_save`,
   `seda_library_search`, `seda_library_get`, `seda_schematic_describe`,
   `seda_schematic_add_part`, `seda_schematic_connect`, `seda_schematic_wire`,
   `seda_schematic_label`, `seda_schematic_add_junction`, `seda_schematic_add_nc`, `seda_erc`,
   `seda_netlist`, `seda_bom`, `seda_board_sync`, `seda_board_describe`, `seda_board_setup`,
   `seda_board_move`, `seda_board_set`, `seda_board_rules`, `seda_board_waivers`,
-  `seda_board_stats`, `seda_apply_actions`, `seda_undo`, `seda_redo`,
-  `seda_board_remove_footprint`,
+  `seda_board_stats`, `seda_apply_actions`, `seda_archive_export`, `seda_archive_import`,
+  `seda_undo`, `seda_redo`, `seda_board_remove_footprint`,
   `seda_board_add_footprint`, `seda_board_add_track`, `seda_board_add_via`,
   `seda_board_add_zone`, `seda_board_add_text`, `seda_board_remove_track`,
   `seda_board_remove_via`, `seda_board_check`,
@@ -718,20 +742,22 @@ and are cross-platform.
   (`{ok, stats}`); `seda_apply_actions` applies an explicit 1..20 action batch (same whitelist
   as `seda_propose_edit`) and saves, intended for user/agent-confirmed proposal application;
   `seda_undo` / `seda_redo` restore the previous/undone project snapshot and regenerate
-  mirrors/outputs while maintaining the opposite history stack; `seda_board_remove_footprint`
-  removes by reference with lock protection.
+  mirrors/outputs while maintaining the opposite history stack; `seda_archive_export` /
+  `seda_archive_import` pack/unpack portable project archives (sources + manifest, excluding
+  out/, history and `.seda/ai.json`); `seda_board_remove_footprint` removes by reference with
+  lock protection.
   Responses include `content` text and `structuredContent: {ok, output}`; tool errors set
   `isError: true` with structured `{ok:false, error}`.
 
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.24, build 24)
-cargo test --workspace       # 64 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.25, build 25)
+cargo test --workspace       # 66 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 24 = `0.1.24`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 25 = `0.1.25`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -766,6 +792,16 @@ cargo test --workspace       # 64 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.25 (build 25) project archive export/import validation:** `cargo test` 66 tests pass.
+  New `seda-export` zip unit test round-trips `stored_zip`/`read_stored_zip` and rejects
+  truncated/corrupted (CRC) archives. New CLI test `project_archive_export_import_roundtrip`:
+  default export writes `out/arch.seda.zip`; explicit export archive contains `archive.json`,
+  native `arch.seda.json`, KiCad mirrors, and excludes `.seda/ai.json` + secret key, `.seda/history`,
+  `out/`; import into new dir restores R1 (10k), rule 0.5, mirrors and regenerated
+  `out/netlist.json`/`schematic.pdf`; import into non-empty dir fails; tampered archive fails
+  checksum validation without creating target dir; path-traversal entry (`../evil.txt`) is
+  rejected without writing outside. MCP test adds export/import tool calls (52 tools) and
+  verifies imported project files. Editor JS unaffected; all other suites pass.
 - **v0.1.24 (build 24) component library expansion + resistor MPN fix validation:** `cargo test`
   64 tests pass. Built-in library grows from 209 to **267 parts** (catalog 90 -> 148 + 11
   hand-authored core + 46 `drone_toy_fc` + 62 `drone-esp32-2e`). `seda-library` test asserts
@@ -1050,8 +1086,12 @@ cargo test --workspace       # 64 tests
   polygon (cutouts shown as dark overlays rather than true holes), procedural bodies are
   simplified, silkscreen text is not rendered, and external models support STL/OBJ (not STEP)
   in footprint-local mm coordinates. PNG/XLSX/ZIP output uses uncompressed stored blocks for
-  zero dependencies (larger file size); `gerbers.zip`/`package.zip` are 32-bit stored ZIPs
-  without ZIP64, and `package.zip` is not listed inside `manifest.json` to avoid a self-hash.
+  zero dependencies (larger file size); `gerbers.zip`/`package.zip`/project archives are
+  32-bit stored ZIPs without ZIP64, and `package.zip` is not listed inside `manifest.json` to
+  avoid a self-hash. Project archive import accepts only stored entries (no deflate/data
+  descriptors), is unencrypted (manifest hashes provide integrity, not secrecy), and cannot
+  merge into an existing non-empty directory; symlinks, `out/`, `.seda/history` and
+  `.seda/ai.json` are excluded from exports.
 - Built-in `STM32F103C8T6` and `USB_C_16P` footprints are simplified library placeholders
   (pin/pad mapping, courtyard and basic geometry); verify the exact land pattern against the
   manufacturer datasheet before manufacturing.

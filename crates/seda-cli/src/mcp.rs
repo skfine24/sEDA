@@ -4,7 +4,7 @@
 //! routing/skill operations that the CLI and Web API use.
 
 use std::io::{self, BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde_json::{json, Value};
@@ -209,6 +209,22 @@ fn tools() -> Value {
                 "contains": {"type": "string", "description": "Substring of the violation item text for add"},
                 "reason": {"type": "string", "description": "Audit reason for add"}
             }), &[])
+        },
+        {
+            "name": "seda_archive_export",
+            "description": "Export the editable project sources into a portable stored-ZIP archive: native .seda.json, KiCad mirrors, .seda/skills, project library/ and other project files plus archive.json manifest (SHA-256 per file). Excludes out/, target/, .git/, .seda/history and .seda/ai.json (API keys).",
+            "inputSchema": schema(json!({
+                "project": project,
+                "out": {"type": "string", "description": "Archive output path (default: <project>/out/<name>.seda.zip)"}
+            }), &[])
+        },
+        {
+            "name": "seda_archive_import",
+            "description": "Import a sEDA project archive (stored ZIP created by seda_archive_export / `seda archive export`) into a new or empty directory, verify archive.json SHA-256 hashes, reject unsafe paths, and regenerate KiCad mirrors and out/ artifacts.",
+            "inputSchema": schema(json!({
+                "file": {"type": "string", "description": "Archive .zip path"},
+                "dir": {"type": "string", "description": "New or empty target project directory"}
+            }), &["file", "dir"])
         },
         {
             "name": "seda_undo",
@@ -798,6 +814,21 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                 bool_arg(args, "locked"),
             )?;
             Ok(ok_result(finish(&mut ctx, json!({"ok": true, "reference": reference}), true)?))
+        }
+        "seda_archive_export" => {
+            let ctx = load_project(&project_path(args))?;
+            let out = match str_arg(args, "out") {
+                Some(p) => PathBuf::from(p),
+                None => crate::archive::default_archive_path(&ctx.dir)?,
+            };
+            let value = crate::archive::export_archive(&ctx.dir, &out)?;
+            Ok(ok_result(value))
+        }
+        "seda_archive_import" => {
+            let file = str_arg(args, "file").ok_or("missing file")?;
+            let dir = str_arg(args, "dir").ok_or("missing dir")?;
+            let value = crate::archive::import_archive(Path::new(&file), Path::new(&dir))?;
+            Ok(ok_result(value))
         }
         "seda_undo" | "seda_redo" => {
             let ctx = load_project(&project_path(args))?;

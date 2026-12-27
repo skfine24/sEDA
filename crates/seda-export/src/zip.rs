@@ -89,9 +89,110 @@ pub fn stored_zip(files: &[(String, Vec<u8>)]) -> Vec<u8> {
     out
 }
 
+/// Read a ZIP archive consisting of stored (uncompressed, method 0) entries. Supports the
+/// files written by `stored_zip` (and other stored ZIPs without data descriptors). Returns
+/// `(name, bytes)` pairs in archive order. Central directory metadata is not required.
+pub fn read_stored_zip(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
+    const MAX_ENTRIES: usize = 1000;
+    const MAX_TOTAL_BYTES: usize = 256 * 1024 * 1024;
+    let mut out: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut pos = 0usize;
+    let mut total = 0usize;
+    while pos + 4 <= bytes.len() {
+        let sig = u32::from_le_bytes([bytes[pos], bytes[pos + 1], bytes[pos + 2], bytes[pos + 3]]);
+        if sig == 0x0201_4B50 || sig == 0x0605_4B50 {
+            break; // central directory / end-of-central-directory
+        }
+        if sig != 0x0403_4B50 {
+            return Err(format!(
+                "unsupported ZIP signature 0x{sig:08x} at offset {pos}"
+            ));
+        }
+        if pos + 30 > bytes.len() {
+            return Err("truncated ZIP local header".into());
+        }
+        let flags = u16::from_le_bytes([bytes[pos + 6], bytes[pos + 7]]);
+        let method = u16::from_le_bytes([bytes[pos + 8], bytes[pos + 9]]);
+        let crc = u32::from_le_bytes([
+            bytes[pos + 14],
+            bytes[pos + 15],
+            bytes[pos + 16],
+            bytes[pos + 17],
+        ]);
+        let comp_size = u32::from_le_bytes([
+            bytes[pos + 18],
+            bytes[pos + 19],
+            bytes[pos + 20],
+            bytes[pos + 21],
+        ]) as usize;
+        let name_len =
+            u16::from_le_bytes([bytes[pos + 26], bytes[pos + 27]]) as usize;
+        let extra_len =
+            u16::from_le_bytes([bytes[pos + 28], bytes[pos + 29]]) as usize;
+        if flags & 0x0008 != 0 {
+            return Err("ZIP data-descriptor entries are not supported".into());
+        }
+        if method != 0 {
+            return Err(format!(
+                "unsupported ZIP compression method {method} (only stored entries are supported)"
+            ));
+        }
+        let name_start = pos + 30;
+        let data_start = name_start + name_len + extra_len;
+        let data_end = data_start
+            .checked_add(comp_size)
+            .ok_or("ZIP entry size overflow")?;
+        if data_end > bytes.len() {
+            return Err("truncated ZIP entry data".into());
+        }
+        let name = String::from_utf8_lossy(&bytes[name_start..name_start + name_len]).to_string();
+        let data = bytes[data_start..data_end].to_vec();
+        if crc32(&data) != crc {
+            return Err(format!("CRC mismatch for ZIP entry '{name}'"));
+        }
+        if out.len() >= MAX_ENTRIES {
+            return Err("ZIP has too many entries".into());
+        }
+        total = total
+            .checked_add(data.len())
+            .ok_or("ZIP contents size overflow")?;
+        if total > MAX_TOTAL_BYTES {
+            return Err("ZIP contents exceed the 256 MiB limit".into());
+        }
+        out.push((name, data));
+        pos = data_end;
+    }
+    if out.is_empty() {
+        return Err("ZIP contains no readable stored entries".into());
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_stored_zip_roundtrips_and_rejects_corruption() {
+        let files = vec![
+            ("a.txt".to_string(), b"hello".to_vec()),
+            ("dir/b.bin".to_string(), vec![1u8, 2, 3, 4]),
+        ];
+        let zip = stored_zip(&files);
+        let read = read_stored_zip(&zip).unwrap();
+        assert_eq!(read.len(), 2);
+        assert_eq!(read[0].0, "a.txt");
+        assert_eq!(read[0].1, b"hello");
+        assert_eq!(read[1].0, "dir/b.bin");
+        assert_eq!(read[1].1, vec![1, 2, 3, 4]);
+        // Truncation and byte corruption are rejected.
+        assert!(read_stored_zip(&zip[..38]).is_err());
+        let mut corrupt = zip.clone();
+        let data_pos = corrupt.windows(5).position(|w| w == b"hello").unwrap();
+        corrupt[data_pos] ^= 0xFF;
+        let err = read_stored_zip(&corrupt).unwrap_err();
+        assert!(err.contains("CRC mismatch"), "{err}");
+    }
 
     #[test]
     fn stored_zip_is_deterministic_and_contains_entries() {

@@ -946,3 +946,37 @@
 - **Known limitations:** all new sourcing entries remain DigiKey-unverified placeholders (as
   with previous catalog parts); new MPNs/footprints should be verified against manufacturer
   datasheets before ordering.
+
+## 2026-12-27 — Build 25 (v0.1.25): portable project archives (stored ZIP export/import + manifest integrity, CLI & MCP)
+
+- **Version:** `0.1.25` (build 25).
+- **Summary:**
+  - `seda-export/zip.rs`: added `read_stored_zip(bytes)` parser for stored (method 0) ZIP
+    entries (CRC32 verification, rejects data descriptors/deflate/truncation, 1000 entries /
+    256 MiB limits), exported from `seda-export`; unit test round-trip + truncation/CRC
+    corruption rejection.
+  - `seda-cli/archive.rs`: `export_archive` collects regular project files recursively (skips
+    symlinks, `out/`, `target/`, `.git/`, `.seda/history/`, `.seda/ai.json`, `*.seda.zip`),
+    adds `archive.json` (`seda-archive/1` manifest with tool version, project/revision,
+    created_unix, per-file bytes/SHA-256) and writes a stored ZIP (default
+    `<project>/out/<name>.seda.zip`). `import_archive` validates stored ZIP, safe relative
+    paths (no absolute/`..`/`.`/backslash/colon/duplicates), manifest schema and SHA-256 hashes
+    before writing, requires root `*.seda.json`, requires new/empty target dir, writes files,
+    loads project and runs normal save to regenerate KiCad mirrors/out artifacts.
+  - CLI: `seda archive export [--out FILE]`, `seda archive import --file ZIP --dir DIR`.
+  - MCP: `seda_archive_export` (`project`, optional `out`), `seda_archive_import` (`file`,
+    `dir`) (52 tools total).
+  - README/log updated; version 0.1.25; tests 66.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-export/src/zip.rs`, `crates/seda-export/src/lib.rs`,
+  `crates/seda-cli/src/archive.rs` (new), `crates/seda-cli/src/main.rs`,
+  `crates/seda-cli/src/mcp.rs`, `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 66 tests pass (export unit 9 incl. zip reader; cli_flow 11 incl.
+    archive round-trip/tamper/traversal; MCP 52 tools incl. export/import; others unchanged).
+  - Archive test confirms secret exclusion (`.seda/ai.json` key not present in zip bytes),
+    history/out exclusion, restore + regenerated artifacts, non-empty target rejection,
+    checksum tamper rejection before writing, and `../evil.txt` traversal rejection.
+- **Known limitations:** stored-only ZIP reader (no deflate/data descriptors/ZIP64), archives
+  unencrypted (integrity via manifest hashes only), import only into new/empty dir (no merge),
+  excludes out/, history, `.seda/ai.json` by design.
