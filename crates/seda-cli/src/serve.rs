@@ -139,6 +139,25 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
         let lib = load_library(&ctx)?;
         let mut res = match cmd {
             "save" => json!({"ok": true}),
+            "add_part" => {
+                let part = req.get("part").and_then(|v| v.as_str()).ok_or("missing part")?;
+                let footprint = req
+                    .get("footprint")
+                    .and_then(|v| v.as_str())
+                    .or_else(|| req.get("footprint_id").and_then(|v| v.as_str()))
+                    .map(|s| s.to_string());
+                ops::add_part(
+                    &mut ctx.project,
+                    &lib,
+                    part,
+                    req.get("reference").and_then(|v| v.as_str()).map(|s| s.to_string()),
+                    req.get("value").and_then(|v| v.as_str()).map(|s| s.to_string()),
+                    footprint,
+                    req.get("x").and_then(|v| v.as_f64()),
+                    req.get("y").and_then(|v| v.as_f64()),
+                    req.get("rotation").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                )?
+            }
             "move_symbol" => {
                 let reference = req.get("reference").and_then(|v| v.as_str()).ok_or("missing reference")?;
                 ops::move_symbol(

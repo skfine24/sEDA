@@ -858,3 +858,35 @@
 - **Known limitations:** linear undo/redo stack (max 20 snapshots per stack) stored as
   plaintext native project JSON in `.seda/history`; no named branches/snapshots; deleting the
   history dir clears undo/redo; `--no-save` operations are not recorded until saved.
+
+## 2026-12-27 — Build 22 (v0.1.22): schematic/zone edit actions (20-type whitelist) + Web UI Add Component panel
+
+- **Version:** `0.1.22` (build 22).
+- **Summary:**
+  - `actions.rs`: extended edit-action whitelist from 12 to 20 types with `add_part` (part,
+    optional reference/value/footprint_id/x/y/rotation via `ops::add_part`), `add_wire`,
+    `add_label` (name, x/y or at/at_pin via `ops::parse_at`, kind), `add_junction`, `add_nc`,
+    `add_zone` (net, layers "F.Cu,B.Cu" or single layer, points/polygon, keepout, clearance_mm),
+    `set_outline` (x0..y1 or outline string), `set_layers` (2|4|6|8). Same executor used by AI
+    proposals, `apply-actions`, HTTP `apply_actions`, MCP `seda_apply_actions`.
+  - AI tool description `seda_propose_edit` updated with the new action shapes and field notes.
+  - HTTP `/api/command` adds `add_part` (wraps `ops::add_part`, saves).
+  - Web UI schematic tab: new **Add Component** panel (full-library search via
+    `/api/library?limit=150&query=`, part select, optional Ref/Value, X/Y, **Add Part**); lazy
+    library load on first schematic tab open; clears Ref/Value after success.
+  - README/log updated; version 0.1.22; tests 63.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cli/src/actions.rs`, `crates/seda-cli/src/ai.rs`,
+  `crates/seda-cli/src/serve.rs`, `crates/seda-cli/assets/editor.html`,
+  `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 63 tests pass (ai/serve unit 8 incl. new actions unit test;
+    cli_flow 10; cad 13 + cad unit 1; bom 3; core 5; export 8; gerber 3; kicad 2; library 3;
+    schematic 4; skills 3).
+  - Actions unit test verifies add_part/wire/label/junction/nc/set_outline/set_layers/add_zone,
+    at_pin labels, keepout multi-layer zone with polygon string, and indexed error messages.
+  - HTTP serve test verifies Add Component HTML markers, unfiltered `/api/library` search and
+    `add_part` adding R2 (4.7k) with save. Editor JS `node --check` passes.
+- **Known limitations:** action whitelist still excludes board text, netclass editing, skills,
+  routing, file/library management; Web UI schematic delete/wire/label editing remains manual;
+  Add Component requires Sync Board afterwards for PCB footprints.

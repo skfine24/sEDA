@@ -49,7 +49,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   checksums, plus two upload-ready archives: `gerbers.zip` (flat Gerber/Excellon files for the
   fab) and `package.zip` (every listed file + manifest, for archiving/hand-off).
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.21`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.22`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -546,15 +546,20 @@ and are cross-platform.
   returns `{ok:false,error}` to the model (so it can fix the proposal). On success the tool
   returns `{ok:true, proposal_id:"p-<8hex>", validated:true, committed:false, action_count,
   note}` and the final response gains `proposals:[{id, summary, actions, action_count}]` (max 5
-  proposals per reply; duplicate ids deduped). Whitelisted actions (each has `type`):
+  proposals per reply; duplicate ids deduped). Whitelisted actions (20 types, each has `type`):
   `move_footprint` (`reference`, optional `x`,`y`,`rotation`,`side`,`locked`), `update_footprint`
   (same + `value`,`mpn`), `add_footprint` (`part`, optional `reference`,`rotation`,`side`,`locked`,
   required `x`,`y`; board-only), `remove_footprint` (`reference`), `update_symbol` (`reference`,
-  optional `value`,`x`,`y`,`rotation`,`dnp`,`locked`), `add_track` (`net`,`layer`, optional
-  `width`, `points`: `"x,y;..."` or `[[x,y],...]`), `add_via` (`net`,`x`,`y`, optional
-  `diameter`,`drill`), `remove_track`/`remove_via` (`id`), `update_rules` (any of the 8 rule
-  fields, finite >= 0), `add_waiver` (`check`,`contains`, optional `reason`), `remove_waiver`
-  (`id`). Application routes (all explicit, all use the same executor): Web UI proposal card
+  optional `value`,`x`,`y`,`rotation`,`dnp`,`locked`), `add_part` (`part`, optional `reference`,
+  `value`,`footprint_id`,`x`,`y`,`rotation`), `add_wire` (`points`: `"x,y;..."` or `[[x,y],...]`),
+  `add_label` (`name`, `x`,`y` or `at`/`at_pin`, optional `kind`: local|global|power),
+  `add_junction` / `add_nc` (`x`,`y` or `at`), `add_track` (`net`,`layer`, optional `width`,
+  `points`), `add_via` (`net`,`x`,`y`, optional `diameter`,`drill`), `remove_track`/`remove_via`
+  (`id`), `add_zone` (`net`, `layers`: `"F.Cu,B.Cu"` or `layer`, `points`/`polygon`, optional
+  `keepout`,`clearance_mm`), `set_outline` (`x0`,`y0`,`x1`,`y1` or `outline`: `"x0,y0,x1,y1"`),
+  `set_layers` (`layers`: 2|4|6|8), `update_rules` (any of the 8 rule fields, finite >= 0),
+  `add_waiver` (`check`,`contains`, optional `reason`), `remove_waiver` (`id`). Application
+  routes (all explicit, all use the same executor): Web UI proposal card
   **Apply** (confirm dialog, posts `/api/command` `apply_actions`, adds an assistant note,
   refreshes state; **Dismiss** drops it), CLI `seda --project <dir> apply-actions --file <json>`
   (accepts an actions array, `{"actions":[...]}`, or a proposal object; saves unless
@@ -630,6 +635,11 @@ and are cross-platform.
   choose a part, enter X/Y and **Add** — creates a board-only footprint (no schematic symbol,
   e.g. mounting holes) via `/api/command` `add_footprint` (wraps `seda_cad::add_board_footprint`,
   auto reference when omitted). The same library endpoint supports URL-encoded queries.
+- **Add Component (schematic tab)**: search the full library (`/api/library?query=&limit=150`,
+  without the `board=1` filter), pick a part, optionally enter Ref/Value and X/Y (mm), click
+  **Add Part** — posts `/api/command` `add_part` (wraps `ops::add_part`; auto reference when Ref
+  is empty, default value = part name, saved). Run **Sync Board** afterwards to create the PCB
+  footprint. This is the human-UI counterpart of the `add_part` AI edit action.
 - **Design Rules & Waivers panel** (collapsible `<details>` in the sidebar, open on demand):
   eight numeric rule inputs (Min track width, Min clearance, Min via diameter, Min via drill,
   Hole clearance, Copper edge, Min annular ring, Hole to board edge) with **Apply Rules**
@@ -705,12 +715,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.21, build 21)
-cargo test --workspace       # 62 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.22, build 22)
+cargo test --workspace       # 63 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 21 = `0.1.21`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 22 = `0.1.22`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -745,6 +755,15 @@ cargo test --workspace       # 62 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.22 (build 22) schematic/zone edit actions + Web Add Component validation:** `cargo test`
+  63 tests pass. New `actions.rs` unit test applies a batch of add_part (R_0603 R1 10k),
+  add_wire, add_label (power VCC), add_junction, add_nc, set_outline (80x50), set_layers (4)
+  and add_zone (F.Cu VCC clearance 0.25) and verifies schematic/board state; label by `at_pin`
+  (R1.1) and keepout zone with `layers: "F.Cu,In1.Cu"` + `polygon` string; invalid add_part
+  reports `action[0] ... unknown library part`. Serve test checks Add Component HTML markers
+  (`addpart-select`, `searchSymbolParts`, `addSchematicPart`, `add_part`), `/api/library`
+  without board filter returning R_0603, and `/api/command add_part` adding R2 (value 4.7k,
+  part R_0603) and saving. Editor JS `node --check` passes.
 - **v0.1.21 (build 21) project undo/redo history validation:** `cargo test` 62 tests pass.
   New CLI flow test `undo_redo_history_cli` verifies: fresh project `undo` fails; after
   add-part + rule change, undo reverts rule to 0.3 keeping R1, second undo removes R1
@@ -980,7 +999,10 @@ cargo test --workspace       # 62 tests
   history (`.seda/history`, Web UI Undo/Redo, `seda undo`, MCP `seda_undo`), though history is
   a simple linear stack (no named branches; snapshots are plaintext project JSON and larger
   projects duplicate up to 20 native files). Web UI proposal cards are kept in page memory only
-  (not restored after reload).
+  (not restored after reload). The edit-action whitelist covers footprints, symbols/parts,
+  wires/labels/junctions/NC, tracks/vias, zones, outline, layer count, rules and waivers, but
+  not board text, netclass editing, skills, routing or file/library management; schematic
+  symbol deletion and wire/label editing remain manual/CLI-only in the Web UI.
   Tools depend on model function-calling support; if the endpoint rejects `tools` it falls back
   to plain chat (and no tool data is fetched beyond the compiled system prompt). Tool loops are
   capped at 6 rounds / 16 calls, 16k chars per result, 20 actions per batch and 5 proposals per

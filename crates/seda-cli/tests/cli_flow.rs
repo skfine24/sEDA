@@ -1260,6 +1260,10 @@ fn serve_http_editing_commands_and_library_search() {
         "btn-undo",
         "btn-redo",
         "historyAction",
+        "addpart-select",
+        "searchSymbolParts",
+        "addSchematicPart",
+        "add_part",
     ] {
         assert!(html.contains(marker), "editor HTML missing {marker}");
     }
@@ -1412,6 +1416,25 @@ fn serve_http_editing_commands_and_library_search() {
     let (_, state_body) = http_request(port, "GET", "/api/state", None);
     let state: Value = serde_json::from_str(&state_body).unwrap();
     assert_eq!(state["drc_waivers"].as_array().unwrap().len(), 0);
+    // Add a schematic component via the HTTP command used by the Add Component panel.
+    let (st, lib_body) = http_request(port, "GET", "/api/library?limit=20&query=R_0603", None);
+    assert_eq!(st, 200);
+    let lib: Value = serde_json::from_str(&lib_body).unwrap();
+    assert_eq!(lib["ok"], true, "{lib_body}");
+    assert!(lib["parts"].as_array().unwrap().iter().any(|p| p["id"] == "R_0603"), "{lib_body}");
+    let res = post(json!({"cmd": "add_part", "part": "R_0603", "reference": "R2", "value": "4.7k", "x": 30, "y": 30}));
+    assert_eq!(res["ok"], true, "{res}");
+    assert!(res["saved"].as_str().is_some());
+    let (_, state_body) = http_request(port, "GET", "/api/state", None);
+    let state: Value = serde_json::from_str(&state_body).unwrap();
+    let r2 = state["schematic"]["symbols"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["reference"] == "R2")
+        .expect("R2 should be added to the schematic");
+    assert_eq!(r2["value"], "4.7k");
+    assert_eq!(r2["part_id"], "R_0603");
     let _ = child.kill();
     let _ = child.wait();
     let _ = std::fs::remove_dir_all(&dir);

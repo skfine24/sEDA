@@ -6,10 +6,10 @@
 
 use serde_json::{json, Value};
 use seda_cad::{
-    add_board_footprint, add_track, add_via, move_footprint, remove_footprint, remove_track,
-    remove_via, set_footprint_fields,
+    add_board_footprint, add_track, add_via, add_zone, move_footprint, remove_footprint,
+    remove_track, remove_via, set_copper_layers, set_footprint_fields, set_outline_rect,
 };
-use seda_core::{Project, Side};
+use seda_core::{Point2, Project, Side};
 use seda_library::Library;
 
 use crate::ops;
@@ -50,6 +50,16 @@ fn side_value(action: &Value) -> Result<Option<Side>, String> {
         Some(other) => Err(format!("unknown side '{other}' (top, bottom)")),
         None => Ok(None),
     }
+}
+
+fn point_value(action: &Value, project: &Project, library: &Library) -> Result<Point2, String> {
+    if let (Some(x), Some(y)) = (opt_f64(action, "x")?, opt_f64(action, "y")?) {
+        return Ok(Point2::new(x, y));
+    }
+    let spec = opt_str(action, "at")
+        .or_else(|| opt_str(action, "at_pin"))
+        .ok_or("missing point (x,y or at / at_pin)")?;
+    ops::parse_at(spec, project, library)
 }
 
 fn waiver_id(check: &str, contains: &str, reason: &str) -> String {
@@ -159,6 +169,106 @@ pub fn apply_edit_action(
                 }
             }
             Ok(res)
+        }
+        "add_part" => {
+            let part = opt_str(action, "part")
+                .or_else(|| opt_str(action, "part_id"))
+                .ok_or("missing part")?;
+            ops::add_part(
+                project,
+                library,
+                part,
+                opt_str(action, "reference").map(|s| s.to_string()),
+                opt_str(action, "value").map(|s| s.to_string()),
+                opt_str(action, "footprint")
+                    .or_else(|| opt_str(action, "footprint_id"))
+                    .map(|s| s.to_string()),
+                opt_f64(action, "x")?,
+                opt_f64(action, "y")?,
+                opt_f64(action, "rotation")?.unwrap_or(0.0),
+            )
+        }
+        "add_wire" => {
+            let points = points_from_json(action.get("points").unwrap_or(&Value::Null))?;
+            ops::add_wire(project, points)
+        }
+        "add_label" => {
+            let name = opt_str(action, "name").unwrap_or("").trim().to_string();
+            if name.is_empty() {
+                return Err("label name must not be empty".into());
+            }
+            let point = point_value(action, project, library)?;
+            let kind = ops::parse_label_kind(opt_str(action, "kind").unwrap_or("local"))?;
+            ops::add_label(project, &name, point, kind)
+        }
+        "add_junction" => {
+            let point = point_value(action, project, library)?;
+            ops::add_junction(project, point)
+        }
+        "add_nc" => {
+            let point = point_value(action, project, library)?;
+            ops::add_no_connect(project, point)
+        }
+        "add_zone" => {
+            let net = opt_str(action, "net").unwrap_or("").to_string();
+            let layers: Vec<String> = if let Some(spec) = opt_str(action, "layers") {
+                spec.split(',')
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            } else if let Some(layer) = opt_str(action, "layer") {
+                vec![layer.trim().to_string()]
+            } else {
+                return Err("missing layers (or layer)".into());
+            };
+            if layers.is_empty() {
+                return Err("layers must not be empty".into());
+            }
+            let points = points_from_json(
+                action
+                    .get("points")
+                    .or_else(|| action.get("polygon"))
+                    .unwrap_or(&Value::Null),
+            )?;
+            let id = add_zone(
+                project,
+                &net,
+                layers,
+                opt_bool(action, "keepout")?.unwrap_or(false),
+                opt_f64(action, "clearance_mm")?,
+                points,
+            )?;
+            Ok(json!({"ok": true, "type": typ, "id": id}))
+        }
+        "set_outline" => {
+            let (x0, y0, x1, y1) = if let Some(spec) = opt_str(action, "outline") {
+                let vals: Vec<f64> = spec
+                    .split(',')
+                    .map(|s| s.trim().parse::<f64>())
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|_| "outline must be 'x0,y0,x1,y1' numbers".to_string())?;
+                if vals.len() != 4 {
+                    return Err("outline must contain 4 numbers".into());
+                }
+                (vals[0], vals[1], vals[2], vals[3])
+            } else {
+                (
+                    opt_f64(action, "x0")?.ok_or("missing x0")?,
+                    opt_f64(action, "y0")?.ok_or("missing y0")?,
+                    opt_f64(action, "x1")?.ok_or("missing x1")?,
+                    opt_f64(action, "y1")?.ok_or("missing y1")?,
+                )
+            };
+            set_outline_rect(project, x0, y0, x1, y1)?;
+            Ok(json!({"ok": true, "type": typ, "outline": project.board.outline}))
+        }
+        "set_layers" => {
+            let n = action
+                .get("layers")
+                .and_then(|v| v.as_u64())
+                .ok_or("missing layers (integer)")? as usize;
+            set_copper_layers(project, n)?;
+            Ok(json!({"ok": true, "type": typ, "layers": project.board.copper_count()}))
         }
         "add_track" => {
             let net = opt_str(action, "net").ok_or("missing net")?;
@@ -283,4 +393,66 @@ pub fn apply_edit_actions(
         results.push(res);
     }
     Ok(results)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schematic_and_zone_actions_apply_and_report_errors() {
+        let lib = Library::builtin();
+        let mut project = Project::new("actions");
+        let actions = vec![
+            json!({"type": "add_part", "part": "R_0603", "reference": "R1", "value": "10k", "x": 20, "y": 30}),
+            json!({"type": "add_wire", "points": [[30, 30], [40, 30]]}),
+            json!({"type": "add_label", "name": "VCC", "x": 35, "y": 30, "kind": "power"}),
+            json!({"type": "add_junction", "x": 35, "y": 30}),
+            json!({"type": "add_nc", "x": 20, "y": 30}),
+            json!({"type": "set_outline", "x0": 0, "y0": 0, "x1": 80, "y1": 50}),
+            json!({"type": "set_layers", "layers": 4}),
+            json!({"type": "add_zone", "net": "VCC", "layer": "F.Cu", "clearance_mm": 0.25, "points": [[5, 5], [15, 5], [15, 15], [5, 15]]}),
+        ];
+        let res = apply_edit_actions(&mut project, &lib, &actions).unwrap();
+        assert_eq!(res.len(), 8);
+        assert_eq!(project.schematic.symbols.len(), 1);
+        assert_eq!(project.schematic.symbols[0].reference, "R1");
+        assert_eq!(project.schematic.symbols[0].value, "10k");
+        assert_eq!(project.schematic.wires.len(), 1);
+        assert_eq!(project.schematic.labels.len(), 1);
+        assert_eq!(project.schematic.labels[0].name, "VCC");
+        assert_eq!(project.schematic.junctions.len(), 1);
+        assert_eq!(project.schematic.no_connects.len(), 1);
+        assert_eq!(project.board.outline_bbox(), Some([0.0, 0.0, 80.0, 50.0]));
+        assert_eq!(project.board.copper_count(), 4);
+        assert_eq!(project.board.zones.len(), 1);
+        assert_eq!(project.board.zones[0].net, "VCC");
+        assert!(!project.board.zones[0].keepout);
+        // Label placed at a symbol pin by reference.
+        apply_edit_action(
+            &mut project,
+            &lib,
+            &json!({"type": "add_label", "name": "N1", "at_pin": "R1.1", "kind": "local"}),
+        )
+        .unwrap();
+        assert_eq!(project.schematic.labels.len(), 2);
+        // Keepout zone via comma-separated layers and alias 'polygon'.
+        apply_edit_action(
+            &mut project,
+            &lib,
+            &json!({"type": "add_zone", "net": "", "layers": "F.Cu,In1.Cu", "keepout": true, "polygon": "5,5;10,5;10,10;5,10"}),
+        )
+        .unwrap();
+        assert_eq!(project.board.zones.len(), 2);
+        assert!(project.board.zones[1].keepout);
+        assert_eq!(project.board.zones[1].layers, vec![0, 1]);
+        // Invalid part error includes action index and reason.
+        let err = apply_edit_actions(
+            &mut project,
+            &lib,
+            &[json!({"type": "add_part", "part": "NOPE"})],
+        )
+        .unwrap_err();
+        assert!(err.contains("action[0]") && err.contains("unknown library part"), "{err}");
+    }
 }

@@ -144,6 +144,12 @@
         <div class="row"><label>Kind</label><select id="label-kind" class="grow"><option value="power">power</option><option value="local">local</option><option value="global">global</option></select></div>
         <div class="row"><button onclick="finishWire()">Finish Wire</button><button onclick="cancelDraw()">Cancel</button></div>
         <div style="color:var(--muted);font-size:11px">Wire: click points, double-click or right-click to finish. Label: click placement point. Select: click/drag a symbol to inspect it.</div>
+        <h3>Add Component</h3>
+        <div class="row"><input id="addpart-query" class="grow" placeholder="Search: R_0603, AMS1117, LED..." onkeydown="if(event.key==='Enter'){event.preventDefault();searchSymbolParts();}"></div>
+        <div class="row"><button class="mini" onclick="searchSymbolParts()">Search</button><select id="addpart-select" class="grow"></select></div>
+        <div class="row"><input id="addpart-ref" class="grow" placeholder="Ref (auto)"><input id="addpart-value" class="grow" placeholder="Value (part name)"></div>
+        <div class="row"><input id="addpart-x" class="grow" type="number" step="5" value="60" title="X (mm)"><input id="addpart-y" class="grow" type="number" step="5" value="40" title="Y (mm)"><button class="mini primary" onclick="addSchematicPart()">Add Part</button></div>
+        <div class="ai-statusline">Adds a schematic symbol (auto reference when Ref is empty). Run Sync Board afterwards for PCB footprints.</div>
       </div>
       <div id="pcb-extra">
         <h3>Layers <button class="mini" onclick="showAllLayers()">Show all</button></h3>
@@ -260,6 +266,7 @@ let dpr = window.devicePixelRatio || 1;
 let selected = null;
 let hiddenLayers = new Set();
 let addPartsLoaded = false;
+let addSymbolPartsLoaded = false;
 
 const LAYER_COLORS = ['#e05252', '#4caf50', '#ff9800', '#ab47bc', '#26c6da', '#d4e157', '#ff7043', '#8d6e63'];
 function layerColor(name) {
@@ -291,6 +298,7 @@ function setTab(t) {
   cancelDraw();
   renderInspector();
   fitView();
+  if (t === 'sch' && !addSymbolPartsLoaded) searchSymbolParts();
 }
 function resize() {
   dpr = window.devicePixelRatio || 1;
@@ -803,6 +811,49 @@ async function addBoardFootprint() {
   if (!part) { setStatus('choose a library part first'); return; }
   if (x === null || y === null) { setStatus('X and Y must be numbers'); return; }
   await command({ cmd: 'add_footprint', part, x, y }, 'added board footprint from ' + part);
+}
+async function searchSymbolParts() {
+  const q = document.getElementById('addpart-query').value.trim();
+  const sel = document.getElementById('addpart-select');
+  try {
+    const res = await api('/api/library?limit=150&query=' + encodeURIComponent(q));
+    if (!res.ok) { setStatus('library search failed: ' + (res.error || 'error')); return; }
+    const prev = sel.value;
+    sel.innerHTML = '';
+    for (const p of res.parts || []) {
+      const o = document.createElement('option');
+      o.value = p.id;
+      o.textContent = p.id + (p.mpn ? ' · ' + p.mpn : '');
+      sel.appendChild(o);
+    }
+    if (!sel.options.length) {
+      const o = document.createElement('option');
+      o.value = ''; o.textContent = 'no matching parts';
+      sel.appendChild(o);
+    } else if (prev && Array.from(sel.options).some(o => o.value === prev)) {
+      sel.value = prev;
+    }
+    addSymbolPartsLoaded = true;
+    setStatus((res.parts || []).length + ' library part(s)');
+  } catch (e) {
+    setStatus('library search failed: ' + e);
+  }
+}
+async function addSchematicPart() {
+  const part = document.getElementById('addpart-select').value;
+  if (!part) { setStatus('choose a library part first'); return; }
+  const x = numVal('addpart-x'), y = numVal('addpart-y');
+  if (x === null || y === null) { setStatus('X and Y must be numbers'); return; }
+  const payload = { cmd: 'add_part', part, x, y };
+  const ref = document.getElementById('addpart-ref').value.trim();
+  const value = document.getElementById('addpart-value').value.trim();
+  if (ref) payload.reference = ref;
+  if (value) payload.value = value;
+  const ok = await command(payload, 'added ' + (ref || part) + ' to schematic');
+  if (ok) {
+    document.getElementById('addpart-ref').value = '';
+    document.getElementById('addpart-value').value = '';
+  }
 }
 
 // ---------------- Design rules and DRC waivers ----------------
