@@ -397,6 +397,51 @@ fn board_stats_reports_net_lengths_and_layers() {
 }
 
 #[test]
+fn zone_fill_thermal_relief_on_same_net_plated_tht_pad() {
+    let lib = Library::builtin();
+    let mut project = two_connector_project(&lib);
+    sync_board(&mut project, &lib);
+    move_footprint(&mut project, "J1", Some(10.0), Some(10.0), Some(0.0), None, None).unwrap();
+    move_footprint(&mut project, "J2", Some(30.0), Some(10.0), Some(0.0), None, None).unwrap();
+    let zone_poly = vec![
+        Point2::new(2.0, 2.0),
+        Point2::new(58.0, 2.0),
+        Point2::new(58.0, 38.0),
+        Point2::new(2.0, 38.0),
+    ];
+    add_zone(&mut project, "N1", vec!["F.Cu".into()], false, Some(0.3), zone_poly).unwrap();
+    let pads = collect_pads(&project, &lib);
+    let p1 = pads
+        .iter()
+        .find(|p| p.reference == "J1" && p.number == "1")
+        .unwrap()
+        .clone();
+    assert!(!p1.smd && p1.plated);
+    let zone = project.board.zones.iter().find(|z| z.net == "N1").unwrap().clone();
+    let step = 0.25;
+    let runs = seda_cad::zone_fill_runs(&project, &lib, &pads, 0, &zone, step).unwrap();
+    assert!(!runs.is_empty());
+    let half = step / 2.0;
+    let covered = |pt: Point2| -> bool {
+        runs.iter().any(|(y, x0, x1)| {
+            (pt.y - *y).abs() <= half + 1e-6
+                && pt.x >= x0 - half - 1e-6
+                && pt.x <= x1 + half + 1e-6
+        })
+    };
+    // Diagonal point 0.15 mm outside the 1.7 mm pad lies in the thermal clearance gap -> empty.
+    let diag = Point2::new(p1.center.x + 1.0, p1.center.y + 1.0);
+    assert!(!covered(diag), "diagonal thermal gap around J1.1 should not be filled");
+    // Points along the orthogonal spoke axes bridge the gap (spokes).
+    let axis_x = Point2::new(p1.center.x + 1.0, p1.center.y);
+    let axis_y = Point2::new(p1.center.x, p1.center.y + 1.0);
+    assert!(covered(axis_x), "horizontal thermal spoke should be filled");
+    assert!(covered(axis_y), "vertical thermal spoke should be filled");
+    // Far from the pad the pour is still solid.
+    assert!(covered(Point2::new(p1.center.x + 5.0, p1.center.y + 5.0)));
+}
+
+#[test]
 fn drc_zone_fill_connects_same_net_pads_and_reports_empty_fill() {
     let lib = Library::builtin();
     let mut project = two_connector_project(&lib);

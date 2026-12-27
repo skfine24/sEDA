@@ -49,7 +49,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   checksums, plus two upload-ready archives: `gerbers.zip` (flat Gerber/Excellon files for the
   fab) and `package.zip` (every listed file + manifest, for archiving/hand-off).
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.22`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.23`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -400,8 +400,9 @@ length-aware routing review (RF/clock/USB), layer balance checks and quick quali
 Non-plated through-hole pads (`plated: false` in library footprints) carry no copper layers,
 are exported as NPTH drills and are checked as NPTH holes. Zones are written to
 `.kicad_pcb` as unfilled KiCad zone/keepout outlines (refill in KiCad before manufacturing);
-native DRC audits the **native** scanline pour (same fill as native Gerber, solid connection,
-no thermal relief, 0.25 mm grid), not a KiCad-refilled pour. A zone whose cell count exceeds
+native DRC audits the **native** scanline pour (same fill as native Gerber: 0.25 mm grid,
+solid connection for SMD pads/tracks/vias, thermal-relief cross spokes on same-net plated
+through-hole pads), not a KiCad-refilled pour. A zone whose cell count exceeds
 the fill engine's 4M sample limit or that cannot be filled is reported as a `zone_fill` issue.
 
 ## Manufacturing package (`seda package`)
@@ -446,8 +447,14 @@ archive fields).
   `--zone-step` mm (default 0.25, range 0.05..2.0; MCP `zone_step_mm`), rows are merged into
   rectangular-aperture strokes, and samples too close to the zone boundary, board
   outline/cutouts (edge clearance), keepout polygons, or other-net pads/tracks/vias (netclass /
-  zone / design-rule clearance) are excluded. Same-net copper is joined solid (no thermal-relief
-  spokes). Report fields `zones_filled`, `zone_features`, `zone_step_mm` and a warning describe
+  zone / design-rule clearance) are excluded. Same-net SMD pads, tracks and vias connect solid
+  to the pour; **same-net plated through-hole pads get thermal relief** (build 23+): the pad is
+  surrounded by a clearance gap (zone/netclass/rules clearance) except for a cross-shaped
+  orthogonal spoke corridor (nominal spoke width 0.4 mm, margin-aware and grid-quantized) that
+  bridges the gap on all four sides. This improves solderability of THT joints in the native
+  Gerber output and in the DRC `zone_fill`/connectivity audit (which use the same fill and see
+  the spokes); SMD pads and vias remain direct connections and NPTH holes stay fully cleared.
+  Report fields `zones_filled`, `zone_features`, `zone_step_mm` and a warning describe
   the fill; a zone whose cell count exceeds 4M is skipped with a warning (use a coarser step).
   The fill engine lives in `seda-cad` (`zone_fill_runs`) and is shared with the native DRC
   `zone_fill` audit, so connectivity/coverage results match the default 0.25 mm Gerber fill.
@@ -715,12 +722,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.22, build 22)
-cargo test --workspace       # 63 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.23, build 23)
+cargo test --workspace       # 64 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 22 = `0.1.22`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 23 = `0.1.23`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -755,6 +762,14 @@ cargo test --workspace       # 63 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.23 (build 23) thermal-relief zone fill validation:** `cargo test` 64 tests pass. New
+  `seda-cad` test `zone_fill_thermal_relief_on_same_net_plated_tht_pad` builds a full-board
+  N1 F.Cu zone (clearance 0.3) with two connectors and checks 0.25 mm runs: diagonal point
+  0.15 mm outside the 1.7 mm J1.1 THT pad is empty (thermal gap), points 1.0 mm out along the
+  horizontal and vertical spoke axes are filled, and far pour remains solid. Existing DRC
+  zone-connectivity/empty-fill tests and all `seda-gerber` zone tests still pass with the
+  thermal obstacles (spokes keep zone-only nets connected). `examples/blinky board check` still
+  passes all 15 checks.
 - **v0.1.22 (build 22) schematic/zone edit actions + Web Add Component validation:** `cargo test`
   63 tests pass. New `actions.rs` unit test applies a batch of add_part (R_0603 R1 10k),
   add_wire, add_label (power VCC), add_junction, add_nc, set_outline (80x50), set_layers (4)
@@ -965,9 +980,11 @@ cargo test --workspace       # 63 tests
   solid connection, no thermal-relief spokes; max 4M samples per zone/layer) — the same engine
   as native Gerber export. Separate pour islands are tracked as distinct regions, but grid
   quantization means sub-step slivers/clearances are approximated; KiCad-refilled pours are not
-  read back. Zone and keepout outlines are exported to `.kicad_pcb` unfilled and keepouts are
-  checked natively; refill in KiCad and compare when exact pour geometry or thermal reliefs are
-  required for manufacturing sign-off. `schematic_parity` compares part id, resolved footprint
+  read back. Native fill uses a cross-spoke thermal-relief approximation on same-net plated
+  through-hole pads (0.4 mm nominal spokes, no spoke-angle/width configuration, no thermal
+  relief on SMD pads or vias), so refill in KiCad and compare when exact pour geometry or
+  thermal shapes are required for manufacturing sign-off. Zone and keepout outlines are
+  exported to `.kicad_pcb` unfilled and keepouts are checked natively. `schematic_parity` compares part id, resolved footprint
   id and value only (not pad geometry/rotation of stale board snapshots); run `board sync`
   after library footprint changes. Edge-clearance checks use polygon/segment distances to the
   outline and cutouts; `pad_annular_ring` uses the minimum pad dimension for non-circular

@@ -890,3 +890,30 @@
 - **Known limitations:** action whitelist still excludes board text, netclass editing, skills,
   routing, file/library management; Web UI schematic delete/wire/label editing remains manual;
   Add Component requires Sync Board afterwards for PCB footprints.
+
+## 2026-12-27 — Build 23 (v0.1.23): thermal-relief spokes for same-net plated THT pads in native zone fill
+
+- **Version:** `0.1.23` (build 23).
+- **Summary:**
+  - `seda-cad/zone_fill.rs`: added `ThermalCircle` / `ThermalPoly` obstacles for same-net
+    plated through-hole pads on the fill layer. They block samples within the normal clearance
+    ring (`clearance_for(net)` = zone/netclass/rules clearance) except inside an orthogonal
+    cross-shaped spoke corridor (`THERMAL_SPOKE_HALF_MM = 0.2` => nominal 0.4 mm spokes,
+    margin-aware/grid-quantized `in_spoke` check with `|dx| <= 0.2+margin || |dy| <= 0.2+margin`).
+    Same-net SMD pads, tracks and vias remain solid connections; NPTH holes stay fully cleared;
+    other-net obstacles unchanged. The removed unused `pad_net_map` dependency was dropped.
+  - Native Gerber export and DRC `zone_fill`/connectivity audit both use the updated fill, so
+    THT pads connect through spokes while zone-only connectivity and empty-fill checks still
+    pass.
+  - README/log updated; version 0.1.23; tests 64.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cad/src/zone_fill.rs`, `crates/seda-cad/tests/cad.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 64 tests pass (cad 14 incl. new thermal test + cad unit 1;
+    ai/actions unit 8; cli_flow 10; bom 3; core 5; export 8; gerber 3; kicad 2; library 3;
+    schematic 4; skills 3).
+  - `examples/blinky board check`: all 15 checks pass.
+- **Known limitations:** thermal relief applies only to same-net plated THT pads, always four
+  orthogonal spokes of nominal 0.4 mm width (grid-quantized, no per-pad angle/width or
+  thermal-gap override); SMD pads and vias remain direct solid connections; `.kicad_pcb` zones
+  stay unfilled outlines (refill in KiCad for exact thermal shapes).
