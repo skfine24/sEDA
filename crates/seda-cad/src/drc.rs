@@ -960,6 +960,119 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
         });
     }
 
+    // 7b. Dangling track endpoints (stub detection)
+    {
+        let mut items_out: Vec<String> = Vec::new();
+        let pads = collect_pads(project, library);
+        let copper_count = board.copper_count();
+        'tracks: for t in &board.tracks {
+            if t.net.trim().is_empty() {
+                continue; // graphic copper without a net is not checked
+            }
+            let segs = t.segments();
+            if segs.is_empty() {
+                continue;
+            }
+            let start = segs[0].0;
+            let end = segs[segs.len() - 1].1;
+            if dist(start, end) <= 1e-6 {
+                continue; // closed loop
+            }
+            let endpoints = [(start, 0usize), (end, segs.len() - 1)];
+            for (p, adj_idx) in endpoints {
+                let mut connected = false;
+                // Same-net pads on this layer.
+                for pad in &pads {
+                    if pad.net != t.net || !pad.layers.contains(&t.layer) {
+                        continue;
+                    }
+                    let touch = if pad.is_circle {
+                        dist(p, pad.center) <= pad.radius + t.width / 2.0 + 0.02
+                    } else if pad.polygon.len() >= 3 {
+                        point_polygon_distance(p, &pad.polygon) <= t.width / 2.0 + 0.02
+                    } else {
+                        false
+                    };
+                    if touch {
+                        connected = true;
+                        break;
+                    }
+                }
+                // Same-net vias spanning this layer.
+                if !connected {
+                    for v in &board.vias {
+                        if v.net != t.net || !v.layer_span(copper_count).contains(&t.layer) {
+                            continue;
+                        }
+                        if dist(p, Point2::new(v.x, v.y))
+                            <= v.diameter / 2.0 + t.width / 2.0 + 0.02
+                        {
+                            connected = true;
+                            break;
+                        }
+                    }
+                }
+                // Other track segments (other tracks, or non-adjacent own segments).
+                if !connected {
+                    'seg_scan: for u in &board.tracks {
+                        if u.net != t.net || u.layer != t.layer {
+                            continue;
+                        }
+                        for (si, (a, b)) in u.segments().iter().enumerate() {
+                            if u.id == t.id && si == adj_idx {
+                                continue;
+                            }
+                            if point_seg_distance(p, *a, *b)
+                                <= (t.width + u.width) / 2.0 + 0.02
+                            {
+                                connected = true;
+                                break 'seg_scan;
+                            }
+                        }
+                    }
+                }
+                // Same-net zone fill on this layer.
+                if !connected {
+                    let half = DRC_ZONE_STEP_MM / 2.0;
+                    for fill in &zone_fills {
+                        if fill.zone_net != t.net || fill.layer != t.layer {
+                            continue;
+                        }
+                        if fill.runs.iter().any(|(y, x0, x1)| {
+                            (p.y - *y).abs() <= half + 0.02
+                                && p.x >= x0 - half - 0.02
+                                && p.x <= x1 + half + 0.02
+                        }) {
+                            connected = true;
+                            break;
+                        }
+                    }
+                }
+                if !connected {
+                    let layer_name = board.layer_name(t.layer).unwrap_or("?");
+                    items_out.push(format!(
+                        "track {} (net {}) endpoint ({:.3}, {:.3}) on {} is dangling (not connected to a pad, via, track or zone fill)",
+                        t.id, t.net, p.x, p.y, layer_name
+                    ));
+                    if items_out.len() >= 40 {
+                        break 'tracks;
+                    }
+                }
+            }
+        }
+        let ok = items_out.is_empty();
+        checks.push(DrcCheck {
+            name: "dangling_tracks".into(),
+            ok,
+            detail: if ok {
+                format!("{} track(s) have no dangling endpoints", board.tracks.len())
+            } else {
+                format!("{} dangling track endpoint(s)", items_out.len())
+            },
+            items: items_out,
+        });
+    }
+
     // 8. Keepout zones: no copper primitive may overlap a keepout polygon on its layers.
     {
         let mut items_out: Vec<String> = Vec::new();

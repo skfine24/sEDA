@@ -267,6 +267,53 @@ fn drc_keepout_zone_flags_copper() {
 }
 
 #[test]
+fn drc_dangling_track_endpoints_detected() {
+    let lib = Library::builtin();
+    let mut project = two_connector_project(&lib);
+    sync_board(&mut project, &lib);
+    move_footprint(&mut project, "J1", Some(10.0), Some(10.0), Some(0.0), None, None).unwrap();
+    move_footprint(&mut project, "J2", Some(30.0), Some(10.0), Some(0.0), None, None).unwrap();
+    let pads = collect_pads(&project, &lib);
+    let p1 = pads.iter().find(|p| p.reference == "J1" && p.number == "1").unwrap().center;
+    let p2 = pads.iter().find(|p| p.reference == "J2" && p.number == "1").unwrap().center;
+    // No tracks: no dangling endpoints.
+    let d0 = run_drc(&project, &lib);
+    assert!(d0.checks.iter().find(|c| c.name == "dangling_tracks").unwrap().ok);
+    // Proper pad-to-pad track: no dangling endpoints.
+    add_track(&mut project, "N1", "F.Cu", Some(0.25), vec![p1, p2]).unwrap();
+    let d1 = run_drc(&project, &lib);
+    let dang = d1.checks.iter().find(|c| c.name == "dangling_tracks").unwrap();
+    assert!(dang.ok, "{}: {:?}", dang.detail, dang.items);
+    // Stub starting on the main track with a free end is reported.
+    add_track(
+        &mut project,
+        "N1",
+        "F.Cu",
+        Some(0.25),
+        vec![Point2::new(20.0, p1.y), Point2::new(20.0, p1.y + 4.0)],
+    )
+    .unwrap();
+    let d2 = run_drc(&project, &lib);
+    let dang = d2.checks.iter().find(|c| c.name == "dangling_tracks").unwrap();
+    assert!(!dang.ok, "{}", dang.detail);
+    assert!(dang.items.iter().any(|i| i.contains("is dangling")), "{:?}", dang.items);
+    // A branch whose both ends lie on the main track is connected at both ends.
+    project.board.tracks.clear();
+    add_track(&mut project, "N1", "F.Cu", Some(0.25), vec![p1, p2]).unwrap();
+    add_track(
+        &mut project,
+        "N1",
+        "F.Cu",
+        Some(0.25),
+        vec![Point2::new(20.0, p1.y), Point2::new(23.0, p1.y)],
+    )
+    .unwrap();
+    let d3 = run_drc(&project, &lib);
+    let dang = d3.checks.iter().find(|c| c.name == "dangling_tracks").unwrap();
+    assert!(dang.ok, "{}: {:?}", dang.detail, dang.items);
+}
+
+#[test]
 fn drc_zone_fill_connects_same_net_pads_and_reports_empty_fill() {
     let lib = Library::builtin();
     let mut project = two_connector_project(&lib);

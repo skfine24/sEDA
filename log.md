@@ -606,3 +606,27 @@
   cutouts (no arc/Bezier outline segments); pad annular ring uses min(width, height) and skips
   NPTH/SMD pads; hole-to-edge handles round drill holes only (no plated slots); outline/cutout
   intersections are checked by the outline check separately.
+
+## 2026-12-27 — Build 14 (v0.1.14): DRC dangling track endpoint check (stub detection)
+
+- **Version:** `0.1.14` (build 14).
+- **Summary:**
+  - New native DRC `dangling_tracks` check: for every track with a non-empty net (closed loops
+    and zero-length/empty-net tracks skipped), both polyline endpoints are tested for connection
+    to same-net copper on the track layer: pads (circle/polygon overlap with half track width),
+    vias spanning the layer (radius + track half width), other track segments or non-adjacent
+    own segments (copper overlap `(w1+w2)/2 + 0.02`), or a same-net zone fill run (0.25 mm fill
+    strips). Unconnected endpoints are reported with track id, net, coordinate and layer (capped
+    at 40 items); detail reports track count.
+  - README/log updated; version 0.1.14; tests 57.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cad/src/drc.rs`, `crates/seda-cad/tests/cad.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 57 tests pass (cad 12 incl. dangling endpoint test + cad unit 1;
+    core 5; ai unit 7; cli_flow 7; bom 3; export 7; gerber 3; kicad 2; library 3; schematic 4;
+    skills 3).
+  - `examples/blinky board check` (release): 15 checks all pass; `dangling_tracks` reports
+    `13 track(s) have no dangling endpoints`.
+- **Known limitations:** endpoint-only stub detection (mid-track gaps handled by clearance and
+  connectivity); no DRC waiver mechanism yet, so intentional antenna/stub traces fail the
+  check; tracks with empty net are treated as graphic copper and skipped.

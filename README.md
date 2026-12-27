@@ -42,7 +42,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   placement PDFs, 2D/3D PNGs and a `manifest.json` (`seda-package/1`) with file sizes and
   SHA-256 checksums.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.13`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.14`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -312,6 +312,11 @@ placement/rotation/side/lock; `board add-track`, `board add-via`, `board add-zon
   same-net pads/tracks/vias touching a filled pour region are unioned with that region node.
   Zone-only nets pass when a filled pour actually connects their pads; disconnected pad groups
   still fail. Detail mentions the number of zone fill layers included.
+- `dangling_tracks` — stub detection for tracks with a non-empty net: both polyline endpoints
+  must touch same-net copper on the track layer — a pad (circle/polygon overlap with half track
+  width), a via spanning the layer, another track segment (or a non-adjacent own segment), or a
+  same-net zone fill run. Unconnected endpoints are reported with track id, net, coordinate and
+  layer; closed loops, zero-length tracks and empty-net graphic copper are skipped.
 - `keepout` — copper primitives overlapping a keepout zone polygon on its layers
 - `hole_clearance` — plated/non-plated pad holes and via holes to foreign copper and
   hole-to-hole spacing against `design_rules.hole_clearance`
@@ -558,12 +563,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.13, build 13)
-cargo test --workspace       # 56 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.14, build 14)
+cargo test --workspace       # 57 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 13 = `0.1.13`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 14 = `0.1.14`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -598,6 +603,12 @@ cargo test --workspace       # 56 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.14 (build 14) dangling track endpoint DRC validation:** `cargo test` 57 tests pass.
+  `seda-cad` test `drc_dangling_track_endpoints_detected` verifies: no tracks passes; a
+  pad-to-pad N1 track passes `dangling_tracks`; a stub starting on the main track with a free
+  end fails with an `is dangling` item; a branch whose both ends lie on the main track passes
+  (T-junction overlap). `examples/blinky board check` (release) passes all 15 checks
+  (`dangling_tracks: 13 track(s) have no dangling endpoints`).
 - **v0.1.13 (build 13) DFM edge/hole/annular-ring DRC validation:** `cargo test` 56 tests pass.
   New design rule `DesignRules.hole_to_board_edge` (0.3 mm) loads with its default from older
   project JSON (`seda-core` test). `seda-cad` test `drc_board_edge_pad_hole_and_annular_ring_checks`
@@ -728,7 +739,10 @@ cargo test --workspace       # 56 tests
   after library footprint changes. Edge-clearance checks use polygon/segment distances to the
   outline and cutouts; `pad_annular_ring` uses the minimum pad dimension for non-circular
   through-hole pads and skips NPTH/SMD pads; `hole_to_board_edge` checks hole center distance to
-  the nearest outline/cutout edge minus drill radius (no plated-slot support).
+  the nearest outline/cutout edge minus drill radius (no plated-slot support). `dangling_tracks`
+  is endpoint-only (mid-track gaps are caught by clearance/connectivity) and has no waiver
+  system yet, so intentional antenna stubs would need to be removed or waived in a future
+  release; tracks with an empty net are treated as graphic copper and skipped.
 - KiCad footprint library entries are not installed, so `kicad-cli drc` reports
   `lib_footprint_issues` warnings (no errors).
 - Built-in library sourcing entries are unverified placeholders until DigiKey validation is
