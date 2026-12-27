@@ -63,6 +63,14 @@
   #inspector input[type=number] { width:72px; flex:1; min-width:0; }
   #fp-props, #sym-props { display:flex; flex-direction:column; gap:4px; }
   #inspector .row input:not([type=checkbox]), #inspector .row select { min-width:0; }
+  details#rules-box { border:1px solid var(--border); border-radius:5px; padding:6px 8px; background:#0d1117; }
+  details#rules-box summary { cursor:pointer; color:var(--muted); font-size:12px; font-weight:600; }
+  .rule-grid { display:grid; grid-template-columns: 1fr 78px; gap:3px 6px; align-items:center; margin-top:6px; }
+  .rule-grid label { color:var(--muted); font-size:11px; min-width:0; }
+  .rule-grid input { width:100%; min-width:0; }
+  .waiver-row { display:flex; gap:4px; align-items:center; font-size:11px; padding:2px 0; border-bottom:1px dashed #21262d; }
+  .waiver-row span { flex:1; min-width:0; word-break:break-word; }
+  details#rules-box h3 { margin:8px 0 4px; }
 </style>
 </head>
 <body>
@@ -149,6 +157,26 @@
           <div class="row"><button class="primary" onclick="applySymbolProps()">Apply</button><button onclick="rotateSymbol()">Rotate 90°</button><button onclick="toggleSymbolDnp()">Toggle DNP</button></div>
         </div>
       </div>
+      <details id="rules-box">
+        <summary>Design Rules &amp; Waivers</summary>
+        <div class="rule-grid" id="rule-grid">
+          <label for="rule-min-track-width">Min track width</label><input id="rule-min-track-width" type="number" step="0.01" min="0">
+          <label for="rule-min-clearance">Min clearance</label><input id="rule-min-clearance" type="number" step="0.01" min="0">
+          <label for="rule-min-via-diameter">Min via diameter</label><input id="rule-min-via-diameter" type="number" step="0.01" min="0">
+          <label for="rule-min-via-drill">Min via drill</label><input id="rule-min-via-drill" type="number" step="0.01" min="0">
+          <label for="rule-hole-clearance">Hole clearance</label><input id="rule-hole-clearance" type="number" step="0.01" min="0">
+          <label for="rule-copper-edge-clearance">Copper edge</label><input id="rule-copper-edge-clearance" type="number" step="0.01" min="0">
+          <label for="rule-min-annular-ring">Min annular ring</label><input id="rule-min-annular-ring" type="number" step="0.01" min="0">
+          <label for="rule-hole-to-board-edge">Hole to board edge</label><input id="rule-hole-to-board-edge" type="number" step="0.01" min="0">
+        </div>
+        <div class="row" style="margin-top:6px"><button class="primary mini" onclick="applyRules()">Apply Rules</button><span id="rules-msg" class="ai-statusline"></span></div>
+        <h3>DRC Waivers</h3>
+        <div id="waiver-list"></div>
+        <div class="row" style="margin-top:4px"><input id="waiver-check" class="grow" list="waiver-check-list" placeholder="check (e.g. dangling_tracks or *)"><datalist id="waiver-check-list"></datalist></div>
+        <div class="row"><input id="waiver-contains" class="grow" placeholder="item contains..."><input id="waiver-reason" class="grow" placeholder="reason (audit)"></div>
+        <div class="row"><button class="mini" onclick="addWaiver()">Add Waiver</button><span id="waiver-msg" class="ai-statusline"></span></div>
+        <div class="ai-statusline">Waived items remain visible in the DRC report under <code>waived</code>.</div>
+      </details>
       <h3>Inspect</h3>
       <pre id="info">loading...</pre>
       <h3>Check Result</h3>
@@ -272,6 +300,7 @@ async function refresh() {
   document.getElementById('counts').textContent = `${sb.symbols} symbols · ${sb.nets} nets · ${bb.footprints} fps · ${bb.tracks} tracks · ${bb.vias} vias`;
   populateControls();
   renderInspector();
+  renderRulesAndWaivers();
   updateInfo();
   draw();
   setStatus('loaded ' + state.name + ' (' + state.board.summary.layers + ' layers, ' + state.board.summary.layer_names.join(', ') + ')');
@@ -750,6 +779,99 @@ async function addBoardFootprint() {
   if (!part) { setStatus('choose a library part first'); return; }
   if (x === null || y === null) { setStatus('X and Y must be numbers'); return; }
   await command({ cmd: 'add_footprint', part, x, y }, 'added board footprint from ' + part);
+}
+
+// ---------------- Design rules and DRC waivers ----------------
+const RULE_FIELDS = [
+  ['min_track_width', 'rule-min-track-width'],
+  ['min_clearance', 'rule-min-clearance'],
+  ['min_via_diameter', 'rule-min-via-diameter'],
+  ['min_via_drill', 'rule-min-via-drill'],
+  ['hole_clearance', 'rule-hole-clearance'],
+  ['copper_edge_clearance', 'rule-copper-edge-clearance'],
+  ['min_annular_ring', 'rule-min-annular-ring'],
+  ['hole_to_board_edge', 'rule-hole-to-board-edge']
+];
+const DRC_CHECK_NAMES = [
+  '*', 'outline', 'footprints_inside_outline', 'schematic_parity', 'courtyard_overlap',
+  'track_width', 'via_size', 'pad_annular_ring', 'zone_fill', 'clearance', 'connectivity',
+  'dangling_tracks', 'keepout', 'hole_clearance', 'board_edge_clearance', 'hole_to_board_edge'
+];
+function renderRulesAndWaivers() {
+  if (!state) return;
+  const rules = (state.board && state.board.design_rules) || {};
+  for (const [key, id] of RULE_FIELDS) {
+    const el = document.getElementById(id);
+    if (el) el.value = (rules[key] != null ? rules[key] : '');
+  }
+  const dl = document.getElementById('waiver-check-list');
+  if (dl && !dl.options.length) {
+    for (const name of DRC_CHECK_NAMES) {
+      const o = document.createElement('option');
+      o.value = name;
+      dl.appendChild(o);
+    }
+  }
+  const list = document.getElementById('waiver-list');
+  if (!list) return;
+  list.innerHTML = '';
+  const ws = state.drc_waivers || [];
+  if (!ws.length) {
+    const hint = document.createElement('div');
+    hint.className = 'ai-statusline';
+    hint.textContent = 'No DRC waivers.';
+    list.appendChild(hint);
+    return;
+  }
+  for (const w of ws) {
+    const row = document.createElement('div');
+    row.className = 'waiver-row';
+    const text = document.createElement('span');
+    text.textContent = (w.id || '') + ' · ' + (w.check || '') + ' · ' + (w.contains || '') + (w.reason ? ' — ' + w.reason : '');
+    const btn = document.createElement('button');
+    btn.className = 'mini';
+    btn.textContent = 'Remove';
+    btn.addEventListener('click', () => removeWaiver(w.id));
+    row.appendChild(text);
+    row.appendChild(btn);
+    list.appendChild(row);
+  }
+}
+async function applyRules() {
+  if (!state) return;
+  const payload = { cmd: 'update_rules' };
+  for (const [key, id] of RULE_FIELDS) {
+    const el = document.getElementById(id);
+    const v = parseFloat(el ? el.value : '');
+    if (!isFinite(v) || v < 0) {
+      setStatus('rule ' + key + ' must be a finite number >= 0');
+      return;
+    }
+    payload[key] = v;
+  }
+  const ok = await command(payload, 'design rules updated');
+  const msg = document.getElementById('rules-msg');
+  if (msg) msg.textContent = ok ? 'saved' : '';
+}
+async function addWaiver() {
+  const check = document.getElementById('waiver-check').value.trim();
+  const contains = document.getElementById('waiver-contains').value.trim();
+  const reason = document.getElementById('waiver-reason').value.trim();
+  if (!check || !contains) {
+    setStatus('waiver check and item substring are required');
+    return;
+  }
+  const ok = await command({ cmd: 'waiver_add', check, contains, reason }, 'waiver added');
+  if (ok) {
+    document.getElementById('waiver-contains').value = '';
+    document.getElementById('waiver-reason').value = '';
+    const msg = document.getElementById('waiver-msg');
+    if (msg) msg.textContent = 'waiver added';
+  }
+}
+async function removeWaiver(id) {
+  if (!id) return;
+  await command({ cmd: 'waiver_remove', id }, 'waiver ' + id + ' removed');
 }
 
 // ---------------- AI assistant ----------------

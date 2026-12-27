@@ -1153,6 +1153,15 @@ fn serve_http_editing_commands_and_library_search() {
         "update_footprint",
         "update_symbol",
         "remove_footprint",
+        "rules-box",
+        "applyRules",
+        "addWaiver",
+        "removeWaiver",
+        "update_rules",
+        "waiver_add",
+        "waiver_remove",
+        "rule-hole-to-board-edge",
+        "waiver-check-list",
     ] {
         assert!(html.contains(marker), "editor HTML missing {marker}");
     }
@@ -1256,6 +1265,39 @@ fn serve_http_editing_commands_and_library_search() {
     assert_eq!(st, 200);
     let lib: Value = serde_json::from_str(&lib_body).unwrap();
     assert_eq!(lib["ok"], true, "{lib_body}");
+    // Design rules + waivers via the HTTP API (backing the sidebar editor).
+    let (_, state_body) = http_request(port, "GET", "/api/state", None);
+    let state: Value = serde_json::from_str(&state_body).unwrap();
+    assert_eq!(state["board"]["design_rules"]["hole_to_board_edge"], 0.3);
+    assert_eq!(state["drc_waivers"].as_array().unwrap().len(), 0);
+    let res = post(json!({"cmd": "update_rules", "hole_to_board_edge": 0.45, "min_annular_ring": 0.18}));
+    assert_eq!(res["ok"], true, "{res}");
+    assert_eq!(res["design_rules"]["hole_to_board_edge"], 0.45);
+    assert_eq!(res["design_rules"]["min_annular_ring"], 0.18);
+    let (_, state_body) = http_request(port, "GET", "/api/state", None);
+    let state: Value = serde_json::from_str(&state_body).unwrap();
+    assert_eq!(state["board"]["design_rules"]["hole_to_board_edge"], 0.45);
+    let res = post(json!({"cmd": "update_rules", "min_clearance": -1}));
+    assert_eq!(res["ok"], false, "{res}");
+    let res = post(json!({"cmd": "waiver_add", "check": "dangling_tracks", "contains": "track", "reason": "web test"}));
+    assert_eq!(res["ok"], true, "{res}");
+    let waiver_id = res["id"].as_str().unwrap().to_string();
+    assert!(waiver_id.starts_with("w-"), "{waiver_id}");
+    assert_eq!(res["waivers"].as_array().unwrap().len(), 1);
+    let (_, state_body) = http_request(port, "GET", "/api/state", None);
+    let state: Value = serde_json::from_str(&state_body).unwrap();
+    assert_eq!(state["drc_waivers"][0]["id"], waiver_id.as_str());
+    assert_eq!(state["drc_waivers"][0]["reason"], "web test");
+    let res = post(json!({"cmd": "waiver_add", "check": "dangling_tracks", "contains": " "}));
+    assert_eq!(res["ok"], false);
+    let res = post(json!({"cmd": "waiver_remove", "id": waiver_id}));
+    assert_eq!(res["ok"], true, "{res}");
+    assert_eq!(res["removed"], waiver_id.as_str());
+    let res = post(json!({"cmd": "waiver_remove", "id": waiver_id}));
+    assert_eq!(res["ok"], false);
+    let (_, state_body) = http_request(port, "GET", "/api/state", None);
+    let state: Value = serde_json::from_str(&state_body).unwrap();
+    assert_eq!(state["drc_waivers"].as_array().unwrap().len(), 0);
     let _ = child.kill();
     let _ = child.wait();
     let _ = std::fs::remove_dir_all(&dir);

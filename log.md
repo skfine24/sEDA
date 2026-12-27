@@ -698,3 +698,30 @@
 - **Known limitations:** archives are uncompressed stored ZIP (larger files), 32-bit sizes only
   (no ZIP64), single-level utility; `package.zip` is not itself hashed in `manifest.json` (its
   path/bytes are in command output).
+
+## 2026-12-27 — Build 17 (v0.1.17): Web UI Design Rules & DRC Waivers panel, HTTP commands
+
+- **Version:** `0.1.17` (build 17).
+- **Summary:**
+  - `serve.rs`: `/api/state` now includes `drc_waivers` (board.design_rules already present);
+    `/api/command` adds `update_rules` (validates all 8 rule fields via finite >= 0, saves),
+    `waiver_add` (`check`, `contains`, `reason`; deterministic `w-<8hex>` id, updates existing
+    id, rejects empty check/contains, saves) and `waiver_remove` (`id`, errors when missing,
+    saves).
+  - Web UI sidebar: new collapsible **Design Rules & Waivers** panel with eight numeric rule
+    inputs + Apply Rules (client-side validation + `update_rules`), waiver list (`id · check ·
+    contains — reason`) with Remove buttons, and an add form (check input + datalist of all 15
+    check names and `*`, item substring, reason, Add Waiver). `renderRulesAndWaivers()` runs
+    after every refresh/command; safe DOM textContent rendering.
+  - README/log updated; version 0.1.17; tests 59.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cli/src/serve.rs`, `crates/seda-cli/assets/editor.html`,
+  `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 59 tests pass (HTTP serve test extended for HTML markers, state
+    design_rules/drc_waivers, update_rules success + persistence + negative rejection,
+    waiver_add id/state + empty contains rejection, waiver_remove success/missing-id error;
+    plus previous suites unchanged). Editor JS `node --check` passes.
+- **Known limitations:** Web UI has no click-to-waive on DRC items (waivers are entered as
+  check + substring + reason); rules/waiver commands rely on the same server-side validation
+  as CLI/MCP.

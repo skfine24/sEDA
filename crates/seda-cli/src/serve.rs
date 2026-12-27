@@ -27,8 +27,22 @@ fn load_state(project_dir: &Path) -> Result<Value, String> {
         "schematic": schematic,
         "board": board,
         "applied_skills": ctx.project.applied_skills,
+        "drc_waivers": ctx.project.drc_waivers,
         "library_warnings": lib.warnings,
     }))
+}
+
+fn rule_value(req: &Value, key: &str) -> Result<Option<f64>, String> {
+    match req.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => {
+            let n = v.as_f64().ok_or_else(|| format!("{key} must be a number"))?;
+            if !n.is_finite() || n < 0.0 {
+                return Err(format!("{key} must be a finite non-negative number"));
+            }
+            Ok(Some(n))
+        }
+    }
 }
 
 fn points_from_json(v: &Value) -> Result<Vec<seda_core::Point2>, String> {
@@ -191,6 +205,82 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
                 let reference = req.get("reference").and_then(|v| v.as_str()).ok_or("missing reference")?;
                 seda_cad::remove_footprint(&mut ctx.project, reference)?;
                 json!({"ok": true, "removed": reference})
+            }
+            "update_rules" => {
+                let mut rules = ctx.project.design_rules.clone();
+                let mut changed = false;
+                let fields: [(&str, &mut f64); 8] = [
+                    ("min_track_width", &mut rules.min_track_width),
+                    ("min_clearance", &mut rules.min_clearance),
+                    ("min_via_diameter", &mut rules.min_via_diameter),
+                    ("min_via_drill", &mut rules.min_via_drill),
+                    ("hole_clearance", &mut rules.hole_clearance),
+                    ("copper_edge_clearance", &mut rules.copper_edge_clearance),
+                    ("min_annular_ring", &mut rules.min_annular_ring),
+                    ("hole_to_board_edge", &mut rules.hole_to_board_edge),
+                ];
+                for (key, slot) in fields {
+                    if let Some(v) = rule_value(req, key)? {
+                        *slot = v;
+                        changed = true;
+                    }
+                }
+                if changed {
+                    ctx.project.design_rules = rules;
+                }
+                json!({"ok": true, "design_rules": ctx.project.design_rules})
+            }
+            "waiver_add" => {
+                let check = req
+                    .get("check")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                let contains = req
+                    .get("contains")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                let reason = req
+                    .get("reason")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                if check.is_empty() {
+                    return Err("check must not be empty (use '*' for any check)".into());
+                }
+                if contains.is_empty() {
+                    return Err("contains must not be empty".into());
+                }
+                let id = format!(
+                    "w-{}",
+                    &seda_core::sha256_hex_str(&format!("{check}|{contains}|{reason}"))[..8]
+                );
+                if let Some(existing) = ctx.project.drc_waivers.iter_mut().find(|w| w.id == id) {
+                    existing.check = check.clone();
+                    existing.contains = contains.clone();
+                    existing.reason = reason.clone();
+                } else {
+                    ctx.project.drc_waivers.push(seda_core::DrcWaiver {
+                        id: id.clone(),
+                        check,
+                        contains,
+                        reason,
+                    });
+                }
+                json!({"ok": true, "id": id, "waivers": ctx.project.drc_waivers})
+            }
+            "waiver_remove" => {
+                let id = req.get("id").and_then(|v| v.as_str()).ok_or("missing id")?;
+                let before = ctx.project.drc_waivers.len();
+                ctx.project.drc_waivers.retain(|w| w.id != id);
+                if ctx.project.drc_waivers.len() == before {
+                    return Err(format!("DRC waiver '{id}' not found"));
+                }
+                json!({"ok": true, "removed": id, "waivers": ctx.project.drc_waivers})
             }
             "update_symbol" => {
                 let reference = req.get("reference").and_then(|v| v.as_str()).ok_or("missing reference")?;

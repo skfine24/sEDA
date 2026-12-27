@@ -43,7 +43,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   checksums, plus two upload-ready archives: `gerbers.zip` (flat Gerber/Excellon files for the
   fab) and `package.zip` (every listed file + manifest, for archiving/hand-off).
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.16`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.17`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -531,7 +531,10 @@ and are cross-platform.
   `{messages}` or `{prompt}`; add `"stream": true` for chunked SSE deltas). Each HTTP
   connection runs on its own thread so a long AI call does not block editor refreshes; project
   commands still serialize through normal save ordering per request. There is no
-  authentication: do not bind to a non-loopback host on an untrusted network.
+  authentication: do not bind to a non-loopback host on an untrusted network. `/api/state`
+  includes `board.design_rules` and `drc_waivers`; `/api/command` handles `update_rules`
+  (finite >= 0 rule values, saved), `waiver_add` (`check`, `contains`, `reason`; deterministic
+  `w-...` id, saved) and `waiver_remove` (`id`, saved) in addition to the CAD/schematic tools.
 - The editor supports schematic select/move, wire, label, junction and NC tools; PCB
   select/move footprint, track, via, rectangular zone and **delete** (click a track or via to
   remove it; `/api/command` also handles `remove_track`/`remove_via`) tools; Save, Sync Board,
@@ -556,6 +559,14 @@ and are cross-platform.
   choose a part, enter X/Y and **Add** — creates a board-only footprint (no schematic symbol,
   e.g. mounting holes) via `/api/command` `add_footprint` (wraps `seda_cad::add_board_footprint`,
   auto reference when omitted). The same library endpoint supports URL-encoded queries.
+- **Design Rules & Waivers panel** (collapsible `<details>` in the sidebar, open on demand):
+  eight numeric rule inputs (Min track width, Min clearance, Min via diameter, Min via drill,
+  Hole clearance, Copper edge, Min annular ring, Hole to board edge) with **Apply Rules**
+  (`update_rules`; negative/non-numeric input rejected client-side and server-side, saved to
+  `design_rules`); DRC waiver list showing `id · check · contains — reason` with **Remove**
+  buttons, plus an add form (check name input with datalist of all 15 check names and `*`,
+  item substring, reason, **Add Waiver**). All rows use safe textContent rendering; fields are
+  repopulated from state after every refresh/command.
 - **AI Assistant panel** (right side, toggled by **AI Chat** in the header, open by default):
   shows readiness pill (`ready · <model>` or `not configured`), settings form (Base URL, Model
   with datalist + **Load models** button, Path, API key password field, temperature, timeout,
@@ -605,12 +616,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.16, build 16)
+cargo build --release        # target/release/seda(.exe) (v0.1.17, build 17)
 cargo test --workspace       # 59 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 16 = `0.1.16`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 17 = `0.1.17`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -645,6 +656,15 @@ cargo test --workspace       # 59 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.17 (build 17) Web UI design rules / waivers validation:** `cargo test` 59 tests pass.
+  HTTP serve test checks editor HTML markers for the new panel (`rules-box`, `applyRules`,
+  `addWaiver`, `removeWaiver`, `update_rules`, `waiver_add`, `waiver_remove`,
+  `rule-hole-to-board-edge`, `waiver-check-list`), `/api/state` initial `design_rules` and
+  empty `drc_waivers`, `update_rules` updating `hole_to_board_edge` 0.45 / `min_annular_ring`
+  0.18 and persisting in state, negative rule rejection, `waiver_add` (`check: dangling_tracks`,
+  `contains: track`, `reason: web test`) returning a `w-...` id and appearing in state,
+  empty `contains` rejection, `waiver_remove` success + missing-id error, and empty list after
+  removal. Editor JS `node --check` passes.
 - **v0.1.16 (build 16) package archives validation:** `cargo test` 59 tests pass. New
   `seda-export` unit test verifies deterministic stored ZIP output, local/central/EOCD
   signatures and entry names. CLI flow `package` test checks `gerbers.zip` and `package.zip`
@@ -805,8 +825,9 @@ cargo test --workspace       # 59 tests
   the nearest outline/cutout edge minus drill radius (no plated-slot support). `dangling_tracks`
   is endpoint-only (mid-track gaps are caught by clearance/connectivity); intentional stubs
   can be suppressed with audited DRC waivers (recorded in the report `waived` list), but
-  waiver matching is substring-based rather than structured item ids, and there is no Web UI
-  waiver editor yet. Tracks with an empty net are treated as graphic copper and skipped.
+  waiver matching is substring-based rather than structured item ids (the Web UI sidebar can
+  edit rules and add/remove waivers, but has no DRC item picker yet). Tracks with an empty net
+  are treated as graphic copper and skipped.
 - KiCad footprint library entries are not installed, so `kicad-cli drc` reports
   `lib_footprint_issues` warnings (no errors).
 - Built-in library sourcing entries are unverified placeholders until DigiKey validation is
