@@ -446,3 +446,41 @@
   Web-UI only (CLI/MCP non-streaming); upstream `reasoning_content` deltas are not displayed;
   model discovery assumes `<root>/models`; browser localStorage chat history is plaintext and
   capped at 40 messages, Clear removes it.
+
+## 2026-12-27 — Build 10 (v0.1.10): Web editor property inspector, layer visibility, add/remove footprint, board set
+
+- **Version:** `0.1.10` (build 10).
+- **Summary:**
+  - `seda-cad`: added `set_footprint_fields` (trim/validate value <=120 chars, update board
+    value/MPN, mirror a new value to the matching schematic symbol unless board-only) and
+    `remove_footprint` (refuses locked footprints; schematic symbol kept).
+  - CLI: `board set REF [--value V] [--mpn M]` and `board remove-footprint REF`.
+  - MCP: `seda_board_set` (value/MPN) and `seda_board_remove_footprint` (44 tools total).
+  - HTTP API: `/api/command` adds `update_footprint` (combined move + field update + save),
+    `update_symbol` (move + value/DNP/lock; value mirrored to board footprint), `add_footprint`
+    (board-only library footprint), `remove_footprint`; `GET /api/library?query=&board=1&limit=`
+    serves board-part library search with URL decoding.
+  - Web UI: clicking a footprint/symbol with Select/Move selects and highlights it (blue
+    outline) and opens a **Properties** inspector: footprint Value/MPN/X/Y/rotation/side/lock
+    + Apply, Rotate 90°, Flip, Remove (confirm); symbol Value/X/Y/rotation/DNP/lock + Apply,
+    Rotate 90°, Toggle DNP. Selection survives refresh by reference and clears when deleted or
+    switching tabs. PCB sidebar adds **Layers** checkboxes with colour dots + Show all (hidden
+    layers skip SMD pads, tracks and zones) and **Add Board Footprint** (library search +
+    part select + X/Y + Add). `renderInspector()` keeps fields in sync after refresh.
+  - README/log updated; version 0.1.10; tests 48.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cad/src/lib.rs`, `crates/seda-cad/tests/cad.rs`, `crates/seda-cli/src/main.rs`,
+  `crates/seda-cli/src/mcp.rs`, `crates/seda-cli/src/serve.rs`,
+  `crates/seda-cli/assets/editor.html`, `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 48 tests pass (cad 8 incl. field mirror/remove lock test; CLI
+    flow 6 incl. board set CLI + serve editing/library HTTP test; ai unit 5; bom 3; core 4;
+    export 7; gerber 3; kicad 2; library 3; schematic 4; skills 3).
+  - HTTP test verifies HTML markers, `/api/library` URL-encoded search, `add_footprint`,
+    `update_footprint`, `update_symbol` with board/schematic value mirroring, locked remove
+    rejection, unlock+remove, unknown command error. MCP test checks 44 tools. Editor JS
+    `node --check` passes.
+- **Known limitations:** removing a synced footprint keeps the symbol (Sync Board re-adds it);
+  no undo/redo, schematic delete, reference rename or symbol add in the Web UI; layer
+  visibility/selection are page-memory only; `add_footprint` creates board-only footprints
+  using the part's default footprint.

@@ -1,6 +1,7 @@
 use seda_cad::{
     add_board_footprint, add_track, add_via, add_zone, collect_pads, import_spcb_plans,
-    move_footprint, run_drc, set_outline_rect, sync_board,
+    move_footprint, remove_footprint, run_drc, set_footprint_fields, set_outline_rect,
+    sync_board,
 };
 use seda_core::{LabelKind, NetLabel, Point2, Project, SchSymbol, Side};
 use seda_library::Library;
@@ -295,6 +296,41 @@ fn import_spcb_plans_updates_placement_tracks_and_vias() {
     assert_eq!(project.board.tracks[0].id, "t1");
     assert_eq!(project.board.vias[0].layers, vec![0, 1]);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn footprint_field_updates_mirror_value_and_remove_requires_unlock() {
+    let lib = Library::builtin();
+    let mut project = Project::new("fields");
+    add_symbol(&mut project, &lib, "R_0603", "R1", 25.0, 40.0);
+    sync_board(&mut project, &lib);
+    set_footprint_fields(&mut project, "R1", Some(" 4.7k "), Some("RC0603-4K7")).unwrap();
+    let fp = project.board.footprints.iter().find(|f| f.reference == "R1").unwrap();
+    assert_eq!(fp.value, "4.7k");
+    assert_eq!(fp.mpn, "RC0603-4K7");
+    let sym = project.schematic.symbols.iter().find(|s| s.reference == "R1").unwrap();
+    assert_eq!(sym.value, "4.7k");
+    assert!(set_footprint_fields(&mut project, "R1", Some("   "), None).is_err());
+    assert!(set_footprint_fields(&mut project, "NOPE", Some("x"), None).is_err());
+    // Clear MPN with an empty string.
+    set_footprint_fields(&mut project, "R1", None, Some("")).unwrap();
+    let fp = project.board.footprints.iter().find(|f| f.reference == "R1").unwrap();
+    assert_eq!(fp.mpn, "");
+    assert_eq!(fp.value, "4.7k");
+    // Locked footprints cannot be removed.
+    move_footprint(&mut project, "R1", None, None, None, None, Some(true)).unwrap();
+    let err = remove_footprint(&mut project, "R1").unwrap_err();
+    assert!(err.contains("locked"), "{err}");
+    move_footprint(&mut project, "R1", None, None, None, None, Some(false)).unwrap();
+    remove_footprint(&mut project, "R1").unwrap();
+    assert!(project.board.footprints.is_empty());
+    assert!(remove_footprint(&mut project, "R1").is_err());
+    // Schematic symbol remains after board footprint removal.
+    assert!(project.schematic.symbols.iter().any(|s| s.reference == "R1"));
+    // A fresh sync restores the footprint with the mirrored value.
+    sync_board(&mut project, &lib);
+    let fp = project.board.footprints.iter().find(|f| f.reference == "R1").unwrap();
+    assert_eq!(fp.value, "4.7k");
 }
 
 #[test]

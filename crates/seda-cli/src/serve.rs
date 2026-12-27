@@ -136,6 +136,90 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
                 )?;
                 json!({"ok": true, "reference": reference})
             }
+            "update_footprint" => {
+                let reference = req.get("reference").and_then(|v| v.as_str()).ok_or("missing reference")?;
+                let side = match req.get("side").and_then(|v| v.as_str()) {
+                    Some("bottom") => Some(seda_core::Side::Bottom),
+                    Some("top") => Some(seda_core::Side::Top),
+                    Some(other) => return Err(format!("unknown side '{other}' (top, bottom)")),
+                    None => None,
+                };
+                seda_cad::move_footprint(
+                    &mut ctx.project,
+                    reference,
+                    req.get("x").and_then(|v| v.as_f64()),
+                    req.get("y").and_then(|v| v.as_f64()),
+                    req.get("rotation").and_then(|v| v.as_f64()),
+                    side,
+                    req.get("locked").and_then(|v| v.as_bool()),
+                )?;
+                let value = req.get("value").and_then(|v| v.as_str());
+                let mpn = req.get("mpn").and_then(|v| v.as_str());
+                if value.is_some() || mpn.is_some() {
+                    seda_cad::set_footprint_fields(&mut ctx.project, reference, value, mpn)?;
+                }
+                json!({"ok": true, "reference": reference})
+            }
+            "add_footprint" => {
+                let part = req
+                    .get("part")
+                    .and_then(|v| v.as_str())
+                    .or_else(|| req.get("part_id").and_then(|v| v.as_str()))
+                    .ok_or("missing part")?;
+                let x = req.get("x").and_then(|v| v.as_f64()).ok_or("missing x")?;
+                let y = req.get("y").and_then(|v| v.as_f64()).ok_or("missing y")?;
+                let side = match req.get("side").and_then(|v| v.as_str()) {
+                    Some("bottom") => Some(seda_core::Side::Bottom),
+                    Some("top") => Some(seda_core::Side::Top),
+                    Some(other) => return Err(format!("unknown side '{other}' (top, bottom)")),
+                    None => None,
+                };
+                let reference = seda_cad::add_board_footprint(
+                    &mut ctx.project,
+                    &lib,
+                    part,
+                    req.get("reference").and_then(|v| v.as_str()),
+                    x,
+                    y,
+                    req.get("rotation").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                    side,
+                    req.get("locked").and_then(|v| v.as_bool()).unwrap_or(false),
+                )?;
+                json!({"ok": true, "reference": reference, "part_id": part, "board_only": true})
+            }
+            "remove_footprint" => {
+                let reference = req.get("reference").and_then(|v| v.as_str()).ok_or("missing reference")?;
+                seda_cad::remove_footprint(&mut ctx.project, reference)?;
+                json!({"ok": true, "removed": reference})
+            }
+            "update_symbol" => {
+                let reference = req.get("reference").and_then(|v| v.as_str()).ok_or("missing reference")?;
+                let value = req.get("value").and_then(|v| v.as_str()).map(|s| s.to_string());
+                let dnp = req.get("dnp").and_then(|v| v.as_bool());
+                let locked = req.get("locked").and_then(|v| v.as_bool());
+                ops::move_symbol(
+                    &mut ctx.project,
+                    reference,
+                    req.get("x").and_then(|v| v.as_f64()),
+                    req.get("y").and_then(|v| v.as_f64()),
+                    req.get("rotation").and_then(|v| v.as_f64()),
+                )?;
+                let res = ops::set_symbol_field(
+                    &mut ctx.project,
+                    &lib,
+                    reference,
+                    value.clone(),
+                    None,
+                    dnp,
+                    locked,
+                )?;
+                if let Some(v) = &value {
+                    if ctx.project.board.footprints.iter().any(|f| f.reference == reference) {
+                        seda_cad::set_footprint_fields(&mut ctx.project, reference, Some(v.as_str()), None)?;
+                    }
+                }
+                res
+            }
             "add_track" => {
                 let net = req.get("net").and_then(|v| v.as_str()).ok_or("missing net")?;
                 let layer = req.get("layer").and_then(|v| v.as_str()).ok_or("missing layer")?;
@@ -329,6 +413,85 @@ fn handle_ai_chat_stream(stream: &mut TcpStream, project_dir: &Path, req: &Value
     let _ = stream.flush();
 }
 
+fn url_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b'%' if i + 2 < bytes.len() => {
+                let hex = std::str::from_utf8(&bytes[i + 1..i + 3])
+                    .ok()
+                    .and_then(|h| u8::from_str_radix(h, 16).ok());
+                if let Some(b) = hex {
+                    out.push(b);
+                    i += 3;
+                } else {
+                    out.push(bytes[i]);
+                    i += 1;
+                }
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+fn query_param(qs: &str, key: &str) -> Option<String> {
+    for part in qs.split('&') {
+        let (k, v) = part.split_once('=').unwrap_or((part, ""));
+        if k == key {
+            return Some(url_decode(v));
+        }
+    }
+    None
+}
+
+fn handle_library_query(project_dir: &Path, path: &str) -> Value {
+    let qs = path.split_once('?').map(|(_, q)| q).unwrap_or("");
+    let query = query_param(qs, "query").unwrap_or_default();
+    let board_only = query_param(qs, "board")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    let limit = query_param(qs, "limit")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(100)
+        .min(500);
+    let result = (|| -> Result<Value, String> {
+        let ctx = load_project(project_dir)?;
+        let lib = load_library(&ctx)?;
+        let mut parts: Vec<Value> = Vec::new();
+        for p in lib.search(&query) {
+            if board_only && !(p.on_board && p.default_footprint().is_some()) {
+                continue;
+            }
+            let fp = p.default_footprint();
+            parts.push(json!({
+                "id": p.id,
+                "name": p.name,
+                "category": p.category,
+                "mpn": p.mpn,
+                "package": fp.map(|f| f.package.clone()).unwrap_or_default(),
+                "footprint": fp.map(|f| f.id.clone()).unwrap_or_default(),
+                "on_board": p.on_board,
+                "ref_prefix": p.ref_prefix,
+            }));
+            if parts.len() >= limit {
+                break;
+            }
+        }
+        Ok(json!({"ok": true, "total": parts.len(), "parts": parts}))
+    })();
+    result.unwrap_or_else(|e| json!({"ok": false, "error": e}))
+}
+
 fn read_http_request(stream: &mut TcpStream) -> Result<(String, String, Vec<u8>), String> {
     let mut buf: Vec<u8> = Vec::new();
     let mut tmp = [0u8; 4096];
@@ -417,6 +580,9 @@ fn handle_client(mut stream: TcpStream, project_dir: &Path) {
                 respond(&mut stream, 200, "application/json; charset=utf-8", text.as_bytes());
             }
         }
+    } else if method == "GET" && path_only == "/api/library" {
+        let res = handle_library_query(project_dir, &path);
+        respond(&mut stream, 200, "application/json; charset=utf-8", res.to_string().as_bytes());
     } else if method == "POST" && path_only == "/api/command" {
         match serde_json::from_slice::<Value>(&body) {
             Ok(req) => {

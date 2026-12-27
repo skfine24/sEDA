@@ -18,8 +18,8 @@ use serde_json::{json, Value};
 use seda_bom::{bom_to_csv, bom_to_jlc_csv, bom_to_markdown, build_bom, BomOptions};
 use seda_cad::{
     add_board_footprint, add_board_text, add_track, add_via, add_zone, board_summary,
-    import_spcb_plans, move_footprint, render_board_svg, run_drc, set_copper_layers,
-    set_outline_rect, sync_board,
+    import_spcb_plans, move_footprint, remove_footprint, render_board_svg, run_drc,
+    set_copper_layers, set_footprint_fields, set_outline_rect, sync_board,
 };
 use seda_core::{PartDef, Project};
 use seda_export::{
@@ -279,6 +279,18 @@ enum BoardCmd {
         lock: bool,
         #[arg(long)]
         unlock: bool,
+    },
+    /// Update a board footprint's value/MPN (value is mirrored to the schematic symbol).
+    Set {
+        reference: String,
+        #[arg(long)]
+        value: Option<String>,
+        #[arg(long)]
+        mpn: Option<String>,
+    },
+    /// Remove a footprint from the board (locked footprints must be unlocked first).
+    RemoveFootprint {
+        reference: String,
     },
     /// Add a board-only library footprint (no schematic symbol, e.g. mounting hole).
     AddFootprint {
@@ -1423,6 +1435,21 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             let locked = if lock { Some(true) } else if unlock { Some(false) } else { None };
             move_footprint(&mut ctx.project, &reference, x, y, rotation, side_enum, locked)?;
             result = json!({"ok": true, "reference": reference});
+        }
+        BoardCmd::Set {
+            reference,
+            value,
+            mpn,
+        } => {
+            if value.is_none() && mpn.is_none() {
+                return Err("board set requires --value and/or --mpn".into());
+            }
+            set_footprint_fields(&mut ctx.project, &reference, value.as_deref(), mpn.as_deref())?;
+            result = json!({"ok": true, "reference": reference});
+        }
+        BoardCmd::RemoveFootprint { reference } => {
+            remove_footprint(&mut ctx.project, &reference)?;
+            result = json!({"ok": true, "removed": reference});
         }
         BoardCmd::AddFootprint {
             part,

@@ -557,6 +557,8 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         "seda_board_add_track",
         "seda_board_add_zone",
         "seda_board_add_footprint",
+        "seda_board_set",
+        "seda_board_remove_footprint",
         "seda_schematic_move",
         "seda_board_check",
         "seda_route",
@@ -570,7 +572,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     ] {
         assert!(names.contains(&expected), "missing tool {expected}");
     }
-    assert_eq!(tools.len(), 42, "MCP tool count");
+    assert_eq!(tools.len(), 44, "MCP tool count");
     assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));
     assert_eq!(responses[2]["result"]["isError"], false);
     assert_eq!(responses[2]["result"]["structuredContent"]["ok"], true);
@@ -904,5 +906,219 @@ fn serve_http_health_state_and_save_command() {
     assert!(body.contains("200 OK"), "{body}");
     assert!(body.contains("sEDA"), "{body}");
     assert!(body.contains("\"ok\":true"), "{body}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn board_set_remove_footprint_and_update_fields_cli() {
+    let dir = temp_dir("boardset");
+    let project = dir.join("p");
+    let project_s = project.to_string_lossy().to_string();
+    let (code, _, err) = run(None, &["new", &project_s, "--name", "bset", "--width", "60", "--height", "40"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = run(Some(&project), &["sch", "add-part", "--part", "R_0603", "--ref", "R1", "--value", "1k"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = run(Some(&project), &["board", "sync"]);
+    assert_eq!(code, 0, "{err}");
+    // board set updates board + schematic value and MPN.
+    let (code, v, err) = run(Some(&project), &["board", "set", "R1", "--value", "4.7k", "--mpn", "TEST-MPN-1"]);
+    assert_eq!(code, 0, "{err} {v}");
+    assert_eq!(v["ok"], true);
+    let (code, bd, _) = run(Some(&project), &["board", "describe"]);
+    assert_eq!(code, 0);
+    let fp = bd["footprints"].as_array().unwrap().iter().find(|f| f["reference"] == "R1").unwrap();
+    assert_eq!(fp["value"], "4.7k");
+    assert_eq!(fp["mpn"], "TEST-MPN-1");
+    let (code, sd, _) = run(Some(&project), &["sch", "describe"]);
+    assert_eq!(code, 0);
+    let sym = sd["symbols"].as_array().unwrap().iter().find(|s| s["reference"] == "R1").unwrap();
+    assert_eq!(sym["value"], "4.7k");
+    // board set without options is a usage error.
+    let (code, _fail, _) = run(Some(&project), &["board", "set", "R1"]);
+    assert_ne!(code, 0);
+    // Add a board-only mounting hole, lock it, removal fails, unlock then remove works.
+    let (code, hole, err) = run(
+        Some(&project),
+        &["board", "add-footprint", "--part", "MountingHole_3.2mm", "--ref", "H1", "--x", "50", "--y", "30", "--lock"],
+    );
+    assert_eq!(code, 0, "{err} {hole}");
+    let (code, fail, _) = run(Some(&project), &["board", "remove-footprint", "H1"]);
+    assert_ne!(code, 0, "locked remove should fail: {fail}");
+    let (code, _, err) = run(Some(&project), &["board", "move", "H1", "--unlock"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, rem, err) = run(Some(&project), &["board", "remove-footprint", "H1"]);
+    assert_eq!(code, 0, "{err} {rem}");
+    assert_eq!(rem["removed"], "H1");
+    let (code, bd, _) = run(Some(&project), &["board", "describe"]);
+    assert_eq!(code, 0);
+    assert!(bd["footprints"].as_array().unwrap().iter().all(|f| f["reference"] != "H1"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn serve_http_editing_commands_and_library_search() {
+    let dir = temp_dir("serve-edit");
+    let project = dir.join("p");
+    let project_s = project.to_string_lossy().to_string();
+    let (code, _, err) = run(None, &["new", &project_s, "--name", "edit"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = run(Some(&project), &["sch", "add-part", "--part", "R_0603", "--ref", "R1", "--value", "1k", "--x", "30", "--y", "30"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = run(Some(&project), &["board", "sync"]);
+    assert_eq!(code, 0, "{err}");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let mut serve_cmd = Command::new(BIN);
+    strip_ai_env(&mut serve_cmd);
+    let mut child = serve_cmd
+        .args([
+            "--project",
+            &project_s,
+            "serve",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            &port.to_string(),
+            "--no-open",
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn seda serve");
+    let mut ready = false;
+    for _ in 0..60 {
+        std::thread::sleep(Duration::from_millis(100));
+        if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            ready = true;
+            break;
+        }
+    }
+    assert!(ready, "serve did not start on port {port}");
+    let post = |payload: Value| -> Value {
+        let (st, body) = http_request(port, "POST", "/api/command", Some(&payload.to_string()));
+        assert_eq!(st, 200, "command {payload}: {body}");
+        serde_json::from_str(&body).unwrap()
+    };
+    // Editor HTML contains the inspector / layers / add-footprint controls and commands.
+    let (st, html) = http_request(port, "GET", "/", None);
+    assert_eq!(st, 200);
+    for marker in [
+        "fp-props",
+        "sym-props",
+        "applyFootprintProps",
+        "applySymbolProps",
+        "renderInspector",
+        "layer-toggles",
+        "searchAddParts",
+        "addBoardFootprint",
+        "update_footprint",
+        "update_symbol",
+        "remove_footprint",
+    ] {
+        assert!(html.contains(marker), "editor HTML missing {marker}");
+    }
+    // Library search endpoint (board parts with footprints).
+    let (st, lib_body) = http_request(port, "GET", "/api/library?board=1&query=mounting&limit=10", None);
+    assert_eq!(st, 200);
+    let lib: Value = serde_json::from_str(&lib_body).unwrap();
+    assert_eq!(lib["ok"], true, "{lib_body}");
+    assert!(
+        lib["parts"].as_array().unwrap().iter().any(|p| p["id"] == "MountingHole_3.2mm"),
+        "{lib_body}"
+    );
+    // Add board-only footprint.
+    let res = post(json!({"cmd": "add_footprint", "part": "MountingHole_3.2mm", "reference": "H1", "x": 50, "y": 30}));
+    assert_eq!(res["ok"], true, "{res}");
+    assert_eq!(res["board_only"], true);
+    assert!(res["saved"].as_str().is_some());
+    // Update footprint fields + transform in one command.
+    let res = post(json!({
+        "cmd": "update_footprint", "reference": "R1", "value": "2.2k", "mpn": "MPN-XYZ",
+        "x": 12.5, "y": 14.5, "rotation": 90, "side": "bottom", "locked": true
+    }));
+    assert_eq!(res["ok"], true, "{res}");
+    let (st, state_body) = http_request(port, "GET", "/api/state", None);
+    assert_eq!(st, 200);
+    let state: Value = serde_json::from_str(&state_body).unwrap();
+    let fp = state["board"]["footprints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["reference"] == "R1")
+        .unwrap()
+        .clone();
+    assert_eq!(fp["value"], "2.2k");
+    assert_eq!(fp["mpn"], "MPN-XYZ");
+    assert_eq!(fp["x"], 12.5);
+    assert_eq!(fp["y"], 14.5);
+    assert_eq!(fp["rotation"], 90.0);
+    assert_eq!(fp["side"], "bottom");
+    assert_eq!(fp["locked"], true);
+    let sym = state["schematic"]["symbols"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["reference"] == "R1")
+        .unwrap()
+        .clone();
+    assert_eq!(sym["value"], "2.2k");
+    // Update symbol: value mirrors to the board footprint, DNP/rotation/lock applied.
+    let res = post(json!({
+        "cmd": "update_symbol", "reference": "R1", "value": "3.3k",
+        "x": 40, "y": 45, "rotation": 90, "dnp": true, "locked": false
+    }));
+    assert_eq!(res["ok"], true, "{res}");
+    let (_, state_body) = http_request(port, "GET", "/api/state", None);
+    let state: Value = serde_json::from_str(&state_body).unwrap();
+    let sym = state["schematic"]["symbols"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["reference"] == "R1")
+        .unwrap()
+        .clone();
+    assert_eq!(sym["value"], "3.3k");
+    assert_eq!(sym["x"], 40.0);
+    assert_eq!(sym["y"], 45.0);
+    assert_eq!(sym["rotation"], 90.0);
+    assert_eq!(sym["dnp"], true);
+    assert_eq!(sym["locked"], false);
+    let fp = state["board"]["footprints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["reference"] == "R1")
+        .unwrap()
+        .clone();
+    assert_eq!(fp["value"], "3.3k");
+    // Locked footprint cannot be removed.
+    let res = post(json!({"cmd": "update_footprint", "reference": "R1", "locked": true}));
+    assert_eq!(res["ok"], true, "{res}");
+    let res = post(json!({"cmd": "remove_footprint", "reference": "R1"}));
+    assert_eq!(res["ok"], false, "{res}");
+    assert!(res["error"].as_str().unwrap().contains("locked"), "{res}");
+    // Unlock and remove; board-only footprint removal works too.
+    let res = post(json!({"cmd": "update_footprint", "reference": "R1", "locked": false}));
+    assert_eq!(res["ok"], true, "{res}");
+    let res = post(json!({"cmd": "remove_footprint", "reference": "R1"}));
+    assert_eq!(res["ok"], true, "{res}");
+    assert_eq!(res["removed"], "R1");
+    let res = post(json!({"cmd": "remove_footprint", "reference": "H1"}));
+    assert_eq!(res["ok"], true, "{res}");
+    let (_, state_body) = http_request(port, "GET", "/api/state", None);
+    let state: Value = serde_json::from_str(&state_body).unwrap();
+    assert!(state["board"]["footprints"].as_array().unwrap().is_empty());
+    assert_eq!(state["schematic"]["symbols"].as_array().unwrap().len(), 1);
+    // Unknown command is reported cleanly.
+    let res = post(json!({"cmd": "no_such_cmd"}));
+    assert_eq!(res["ok"], false);
+    // URL-encoded query search.
+    let (st, lib_body) = http_request(port, "GET", "/api/library?board=1&query=tactile%20switch&limit=5", None);
+    assert_eq!(st, 200);
+    let lib: Value = serde_json::from_str(&lib_body).unwrap();
+    assert_eq!(lib["ok"], true, "{lib_body}");
+    let _ = child.kill();
+    let _ = child.wait();
     let _ = std::fs::remove_dir_all(&dir);
 }

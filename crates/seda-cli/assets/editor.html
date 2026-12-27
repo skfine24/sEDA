@@ -54,6 +54,15 @@
   #ai-input { flex:1; min-height:46px; max-height:140px; resize:vertical; background:#0d1117; }
   #ai-compose button.primary { padding:6px 12px; }
   .ai-statusline { color:var(--muted); font-size:11px; word-break:break-word; }
+  #pcb-extra h3 { display:flex; align-items:center; justify-content:space-between; }
+  #layer-toggles { display:flex; flex-direction:column; gap:3px; }
+  .layer-toggle { display:flex; align-items:center; gap:5px; color:var(--text); min-width:0; font-size:12px; cursor:pointer; }
+  .layer-toggle input, .row label.chk input, #inspector input[type=checkbox] { width:auto; margin:0; }
+  .row label.chk { min-width:auto; display:flex; align-items:center; gap:4px; color:var(--text); }
+  button.mini { font-size:11px; padding:2px 6px; }
+  #inspector input[type=number] { width:72px; flex:1; min-width:0; }
+  #fp-props, #sym-props { display:flex; flex-direction:column; gap:4px; }
+  #inspector .row input:not([type=checkbox]), #inspector .row select { min-width:0; }
 </style>
 </head>
 <body>
@@ -108,7 +117,37 @@
         <div class="row"><label>Label</label><input id="label-name" class="grow" value="VCC"></div>
         <div class="row"><label>Kind</label><select id="label-kind" class="grow"><option value="power">power</option><option value="local">local</option><option value="global">global</option></select></div>
         <div class="row"><button onclick="finishWire()">Finish Wire</button><button onclick="cancelDraw()">Cancel</button></div>
-        <div style="color:var(--muted);font-size:11px">Wire: click points, double-click or right-click to finish. Label: click placement point. Select: drag a symbol.</div>
+        <div style="color:var(--muted);font-size:11px">Wire: click points, double-click or right-click to finish. Label: click placement point. Select: click/drag a symbol to inspect it.</div>
+      </div>
+      <div id="pcb-extra">
+        <h3>Layers <button class="mini" onclick="showAllLayers()">Show all</button></h3>
+        <div id="layer-toggles"></div>
+        <h3>Add Board Footprint</h3>
+        <div class="row"><input id="addfp-query" class="grow" placeholder="Search: MountingHole, Tactile..." onkeydown="if(event.key==='Enter'){event.preventDefault();searchAddParts();}"></div>
+        <div class="row"><button class="mini" onclick="searchAddParts()">Search</button><select id="addfp-part" class="grow"></select></div>
+        <div class="row"><input id="addfp-x" class="grow" type="number" step="1" value="10" title="X (mm)"><input id="addfp-y" class="grow" type="number" step="1" value="10" title="Y (mm)"><button class="mini" onclick="addBoardFootprint()">Add</button></div>
+        <div class="ai-statusline">Adds a board-only footprint (no schematic symbol), e.g. mounting hole.</div>
+      </div>
+      <h3>Properties</h3>
+      <div id="inspector">
+        <div id="insp-empty" class="ai-statusline">Select a footprint or symbol with Select/Move.</div>
+        <div id="fp-props" style="display:none">
+          <div class="row"><span class="pill" id="fp-title"></span><span class="pill" id="fp-pkg"></span><span class="pill" id="fp-board-only" style="display:none">board-only</span></div>
+          <div class="row"><label>Value</label><input id="fp-value" class="grow"></div>
+          <div class="row"><label>MPN</label><input id="fp-mpn" class="grow"></div>
+          <div class="row"><input id="fp-x" type="number" step="0.1" title="X (mm)"><input id="fp-y" type="number" step="0.1" title="Y (mm)"><input id="fp-rot" type="number" step="15" title="Rotation (deg)"><select id="fp-side" class="grow"><option value="top">top</option><option value="bottom">bottom</option></select></div>
+          <div class="row"><label class="chk"><input type="checkbox" id="fp-lock"> locked</label><span class="grow"></span></div>
+          <div class="row"><button class="primary" onclick="applyFootprintProps()">Apply</button><button onclick="rotateFootprint()">Rotate 90°</button><button onclick="flipFootprint()">Flip</button></div>
+          <div class="row"><button onclick="deleteFootprint()">Remove</button></div>
+          <div class="ai-statusline">Value changes are mirrored to the schematic symbol and BOM.</div>
+        </div>
+        <div id="sym-props" style="display:none">
+          <div class="row"><span class="pill" id="sym-title"></span><span class="pill" id="sym-part"></span></div>
+          <div class="row"><label>Value</label><input id="sym-value" class="grow"></div>
+          <div class="row"><input id="sym-x" type="number" step="0.5" title="X (mm)"><input id="sym-y" type="number" step="0.5" title="Y (mm)"><input id="sym-rot" type="number" step="90" title="Rotation (deg)"></div>
+          <div class="row"><label class="chk"><input type="checkbox" id="sym-dnp"> DNP</label><label class="chk"><input type="checkbox" id="sym-lock"> locked</label></div>
+          <div class="row"><button class="primary" onclick="applySymbolProps()">Apply</button><button onclick="rotateSymbol()">Rotate 90°</button><button onclick="toggleSymbolDnp()">Toggle DNP</button></div>
+        </div>
       </div>
       <h3>Inspect</h3>
       <pre id="info">loading...</pre>
@@ -171,6 +210,9 @@ let pendingWire = [];
 let zoneStart = null;
 let mouseWorld = { x: 0, y: 0 };
 let dpr = window.devicePixelRatio || 1;
+let selected = null;
+let hiddenLayers = new Set();
+let addPartsLoaded = false;
 
 const LAYER_COLORS = ['#e05252', '#4caf50', '#ff9800', '#ab47bc', '#26c6da', '#d4e157', '#ff7043', '#8d6e63'];
 function layerColor(name) {
@@ -197,7 +239,10 @@ function setTab(t) {
   document.getElementById('tab-sch').classList.toggle('active', t === 'sch');
   document.getElementById('pcb-controls').style.display = t === 'pcb' ? '' : 'none';
   document.getElementById('sch-controls').style.display = t === 'sch' ? '' : 'none';
+  document.getElementById('pcb-extra').style.display = t === 'pcb' ? '' : 'none';
+  selected = null;
   cancelDraw();
+  renderInspector();
   fitView();
 }
 function resize() {
@@ -226,6 +271,7 @@ async function refresh() {
   const sb = state.schematic.stats, bb = state.board.summary;
   document.getElementById('counts').textContent = `${sb.symbols} symbols · ${sb.nets} nets · ${bb.footprints} fps · ${bb.tracks} tracks · ${bb.vias} vias`;
   populateControls();
+  renderInspector();
   updateInfo();
   draw();
   setStatus('loaded ' + state.name + ' (' + state.board.summary.layers + ' layers, ' + state.board.summary.layer_names.join(', ') + ')');
@@ -250,6 +296,28 @@ function populateControls() {
     const o = document.createElement('option'); o.value = l.name; o.textContent = l.name; layerSel.appendChild(o);
   }
   if (curLayer) layerSel.value = curLayer;
+  const lt = document.getElementById('layer-toggles');
+  if (lt) {
+    lt.innerHTML = '';
+    for (const l of state.board.layers || []) {
+      const lab = document.createElement('label');
+      lab.className = 'layer-toggle';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = !hiddenLayers.has(l.stack_index);
+      cb.addEventListener('change', () => {
+        if (cb.checked) hiddenLayers.delete(l.stack_index); else hiddenLayers.add(l.stack_index);
+        draw();
+      });
+      const dot = document.createElement('span');
+      dot.className = 'layer-dot';
+      dot.style.background = layerColor(l.name);
+      const txt = document.createElement('span');
+      txt.textContent = l.name;
+      lab.appendChild(cb); lab.appendChild(dot); lab.appendChild(txt);
+      lt.appendChild(lab);
+    }
+  }
 }
 function updateInfo() {
   if (!state) return;
@@ -311,9 +379,13 @@ function drawPcb() {
     const s = w2s({ x: fp.x, y: fp.y });
     ctx.fillStyle = '#e6edf3'; ctx.font = '11px monospace'; ctx.textAlign = 'center';
     ctx.fillText(fp.reference + (fp.locked ? ' 🔒' : ''), s.x, s.y - 4);
+    if (selected && selected.kind === 'footprint' && selected.reference === fp.reference && fp.courtyard_world && fp.courtyard_world.length >= 3) {
+      poly(fp.courtyard_world, true); ctx.strokeStyle = '#58a6ff'; ctx.lineWidth = 2.5; ctx.stroke();
+    }
   }
   // pads
   for (const p of b.pad_copper || []) {
+    if (p.smd && hiddenLayers.has((p.layers || [0])[0])) continue;
     let color = '#d4a017';
     if (p.smd) {
       const lname = (b.layers.find(l => l.stack_index === (p.layers || [0])[0]) || {}).name || 'F.Cu';
@@ -333,6 +405,7 @@ function drawPcb() {
   // tracks
   for (const tr of b.tracks || []) {
     if (!tr.points || tr.points.length < 2) continue;
+    if (hiddenLayers.has(tr.layer)) continue;
     const lname = (b.layers.find(l => l.stack_index === tr.layer) || {}).name || 'F.Cu';
     poly(tr.points, false); ctx.strokeStyle = layerColor(lname); ctx.lineWidth = Math.max(1, tr.width * t.scale); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke();
   }
@@ -345,6 +418,7 @@ function drawPcb() {
   }
   // zones (outline)
   for (const z of b.zones || []) {
+    if (z.layers && z.layers.length && z.layers.every(i => hiddenLayers.has(i))) continue;
     if (z.polygon && z.polygon.length >= 3) { poly(z.polygon, true); ctx.strokeStyle = '#f4c54266'; ctx.setLineDash([6, 4]); ctx.stroke(); ctx.setLineDash([]); }
   }
   // pending track
@@ -396,6 +470,10 @@ function drawSch() {
     ctx.fillText(sym.reference, (p0.x + p1.x) / 2, p0.y - 6);
     ctx.font = '11px monospace'; ctx.fillStyle = '#b6c2cf';
     ctx.fillText(sym.value || '', (p0.x + p1.x) / 2, (p0.y + p1.y) / 2 + 4);
+    if (selected && selected.kind === 'symbol' && selected.reference === sym.reference) {
+      ctx.strokeStyle = '#58a6ff'; ctx.lineWidth = 2.5;
+      ctx.strokeRect(p0.x - 4, p0.y - 4, (p1.x - p0.x) + 8, (p1.y - p0.y) + 8);
+    }
   }
   for (const l of s.labels || []) {
     const p = w2s(l);
@@ -512,6 +590,166 @@ async function command(payload, okMsg) {
   setStatus(okMsg || (payload.cmd + ' ok' + (res.saved ? ' (rev ' + res.saved.slice(0, 8) + ')' : '')));
   await refresh();
   return true;
+}
+
+// ---------------- Inspector, layers and board footprint library ----------------
+function round3(n) { return Math.round((Number(n) || 0) * 1000) / 1000; }
+function numVal(id) { const v = parseFloat(document.getElementById(id).value); return isFinite(v) ? v : null; }
+function selectedFootprint() {
+  if (!state || !selected || selected.kind !== 'footprint') return null;
+  return (state.board.footprints || []).find(f => f.reference === selected.reference) || null;
+}
+function selectedSymbol() {
+  if (!state || !selected || selected.kind !== 'symbol') return null;
+  return (state.schematic.symbols || []).find(s => s.reference === selected.reference) || null;
+}
+function renderInspector() {
+  const empty = document.getElementById('insp-empty');
+  const fpBox = document.getElementById('fp-props');
+  const symBox = document.getElementById('sym-props');
+  if (!empty || !fpBox || !symBox) return;
+  if (!state) {
+    empty.style.display = ''; fpBox.style.display = 'none'; symBox.style.display = 'none';
+    return;
+  }
+  let fp = null, sym = null;
+  if (selected && selected.kind === 'footprint' && tab === 'pcb') fp = selectedFootprint();
+  if (selected && selected.kind === 'symbol' && tab === 'sch') sym = selectedSymbol();
+  if (!fp && !sym) {
+    if (selected) selected = null;
+    empty.style.display = '';
+    empty.textContent = tab === 'pcb'
+      ? 'Select a footprint with Select/Move to inspect and edit it.'
+      : 'Select a symbol with Select/Move to inspect and edit it.';
+    fpBox.style.display = 'none'; symBox.style.display = 'none';
+    return;
+  }
+  empty.style.display = 'none';
+  if (fp) {
+    symBox.style.display = 'none'; fpBox.style.display = '';
+    document.getElementById('fp-title').textContent = fp.reference;
+    document.getElementById('fp-pkg').textContent = fp.package || fp.part_id || '-';
+    document.getElementById('fp-board-only').style.display = fp.board_only ? '' : 'none';
+    document.getElementById('fp-value').value = fp.value || '';
+    document.getElementById('fp-mpn').value = fp.mpn || '';
+    document.getElementById('fp-x').value = round3(fp.x);
+    document.getElementById('fp-y').value = round3(fp.y);
+    document.getElementById('fp-rot').value = round3(fp.rotation);
+    document.getElementById('fp-side').value = fp.side === 'bottom' ? 'bottom' : 'top';
+    document.getElementById('fp-lock').checked = !!fp.locked;
+  } else if (sym) {
+    fpBox.style.display = 'none'; symBox.style.display = '';
+    document.getElementById('sym-title').textContent = sym.reference;
+    document.getElementById('sym-part').textContent = sym.part_id;
+    document.getElementById('sym-value').value = sym.value || '';
+    document.getElementById('sym-x').value = round3(sym.x);
+    document.getElementById('sym-y').value = round3(sym.y);
+    document.getElementById('sym-rot').value = round3(sym.rotation);
+    document.getElementById('sym-dnp').checked = !!sym.dnp;
+    document.getElementById('sym-lock').checked = !!sym.locked;
+  }
+}
+async function applyFootprintProps() {
+  const fp = selectedFootprint();
+  if (!fp) return;
+  const x = numVal('fp-x'), y = numVal('fp-y'), rot = numVal('fp-rot');
+  if (x === null || y === null || rot === null) { setStatus('footprint X, Y and rotation must be numbers'); return; }
+  const value = document.getElementById('fp-value').value.trim();
+  if (!value) { setStatus('footprint value must not be empty'); return; }
+  await command({
+    cmd: 'update_footprint',
+    reference: fp.reference,
+    value,
+    mpn: document.getElementById('fp-mpn').value.trim(),
+    x, y, rotation: rot,
+    side: document.getElementById('fp-side').value,
+    locked: document.getElementById('fp-lock').checked
+  }, 'updated footprint ' + fp.reference);
+}
+async function rotateFootprint() {
+  const fp = selectedFootprint();
+  if (!fp) return;
+  const rot = (((Number(fp.rotation) || 0) + 90) % 360 + 360) % 360;
+  await command({ cmd: 'move_footprint', reference: fp.reference, rotation: rot }, 'rotated ' + fp.reference + ' to ' + rot + '°');
+}
+async function flipFootprint() {
+  const fp = selectedFootprint();
+  if (!fp) return;
+  const side = fp.side === 'bottom' ? 'top' : 'bottom';
+  await command({ cmd: 'move_footprint', reference: fp.reference, side }, 'moved ' + fp.reference + ' to ' + side);
+}
+async function deleteFootprint() {
+  const fp = selectedFootprint();
+  if (!fp) return;
+  const extra = fp.board_only ? '' : ' (The schematic symbol stays; board sync can re-add it.)';
+  if (!confirm('Remove ' + fp.reference + ' from the board?' + extra)) return;
+  const ok = await command({ cmd: 'remove_footprint', reference: fp.reference }, 'removed ' + fp.reference + ' from board');
+  if (ok) { selected = null; renderInspector(); }
+}
+async function applySymbolProps() {
+  const sym = selectedSymbol();
+  if (!sym) return;
+  const x = numVal('sym-x'), y = numVal('sym-y'), rot = numVal('sym-rot');
+  if (x === null || y === null || rot === null) { setStatus('symbol X, Y and rotation must be numbers'); return; }
+  await command({
+    cmd: 'update_symbol',
+    reference: sym.reference,
+    value: document.getElementById('sym-value').value.trim(),
+    x, y, rotation: rot,
+    dnp: document.getElementById('sym-dnp').checked,
+    locked: document.getElementById('sym-lock').checked
+  }, 'updated symbol ' + sym.reference);
+}
+async function rotateSymbol() {
+  const sym = selectedSymbol();
+  if (!sym) return;
+  const rot = (((Number(sym.rotation) || 0) + 90) % 360 + 360) % 360;
+  await command({ cmd: 'move_symbol', reference: sym.reference, rotation: rot }, 'rotated ' + sym.reference + ' to ' + rot + '°');
+}
+async function toggleSymbolDnp() {
+  const sym = selectedSymbol();
+  if (!sym) return;
+  await command({ cmd: 'update_symbol', reference: sym.reference, dnp: !sym.dnp }, (sym.dnp ? 'cleared DNP on ' : 'marked DNP: ') + sym.reference);
+}
+function showAllLayers() {
+  hiddenLayers.clear();
+  populateControls();
+  draw();
+  setStatus('all copper layers visible');
+}
+async function searchAddParts() {
+  const q = document.getElementById('addfp-query').value.trim();
+  const sel = document.getElementById('addfp-part');
+  try {
+    const res = await api('/api/library?board=1&limit=300&query=' + encodeURIComponent(q));
+    if (!res.ok) { setStatus('library search failed: ' + (res.error || 'error')); return; }
+    const prev = sel.value;
+    sel.innerHTML = '';
+    for (const p of res.parts || []) {
+      const o = document.createElement('option');
+      o.value = p.id;
+      o.textContent = p.id + ' · ' + (p.package || '-');
+      sel.appendChild(o);
+    }
+    if (!sel.options.length) {
+      const o = document.createElement('option');
+      o.value = ''; o.textContent = 'no matching board parts';
+      sel.appendChild(o);
+    } else if (prev && Array.from(sel.options).some(o => o.value === prev)) {
+      sel.value = prev;
+    }
+    addPartsLoaded = true;
+    setStatus((res.parts || []).length + ' board part(s)');
+  } catch (e) {
+    setStatus('library search failed: ' + e);
+  }
+}
+async function addBoardFootprint() {
+  const part = document.getElementById('addfp-part').value;
+  const x = numVal('addfp-x'), y = numVal('addfp-y');
+  if (!part) { setStatus('choose a library part first'); return; }
+  if (x === null || y === null) { setStatus('X and Y must be numbers'); return; }
+  await command({ cmd: 'add_footprint', part, x, y }, 'added board footprint from ' + part);
 }
 
 // ---------------- AI assistant ----------------
@@ -896,7 +1134,13 @@ canvas.addEventListener('mousedown', (e) => {
   if (tab === 'pcb') {
     if (tool === 'select') {
       const fp = hitFootprint(w);
-      if (fp) { drag = { kind: 'footprint', fp, startW: w, dx: 0, dy: 0, moved: false }; }
+      if (fp) {
+        selected = { kind: 'footprint', reference: fp.reference };
+        renderInspector(); draw();
+        drag = { kind: 'footprint', fp, startW: w, dx: 0, dy: 0, moved: false };
+      } else {
+        selected = null; renderInspector(); draw();
+      }
     } else if (tool === 'track') {
       w = snap(w, 0.25);
       if (e.detail >= 2) { finishTrack(); return; }
@@ -938,7 +1182,11 @@ canvas.addEventListener('mousedown', (e) => {
     if (schTool === 'select') {
       const sym = hitSymbol(w);
       if (sym) {
+        selected = { kind: 'symbol', reference: sym.reference };
+        renderInspector(); draw();
         drag = { kind: 'symbol', sym, startW: w, ox: sym.x, oy: sym.y, origBw: (sym.body_world || []).slice(), origPins: (sym.pins || []).map(q => ({ x: q.x, y: q.y })), dx: 0, dy: 0, moved: false };
+      } else {
+        selected = null; renderInspector(); draw();
       }
     } else if (schTool === 'wire') {
       if (e.detail >= 2) { finishWire(); return; }
@@ -1051,8 +1299,9 @@ window.addEventListener('keydown', (e) => {
 });
 renderAiMessages();
 loadAiConfig();
+renderInspector();
 resize();
-refresh().then(() => { fitView(); loadAiChatHistory(); });
+refresh().then(() => { fitView(); loadAiChatHistory(); if (!addPartsLoaded) searchAddParts(); });
 </script>
 </body>
 </html>

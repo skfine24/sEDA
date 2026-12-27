@@ -39,7 +39,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   placement PDFs, 2D/3D PNGs and a `manifest.json` (`seda-package/1`) with file sizes and
   SHA-256 checksums.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.9`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.10`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -147,7 +147,7 @@ blinky/
 | Library | `lib list [--query]`, `lib search <q>`, `lib show <id>`, `lib lint [--part id]`, `lib add <part.json>` |
 | Schematic | `sch describe`, `sch pins [--ref R]`, `sch add-part`, `sch connect --from A.1 --to B.2`, `sch wire --points "x,y;..."`, `sch add-label --name N --at x,y \| --at-pin R.1 --kind local\|global\|power`, `sch add-junction`, `sch add-nc`, `sch move`, `sch set`, `sch render --out file.svg`, `sch pdf --out file.pdf` (A4 landscape) |
 | Checks/derived | `erc`, `netlist`, `bom [--format json\|csv\|md\|xlsx\|jlc] [--out file] [--require-verified]` (xlsx defaults to `out/bom.xlsx`; jlc to `out/bom_jlc.csv` in MCP), `pos [--out file] [--format detailed\|jlc] [--smd-only]` (omitting `--out` prints CSV) |
-| PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf` |
+| PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board set REF [--value V] [--mpn M]` (value mirrors to the schematic symbol), `board remove-footprint REF` (locked footprints must be unlocked), `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf` |
 | Skills | `skill list`, `skill show <id>`, `skill add <file>`, `skill apply <id>`, `skill disable <id>`, `skill remove <id>`, `skill check` |
 | Routing | `route [--optimize] [--place] [--grid] [--passes] [--attempts] [--seed] [--via-cost] [--via-costs] [--net-weight NET=W] [--neck-down-width] [--auto-neck-down] [--objective] [--neck-caps] [--spcb PATH] [--drc]` |
 | Export | `gerber [--out DIR] [--zone-step MM]` (Gerber + Excellon, copper zone fill), `package [--out DIR] [--zone-step MM]` (complete manufacturing package + manifest.json), `sch render`, `board render` (SVG) |
@@ -428,9 +428,10 @@ and are cross-platform.
 ## Web editor (`seda serve`) and MCP (`seda mcp`)
 
 - `seda serve` binds loopback `127.0.0.1:8765` by default, serves the embedded single-file
-  editor and `/api/state`, `/api/command`, `/api/health`, `/api/ai/config` (GET redacted
-  summary / POST settings patch), `/api/ai/models` (GET upstream model ids), `/api/ai/chat`
-  (POST `{messages}` or `{prompt}`; add `"stream": true` for chunked SSE deltas). Each HTTP
+  editor and `/api/state`, `/api/command`, `/api/health`, `/api/library` (GET `?query=&board=1&limit=`
+  board-part library search for the Add Footprint UI), `/api/ai/config` (GET redacted summary /
+  POST settings patch), `/api/ai/models` (GET upstream model ids), `/api/ai/chat` (POST
+  `{messages}` or `{prompt}`; add `"stream": true` for chunked SSE deltas). Each HTTP
   connection runs on its own thread so a long AI call does not block editor refreshes; project
   commands still serialize through normal save ordering per request. There is no
   authentication: do not bind to a non-loopback host on an untrusted network.
@@ -440,6 +441,24 @@ and are cross-platform.
   Fit, DRC/ERC check, and a **Route (sPCB)** button that runs placement + routing + KiCad DRC in
   a subprocess and reloads the routed board. All changes go through the same typed commands and
   autosave.
+- **Properties inspector (`Select/Move` click)**: clicking a footprint on the PCB (or a symbol
+  on the schematic) highlights it and opens editable fields. PCB footprint: Value, MPN, X/Y,
+  rotation, side (top/bottom), locked; **Apply** sends one `update_footprint` command
+  (`move_footprint` + `set_footprint_fields`), plus **Rotate 90°**, **Flip**, and **Remove**
+  (confirm; locked footprints must be unlocked first — `/api/command` `remove_footprint`).
+  Value edits are mirrored to the matching schematic symbol so BOM/ERC stay consistent;
+  removing a synced footprint keeps the symbol (Sync Board can re-add it). Schematic symbol:
+  Value, X/Y, rotation, DNP, locked; **Apply** sends `update_symbol` (`move_symbol` +
+  `set_symbol_field`, value mirrored to an existing board footprint), plus **Rotate 90°** and
+  **Toggle DNP**. Selection is drawn with a blue outline and cleared by clicking empty canvas
+  or switching tabs.
+- **Layer visibility**: PCB sidebar lists every copper layer with a coloured dot and checkbox
+  (persisted in page memory); hidden layers are skipped for SMD pads, tracks and zones (vias
+  and footprint outlines stay visible). **Show all** restores every layer.
+- **Add Board Footprint**: search the embedded/project library (`/api/library?board=1`),
+  choose a part, enter X/Y and **Add** — creates a board-only footprint (no schematic symbol,
+  e.g. mounting holes) via `/api/command` `add_footprint` (wraps `seda_cad::add_board_footprint`,
+  auto reference when omitted). The same library endpoint supports URL-encoded queries.
 - **AI Assistant panel** (right side, toggled by **AI Chat** in the header, open by default):
   shows readiness pill (`ready · <model>` or `not configured`), settings form (Base URL, Model
   with datalist + **Load models** button, Path, API key password field, temperature, timeout,
@@ -462,30 +481,32 @@ and are cross-platform.
   `seda ai setup`, including `reset`/`clear_api_key`/`clear_system_prompt`), `seda_ai_ask`
   (`prompt` one-shot or `messages` history; returns `{ok, reply, model, usage}`), `seda_ai_models`
   (upstream model ids via `GET <root>/models`).
-- MCP tools (42): `seda_project_new`, `seda_project_info`, `seda_save`,
+- MCP tools (44): `seda_project_new`, `seda_project_info`, `seda_save`,
   `seda_library_search`, `seda_library_get`, `seda_schematic_describe`,
   `seda_schematic_add_part`, `seda_schematic_connect`, `seda_schematic_wire`,
   `seda_schematic_label`, `seda_schematic_add_junction`, `seda_schematic_add_nc`, `seda_erc`,
   `seda_netlist`, `seda_bom`, `seda_board_sync`, `seda_board_describe`, `seda_board_setup`,
-  `seda_board_move`, `seda_board_add_footprint`, `seda_board_add_track`, `seda_board_add_via`,
+  `seda_board_move`, `seda_board_set`, `seda_board_remove_footprint`,
+  `seda_board_add_footprint`, `seda_board_add_track`, `seda_board_add_via`,
   `seda_board_add_zone`, `seda_board_add_text`, `seda_board_remove_track`,
   `seda_board_remove_via`, `seda_board_check`,
   `seda_render`, `seda_skill_list`, `seda_skill_show`, `seda_skill_apply`, `seda_skill_add`,
   `seda_skill_check`, `seda_route`, `seda_export_gerber`, `seda_package`, `seda_ai_status`,
   `seda_ai_setup`, `seda_ai_ask`, `seda_ai_models`, plus `seda_schematic_move` and
-  `seda_schematic_set`.
+  `seda_schematic_set`. `seda_board_set` updates value/MPN (value mirrored to schematic);
+  `seda_board_remove_footprint` removes by reference with lock protection.
   Responses include `content` text and `structuredContent: {ok, output}`; tool errors set
   `isError: true` with structured `{ok:false, error}`.
 
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.9, build 9)
-cargo test --workspace       # 45 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.10, build 10)
+cargo test --workspace       # 48 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 9 = `0.1.9`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 10 = `0.1.10`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -520,6 +541,19 @@ cargo test --workspace       # 45 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.10 (build 10) Web editor inspector / layers / library-add validation:** `cargo test`
+  48 tests pass. New `seda-cad` test checks `set_footprint_fields` (value trim/mirror to
+  schematic symbol, MPN update/clear, empty value and missing ref errors) and `remove_footprint`
+  (lock protection, schematic symbol survives, fresh `sync_board` restores the footprint with
+  mirrored value). New CLI test runs `board set R1 --value 4.7k --mpn TEST-MPN-1` (board +
+  schematic describe), rejects option-less `board set`, adds a locked mounting hole, verifies
+  removal fails while locked, unlocks and removes it. New HTTP test starts `seda serve` and
+  verifies editor HTML markers (inspector/layers/library controls and commands),
+  `/api/library?board=1&query=mounting`, `add_footprint` (board-only H1), `update_footprint`
+  (value/MPN/x/y/rotation/side/lock + schematic mirror), `update_symbol` (value/x/y/rotation/
+  DNP/lock + board mirror), locked remove rejection, unlock+remove of R1 and H1, unknown command
+  error and URL-encoded query (`tactile%20switch`). MCP test asserts 44 tools including
+  `seda_board_set` and `seda_board_remove_footprint`. Editor JS checked with `node --check`.
 - **v0.1.9 (build 9) AI streaming / models / UI persistence validation:** `cargo test` 45
   tests pass. New unit test checks SSE delta extraction (delta content, null, array parts,
   legacy text, empty choices) and model URL derivation (`/v1/` -> `/v1/models`, trailing
@@ -597,8 +631,12 @@ cargo test --workspace       # 45 tests
 - Built-in library sourcing entries are unverified placeholders until DigiKey validation is
   performed.
 - Web editor is a lightweight secondary client (select/move, wire/label/junction/NC, track/via/
-  rectangular zone/delete, Route button, AI chat panel); advanced schematic editing,
-  interactive push-and-shove routing and 3D WebGL preview are future work.
+  rectangular zone/delete, Route button, AI chat panel, property inspector for footprints and
+  symbols with value/MPN/position/rotation/side/lock/DNP, layer visibility toggles, add
+  board-only library footprint, remove footprint); advanced schematic editing (delete/undo,
+  reference rename, label/wire edit), multi-select, interactive push-and-shove routing and 3D
+  WebGL preview are future work. Removing a synced footprint does not remove its schematic
+  symbol; Sync Board re-adds it. Layer visibility and selection are page-memory only.
 - Built-in AI assistant is advisory chat only: it cannot call sEDA tools or edit project files
   from the chat. The Web UI streams replies (SSE) with Stop; CLI/MCP calls are non-streaming.
   It requires an external OpenAI-compatible endpoint; no model is bundled. Model discovery

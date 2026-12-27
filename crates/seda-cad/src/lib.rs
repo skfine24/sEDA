@@ -512,6 +512,70 @@ pub fn move_footprint(
     Ok(())
 }
 
+/// Update descriptive fields of a board footprint. A new `value` is also written to the
+/// matching schematic symbol (when the footprint is not board-only) so BOM/ERC and the
+/// schematic mirror stay consistent. `mpn` may be cleared with an empty string.
+pub fn set_footprint_fields(
+    project: &mut Project,
+    reference: &str,
+    value: Option<&str>,
+    mpn: Option<&str>,
+) -> Result<(), String> {
+    let new_value = match value {
+        Some(v) => {
+            let v = v.trim();
+            if v.is_empty() {
+                return Err("value must not be empty".into());
+            }
+            if v.chars().count() > 120 {
+                return Err("value is too long (max 120 characters)".into());
+            }
+            Some(v.to_string())
+        }
+        None => None,
+    };
+    let new_mpn = mpn.map(|m| m.trim().to_string());
+    let fp = project
+        .board
+        .footprints
+        .iter_mut()
+        .find(|f| f.reference == reference)
+        .ok_or_else(|| format!("footprint '{reference}' not found on board"))?;
+    if let Some(v) = &new_value {
+        fp.value = v.clone();
+    }
+    if let Some(m) = &new_mpn {
+        fp.mpn = m.clone();
+    }
+    let board_only = fp.board_only;
+    if let Some(v) = &new_value {
+        if !board_only {
+            if let Some(sym) = project
+                .schematic
+                .symbols
+                .iter_mut()
+                .find(|s| s.reference == reference)
+            {
+                sym.value = v.clone();
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Remove a footprint from the board by reference. Locked footprints must be unlocked first.
+/// For schematic-synced footprints the symbol remains; `board sync` can add it back.
+pub fn remove_footprint(project: &mut Project, reference: &str) -> Result<(), String> {
+    let Some(fp) = project.board.footprints.iter().find(|f| f.reference == reference) else {
+        return Err(format!("footprint '{reference}' not found on board"));
+    };
+    if fp.locked {
+        return Err(format!("footprint '{reference}' is locked; unlock it first"));
+    }
+    project.board.footprints.retain(|f| f.reference != reference);
+    Ok(())
+}
+
 pub fn add_track(
     project: &mut Project,
     net: &str,

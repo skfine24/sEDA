@@ -15,8 +15,8 @@ use crate::project::{load_library, load_project, safe_stem, save_project, Projec
 use seda_bom::{bom_to_csv, bom_to_jlc_csv, build_bom, BomOptions};
 use seda_cad::{
     add_board_footprint, add_board_text, add_track, add_via, add_zone, move_footprint,
-    render_board_svg, remove_track, remove_via, run_drc, set_copper_layers, set_outline_rect,
-    sync_board,
+    remove_footprint, render_board_svg, remove_track, remove_via, run_drc, set_copper_layers,
+    set_footprint_fields, set_outline_rect, sync_board,
 };
 use seda_core::Project;
 use seda_export::{
@@ -196,6 +196,24 @@ fn tools() -> Value {
                 "rotation": {"type": "number"},
                 "side": {"type": "string", "enum": ["top", "bottom"]},
                 "locked": {"type": "boolean"}
+            }), &["reference"])
+        },
+        {
+            "name": "seda_board_set",
+            "description": "Update a board footprint's value and/or MPN. A new value is mirrored to the matching schematic symbol so BOM/ERC stay consistent.",
+            "inputSchema": schema(json!({
+                "project": project,
+                "reference": {"type": "string"},
+                "value": {"type": "string"},
+                "mpn": {"type": "string"}
+            }), &["reference"])
+        },
+        {
+            "name": "seda_board_remove_footprint",
+            "description": "Remove a footprint from the board by reference. Locked footprints must be unlocked first; schematic symbols are kept (board sync can re-add the footprint).",
+            "inputSchema": schema(json!({
+                "project": project,
+                "reference": {"type": "string"}
             }), &["reference"])
         },
         {
@@ -721,6 +739,23 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                 bool_arg(args, "locked"),
             )?;
             Ok(ok_result(finish(&mut ctx, json!({"ok": true, "reference": reference}), true)?))
+        }
+        "seda_board_set" => {
+            let (mut ctx, _) = open(args)?;
+            let reference = str_arg(args, "reference").ok_or("missing reference")?;
+            let value = str_arg(args, "value");
+            let mpn = str_arg(args, "mpn");
+            if value.is_none() && mpn.is_none() {
+                return Err("seda_board_set requires value and/or mpn".into());
+            }
+            set_footprint_fields(&mut ctx.project, &reference, value.as_deref(), mpn.as_deref())?;
+            Ok(ok_result(finish(&mut ctx, json!({"ok": true, "reference": reference}), true)?))
+        }
+        "seda_board_remove_footprint" => {
+            let (mut ctx, _) = open(args)?;
+            let reference = str_arg(args, "reference").ok_or("missing reference")?;
+            remove_footprint(&mut ctx.project, &reference)?;
+            Ok(ok_result(finish(&mut ctx, json!({"ok": true, "removed": reference}), true)?))
         }
         "seda_board_add_footprint" => {
             let (mut ctx, lib) = open(args)?;
