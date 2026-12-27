@@ -1,4 +1,4 @@
-# sEDA log
+﻿# sEDA log
 
 ## 2026-12-26 — Initial AI-first sEDA workspace (schematic, BOM, PCB CAD, skills, library, Gerber, sPCB bridge)
 
@@ -565,3 +565,44 @@
   solid connection, no thermal relief, 4M sample cap per zone/layer) and does not read back
   KiCad-refilled pours; `schematic_parity` compares part/footprint ids and value only, not
   stale pad geometry (run `board sync` after library footprint changes).
+
+## 2026-12-27 — Build 13 (v0.1.13): DFM DRC — pad/track/via-to-edge (outline + cutouts), hole-to-board-edge, pad annular ring, board rules
+
+- **Version:** `0.1.13` (build 13).
+- **Summary:**
+  - `DesignRules` (seda-core): added `hole_to_board_edge` (default 0.3 mm) with `serde(default)`
+    so older project files load unchanged.
+  - Native DRC `board_edge_clearance` rewritten for DFM: checks **copper pads** (exact circle
+    or polygon edge distance), track segments (segment-to-edge distance minus half width) and
+    vias (center distance minus radius) against the board **outline and cutout edges** using
+    `design_rules.copper_edge_clearance`. Copper outside the outline or inside a cutout is
+    reported. Detail lists copper pads, tracks and vias.
+  - New native DRC `hole_to_board_edge`: PTH/NPTH pad holes and via holes must stay
+    `design_rules.hole_to_board_edge` from outline/cutout edges (center distance minus drill
+    radius); holes outside the outline or inside a cutout are reported.
+  - New native DRC `pad_annular_ring`: plated through-hole pads must satisfy
+    `(min(width, height) - drill) / 2 >= design_rules.min_annular_ring`; NPTH and SMD pads are
+    skipped. Reports pad reference/pin, ring, pad size and drill.
+  - CLI `board rules [--min-track-width ... --min-clearance ... --min-via-diameter ...
+    --min-via-drill ... --hole-clearance ... --copper-edge-clearance ... --min-annular-ring ...
+    --hole-to-board-edge ...]`: prints current `design_rules` or updates/saves valid
+    (finite, >= 0) values.
+  - MCP `seda_board_rules`: same read/update operation (45 tools total).
+  - README/log updated; version 0.1.13; tests 56.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-core/src/model.rs`, `crates/seda-core/tests/core_basic.rs`,
+  `crates/seda-cad/src/drc.rs`, `crates/seda-cad/tests/cad.rs`,
+  `crates/seda-cli/src/main.rs`, `crates/seda-cli/src/mcp.rs`,
+  `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 56 tests pass (core 5 incl. old-JSON rule default; cad 11 + cad unit 1;
+    edge/pad/hole/annular-ring checks; ai unit 7; cli_flow 7 incl. board rules CLI + MCP
+    seda_board_rules/45 tools; bom 3; export 7; gerber 3; kicad 2; library 3; schematic 4;
+    skills 3; cad unit 1).
+  - `examples/blinky board check`: 14 checks all pass (22 copper pads, 13 tracks, 1 via meet
+    0.30 mm copper-to-edge; 3 drill holes meet 0.30 mm hole-to-edge; 2 plated THT pads meet
+    0.13 mm annular ring; parity, zone_fill, connectivity, clearance, hole clearance ok).
+- **Known limitations:** edge checks use polygon/segment distances to a polygon outline and
+  cutouts (no arc/Bezier outline segments); pad annular ring uses min(width, height) and skips
+  NPTH/SMD pads; hole-to-edge handles round drill holes only (no plated slots); outline/cutout
+  intersections are checked by the outline check separately.

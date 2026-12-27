@@ -199,6 +199,21 @@ fn tools() -> Value {
             }), &["reference"])
         },
         {
+            "name": "seda_board_rules",
+            "description": "Show or update native DRC design rules (min track width, min clearance, via diameter/drill, hole clearance, copper-to-edge clearance, min annular ring, hole-to-board-edge). Omit all rule values to read the current rules; provided values must be finite and >= 0 and are saved.",
+            "inputSchema": schema(json!({
+                "project": project,
+                "min_track_width": {"type": "number"},
+                "min_clearance": {"type": "number"},
+                "min_via_diameter": {"type": "number"},
+                "min_via_drill": {"type": "number"},
+                "hole_clearance": {"type": "number"},
+                "copper_edge_clearance": {"type": "number"},
+                "min_annular_ring": {"type": "number"},
+                "hole_to_board_edge": {"type": "number"}
+            }), &[])
+        },
+        {
             "name": "seda_board_set",
             "description": "Update a board footprint's value and/or MPN. A new value is mirrored to the matching schematic symbol so BOM/ERC stay consistent.",
             "inputSchema": schema(json!({
@@ -739,6 +754,37 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                 bool_arg(args, "locked"),
             )?;
             Ok(ok_result(finish(&mut ctx, json!({"ok": true, "reference": reference}), true)?))
+        }
+        "seda_board_rules" => {
+            let (mut ctx, _) = open(args)?;
+            let mut rules = ctx.project.design_rules.clone();
+            let mut changed = false;
+            let fields: [(&str, &mut f64); 8] = [
+                ("min_track_width", &mut rules.min_track_width),
+                ("min_clearance", &mut rules.min_clearance),
+                ("min_via_diameter", &mut rules.min_via_diameter),
+                ("min_via_drill", &mut rules.min_via_drill),
+                ("hole_clearance", &mut rules.hole_clearance),
+                ("copper_edge_clearance", &mut rules.copper_edge_clearance),
+                ("min_annular_ring", &mut rules.min_annular_ring),
+                ("hole_to_board_edge", &mut rules.hole_to_board_edge),
+            ];
+            for (key, slot) in fields {
+                if let Some(v) = num_arg(args, key) {
+                    if !v.is_finite() || v < 0.0 {
+                        return Err(format!("{key} must be a finite non-negative number"));
+                    }
+                    *slot = v;
+                    changed = true;
+                }
+            }
+            if changed {
+                ctx.project.design_rules = rules;
+                let value = json!({"ok": true, "design_rules": ctx.project.design_rules});
+                Ok(ok_result(finish(&mut ctx, value, true)?))
+            } else {
+                Ok(ok_result(json!({"ok": true, "design_rules": rules})))
+            }
         }
         "seda_board_set" => {
             let (mut ctx, _) = open(args)?;

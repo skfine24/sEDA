@@ -487,3 +487,86 @@ fn bottom_side_remaps_smd_pad_layers() {
     assert_eq!(fp.side, Side::Bottom);
     assert!(fp.pads.iter().all(|p| p.layers == vec![1]));
 }
+
+#[test]
+fn drc_board_edge_pad_hole_and_annular_ring_checks() {
+    let lib = Library::builtin();
+    let mut project = Project::new("edge");
+    add_symbol(&mut project, &lib, "R_0603", "R1", 25.0, 40.0);
+    set_outline_rect(&mut project, 0.0, 0.0, 60.0, 40.0).unwrap();
+    sync_board(&mut project, &lib);
+    move_footprint(&mut project, "R1", Some(58.5), Some(20.0), Some(0.0), None, None).unwrap();
+    let d1 = run_drc(&project, &lib);
+    let edge = d1.checks.iter().find(|c| c.name == "board_edge_clearance").unwrap();
+    assert!(!edge.ok, "SMD pad near edge should fail: {}", edge.detail);
+    assert!(
+        edge.items.iter().any(|i| i.contains("pad R1.2") && i.contains("copper-to-edge")),
+        "{:?}",
+        edge.items
+    );
+    move_footprint(&mut project, "R1", Some(30.0), Some(20.0), Some(0.0), None, None).unwrap();
+    let d2 = run_drc(&project, &lib);
+    let edge = d2.checks.iter().find(|c| c.name == "board_edge_clearance").unwrap();
+    assert!(edge.ok, "{}: {:?}", edge.detail, edge.items);
+    // Track fully inside a cutout is reported.
+    project.board.cutouts = vec![vec![
+        Point2::new(40.0, 15.0),
+        Point2::new(45.0, 15.0),
+        Point2::new(45.0, 25.0),
+        Point2::new(40.0, 25.0),
+    ]];
+    add_track(
+        &mut project,
+        "N",
+        "F.Cu",
+        Some(0.25),
+        vec![Point2::new(42.0, 20.0), Point2::new(42.5, 20.0)],
+    )
+    .unwrap();
+    let d3 = run_drc(&project, &lib);
+    let edge = d3.checks.iter().find(|c| c.name == "board_edge_clearance").unwrap();
+    assert!(!edge.ok, "track inside cutout should fail: {}", edge.detail);
+    assert!(
+        edge.items.iter().any(|i| i.contains("inside a cutout")),
+        "{:?}",
+        edge.items
+    );
+    project.board.tracks.clear();
+    // NPTH mounting hole too close to the board edge fails hole_to_board_edge.
+    add_board_footprint(&mut project, &lib, "MountingHole_3.2mm", Some("H1"), 1.5, 20.0, 0.0, None, false).unwrap();
+    let d4 = run_drc(&project, &lib);
+    let hedge = d4.checks.iter().find(|c| c.name == "hole_to_board_edge").unwrap();
+    assert!(!hedge.ok, "mounting hole near edge should fail: {}", hedge.detail);
+    assert!(
+        hedge.items.iter().any(|i| i.contains("H1") && i.contains("hole-to-edge")),
+        "{:?}",
+        hedge.items
+    );
+    // Moving the hole inside clears hole_to_board_edge.
+    move_footprint(&mut project, "H1", Some(15.0), Some(20.0), None, None, None).unwrap();
+    let d5 = run_drc(&project, &lib);
+    let hedge = d5.checks.iter().find(|c| c.name == "hole_to_board_edge").unwrap();
+    assert!(hedge.ok, "{}: {:?}", hedge.detail, hedge.items);
+    project.board.cutouts.clear();
+    // Pad annular ring: reduce a THT pad ring below min_annular_ring (0.13 mm).
+    let mut p = Project::new("padring");
+    set_outline_rect(&mut p, 0.0, 0.0, 60.0, 40.0).unwrap();
+    add_symbol(&mut p, &lib, "Conn_01x02", "J1", 25.0, 40.0);
+    sync_board(&mut p, &lib);
+    let d0 = run_drc(&p, &lib);
+    let ring0 = d0.checks.iter().find(|c| c.name == "pad_annular_ring").unwrap();
+    assert!(ring0.ok, "{}: {:?}", ring0.detail, ring0.items);
+    let j1 = p.board.footprints.iter_mut().find(|f| f.reference == "J1").unwrap();
+    let pad = j1.pads.iter_mut().find(|pd| pd.number == "1").unwrap();
+    pad.width = 0.9;
+    pad.height = 0.9;
+    pad.drill_mm = 0.8;
+    let d1 = run_drc(&p, &lib);
+    let ring1 = d1.checks.iter().find(|c| c.name == "pad_annular_ring").unwrap();
+    assert!(!ring1.ok, "{}", ring1.detail);
+    assert!(
+        ring1.items.iter().any(|i| i.contains("J1.1") && i.contains("annular ring")),
+        "{:?}",
+        ring1.items
+    );
+}

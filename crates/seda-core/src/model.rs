@@ -905,6 +905,10 @@ impl Default for NetClass {
     }
 }
 
+fn default_hole_to_board_edge() -> f64 {
+    0.3
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DesignRules {
     pub min_track_width: f64,
@@ -914,6 +918,10 @@ pub struct DesignRules {
     pub hole_clearance: f64,
     pub copper_edge_clearance: f64,
     pub min_annular_ring: f64,
+    /// Minimum distance from any drill hole edge (PTH/NPTH pad holes, via holes) to the board
+    /// outline or cutout edges. Older project files without this field load with 0.3 mm.
+    #[serde(default = "default_hole_to_board_edge")]
+    pub hole_to_board_edge: f64,
 }
 
 impl Default for DesignRules {
@@ -926,6 +934,7 @@ impl Default for DesignRules {
             hole_clearance: 0.25,
             copper_edge_clearance: 0.3,
             min_annular_ring: 0.13,
+            hole_to_board_edge: default_hole_to_board_edge(),
         }
     }
 }

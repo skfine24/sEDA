@@ -280,6 +280,25 @@ enum BoardCmd {
         #[arg(long)]
         unlock: bool,
     },
+    /// Show or update native DRC design rules.
+    Rules {
+        #[arg(long)]
+        min_track_width: Option<f64>,
+        #[arg(long)]
+        min_clearance: Option<f64>,
+        #[arg(long)]
+        min_via_diameter: Option<f64>,
+        #[arg(long)]
+        min_via_drill: Option<f64>,
+        #[arg(long)]
+        hole_clearance: Option<f64>,
+        #[arg(long)]
+        copper_edge_clearance: Option<f64>,
+        #[arg(long)]
+        min_annular_ring: Option<f64>,
+        #[arg(long)]
+        hole_to_board_edge: Option<f64>,
+    },
     /// Update a board footprint's value/MPN (value is mirrored to the schematic symbol).
     Set {
         reference: String,
@@ -1366,6 +1385,19 @@ fn cmd_pos(project_path: &Path, args: PosArgs) -> Result<i32, String> {
 // Board
 // ---------------------------------------------------------------------------
 
+fn set_rule_value(name: &str, val: Option<f64>, slot: &mut f64) -> Result<bool, String> {
+    match val {
+        Some(v) => {
+            if !v.is_finite() || v < 0.0 {
+                return Err(format!("{name} must be a finite non-negative number"));
+            }
+            *slot = v;
+            Ok(true)
+        }
+        None => Ok(false),
+    }
+}
+
 fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32, String> {
     let mut ctx = load_project(project_path)?;
     let library = load_library(&ctx)?;
@@ -1435,6 +1467,37 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             let locked = if lock { Some(true) } else if unlock { Some(false) } else { None };
             move_footprint(&mut ctx.project, &reference, x, y, rotation, side_enum, locked)?;
             result = json!({"ok": true, "reference": reference});
+        }
+        BoardCmd::Rules {
+            min_track_width,
+            min_clearance,
+            min_via_diameter,
+            min_via_drill,
+            hole_clearance,
+            copper_edge_clearance,
+            min_annular_ring,
+            hole_to_board_edge,
+        } => {
+            let mut rules = ctx.project.design_rules.clone();
+            let mut changed = false;
+            changed |= set_rule_value("--min-track-width", min_track_width, &mut rules.min_track_width)?;
+            changed |= set_rule_value("--min-clearance", min_clearance, &mut rules.min_clearance)?;
+            changed |= set_rule_value("--min-via-diameter", min_via_diameter, &mut rules.min_via_diameter)?;
+            changed |= set_rule_value("--min-via-drill", min_via_drill, &mut rules.min_via_drill)?;
+            changed |= set_rule_value("--hole-clearance", hole_clearance, &mut rules.hole_clearance)?;
+            changed |= set_rule_value(
+                "--copper-edge-clearance",
+                copper_edge_clearance,
+                &mut rules.copper_edge_clearance,
+            )?;
+            changed |= set_rule_value("--min-annular-ring", min_annular_ring, &mut rules.min_annular_ring)?;
+            changed |= set_rule_value("--hole-to-board-edge", hole_to_board_edge, &mut rules.hole_to_board_edge)?;
+            if !changed {
+                print_json(&json!({"ok": true, "design_rules": rules}))?;
+                return Ok(0);
+            }
+            ctx.project.design_rules = rules;
+            result = json!({"ok": true, "design_rules": ctx.project.design_rules});
         }
         BoardCmd::Set {
             reference,

@@ -42,7 +42,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   placement PDFs, 2D/3D PNGs and a `manifest.json` (`seda-package/1`) with file sizes and
   SHA-256 checksums.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.12`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.13`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -150,7 +150,7 @@ blinky/
 | Library | `lib list [--query]`, `lib search <q>`, `lib show <id>`, `lib lint [--part id]`, `lib add <part.json>` |
 | Schematic | `sch describe`, `sch pins [--ref R]`, `sch add-part`, `sch connect --from A.1 --to B.2`, `sch wire --points "x,y;..."`, `sch add-label --name N --at x,y \| --at-pin R.1 --kind local\|global\|power`, `sch add-junction`, `sch add-nc`, `sch move`, `sch set`, `sch render --out file.svg`, `sch pdf --out file.pdf` (A4 landscape) |
 | Checks/derived | `erc`, `netlist`, `bom [--format json\|csv\|md\|xlsx\|jlc] [--out file] [--require-verified]` (xlsx defaults to `out/bom.xlsx`; jlc to `out/bom_jlc.csv` in MCP), `pos [--out file] [--format detailed\|jlc] [--smd-only]` (omitting `--out` prints CSV) |
-| PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board set REF [--value V] [--mpn M]` (value mirrors to the schematic symbol), `board remove-footprint REF` (locked footprints must be unlocked), `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf` |
+| PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board rules [--min-track-width M] [--min-clearance M] [--min-via-diameter M] [--min-via-drill M] [--hole-clearance M] [--copper-edge-clearance M] [--min-annular-ring M] [--hole-to-board-edge M]` (show/update DRC rules), `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board set REF [--value V] [--mpn M]` (value mirrors to the schematic symbol), `board remove-footprint REF` (locked footprints must be unlocked), `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf` |
 | Skills | `skill list`, `skill show <id>`, `skill add <file>`, `skill apply <id>`, `skill disable <id>`, `skill remove <id>`, `skill check` |
 | Routing | `route [--optimize] [--place] [--grid] [--passes] [--attempts] [--seed] [--via-cost] [--via-costs] [--net-weight NET=W] [--neck-down-width] [--auto-neck-down] [--objective] [--neck-caps] [--spcb PATH] [--drc]` |
 | Export | `gerber [--out DIR] [--zone-step MM]` (Gerber + Excellon, copper zone fill), `package [--out DIR] [--zone-step MM]` (complete manufacturing package + manifest.json), `sch render`, `board render` (SVG) |
@@ -297,6 +297,8 @@ placement/rotation/side/lock; `board add-track`, `board add-via`, `board add-zon
   schematic/board references and unknown library parts. Board-only footprints are ignored.
 - `track_width` — minimum width rule (+ warning when narrower than netclass width)
 - `via_size` — diameter/drill/annular-ring rules
+- `pad_annular_ring` — plated through-hole pads: `(min(width, height) - drill) / 2` must be at
+  least `design_rules.min_annular_ring` (default 0.13 mm; NPTH/SMD pads skipped)
 - `clearance` — copper-to-copper clearance between different nets on shared layers (pads,
   track segments, vias; netclass clearance and design-rule floor)
 - `zone_fill` — copper zone fill audit using the same scanline fill engine as native Gerber
@@ -313,7 +315,20 @@ placement/rotation/side/lock; `board add-track`, `board add-via`, `board add-zon
 - `keepout` — copper primitives overlapping a keepout zone polygon on its layers
 - `hole_clearance` — plated/non-plated pad holes and via holes to foreign copper and
   hole-to-hole spacing against `design_rules.hole_clearance`
-- `board_edge_clearance` — track/via copper to outline edge; copper outside outline
+- `board_edge_clearance` — copper pads (SMD + THT), track segments and vias vs **outline and
+  cutout edges** against `design_rules.copper_edge_clearance` (default 0.3 mm); copper outside
+  the outline or inside a cutout is reported. Pads use exact polygon/circle edge distance,
+  tracks use segment-to-edge distance minus half width, vias use center distance minus radius.
+- `hole_to_board_edge` — every drill hole (PTH/NPTH pad holes, via holes) keeps
+  `design_rules.hole_to_board_edge` (default 0.3 mm) from outline and cutout edges; holes
+  outside the outline or inside a cutout are reported.
+
+DRC rules can be inspected or tuned without editing JSON by hand:
+`seda --project <dir> board rules` prints `design_rules`; pass any of `--min-track-width`,
+`--min-clearance`, `--min-via-diameter`, `--min-via-drill`, `--hole-clearance`,
+`--copper-edge-clearance`, `--min-annular-ring`, `--hole-to-board-edge` to update and save
+(negative/non-finite values rejected). MCP `seda_board_rules` exposes the same read/update
+operation; older project files without `hole_to_board_edge` load with the 0.3 mm default.
 
 Non-plated through-hole pads (`plated: false` in library footprints) carry no copper layers,
 are exported as NPTH drills and are checked as NPTH holes. Zones are written to
@@ -522,12 +537,12 @@ and are cross-platform.
   (`prompt` one-shot or `messages` history; returns `{ok, reply, model, usage, tools_used?}` and
   can call the read-only project tools), `seda_ai_models` (upstream model ids via
   `GET <root>/models`).
-- MCP tools (44): `seda_project_new`, `seda_project_info`, `seda_save`,
+- MCP tools (45): `seda_project_new`, `seda_project_info`, `seda_save`,
   `seda_library_search`, `seda_library_get`, `seda_schematic_describe`,
   `seda_schematic_add_part`, `seda_schematic_connect`, `seda_schematic_wire`,
   `seda_schematic_label`, `seda_schematic_add_junction`, `seda_schematic_add_nc`, `seda_erc`,
   `seda_netlist`, `seda_bom`, `seda_board_sync`, `seda_board_describe`, `seda_board_setup`,
-  `seda_board_move`, `seda_board_set`, `seda_board_remove_footprint`,
+  `seda_board_move`, `seda_board_set`, `seda_board_rules`, `seda_board_remove_footprint`,
   `seda_board_add_footprint`, `seda_board_add_track`, `seda_board_add_via`,
   `seda_board_add_zone`, `seda_board_add_text`, `seda_board_remove_track`,
   `seda_board_remove_via`, `seda_board_check`,
@@ -535,6 +550,7 @@ and are cross-platform.
   `seda_skill_check`, `seda_route`, `seda_export_gerber`, `seda_package`, `seda_ai_status`,
   `seda_ai_setup`, `seda_ai_ask`, `seda_ai_models`, plus `seda_schematic_move` and
   `seda_schematic_set`. `seda_board_set` updates value/MPN (value mirrored to schematic);
+  `seda_board_rules` reads or updates DRC design rules (values >= 0, saved when changed);
   `seda_board_remove_footprint` removes by reference with lock protection.
   Responses include `content` text and `structuredContent: {ok, output}`; tool errors set
   `isError: true` with structured `{ok:false, error}`.
@@ -542,12 +558,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.12, build 12)
-cargo test --workspace       # 53 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.13, build 13)
+cargo test --workspace       # 56 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 12 = `0.1.12`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 13 = `0.1.13`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -582,6 +598,20 @@ cargo test --workspace       # 53 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.13 (build 13) DFM edge/hole/annular-ring DRC validation:** `cargo test` 56 tests pass.
+  New design rule `DesignRules.hole_to_board_edge` (0.3 mm) loads with its default from older
+  project JSON (`seda-core` test). `seda-cad` test `drc_board_edge_pad_hole_and_annular_ring_checks`
+  verifies: R_0603 SMD pad placed 0.25 mm from the edge fails `board_edge_clearance` with
+  `pad R1.2 copper-to-edge ... < required 0.300 mm`, moving it inside passes; a track fully
+  inside a cutout is reported as `inside a cutout`; a `MountingHole_3.2mm` NPTH at x=1.5 mm
+  fails `hole_to_board_edge` with `hole H1: hole-to-edge ...`, moving it to x=15 passes;
+  reducing a `Conn_01x02` pad to 0.9×0.9 mm with 0.8 mm drill (ring 0.05 mm) fails
+  `pad_annular_ring` with `J1.1 ... annular ring`. CLI flow test checks `board rules` defaults,
+  updates `--hole-to-board-edge 0.5 --min-annular-ring 0.2` and persistence, rejects negative
+  values; MCP test asserts 45 tools and `seda_board_rules` returns default rules. Release
+  `examples/blinky board check` passes all 14 checks (22 copper pads, 13 tracks, 1 via respect
+  0.30 mm copper-to-edge; 3 drill holes respect 0.30 mm hole-to-edge; 2 THT pads meet 0.130 mm
+  annular ring).
 - **v0.1.12 (build 12) PCB design-quality DRC validation:** `cargo test` 53 tests pass.
   `seda-cad` unit test checks pour-region grouping (vertically overlapping runs join; same-row
   runs separated by a blocked gap stay separate; far rows do not connect). `seda-cad` tests
@@ -695,7 +725,10 @@ cargo test --workspace       # 53 tests
   checked natively; refill in KiCad and compare when exact pour geometry or thermal reliefs are
   required for manufacturing sign-off. `schematic_parity` compares part id, resolved footprint
   id and value only (not pad geometry/rotation of stale board snapshots); run `board sync`
-  after library footprint changes.
+  after library footprint changes. Edge-clearance checks use polygon/segment distances to the
+  outline and cutouts; `pad_annular_ring` uses the minimum pad dimension for non-circular
+  through-hole pads and skips NPTH/SMD pads; `hole_to_board_edge` checks hole center distance to
+  the nearest outline/cutout edge minus drill radius (no plated-slot support).
 - KiCad footprint library entries are not installed, so `kicad-cli drc` reports
   `lib_footprint_issues` warnings (no errors).
 - Built-in library sourcing entries are unverified placeholders until DigiKey validation is

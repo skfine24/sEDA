@@ -76,3 +76,13 @@ fn project_defaults_and_layer_stack() {
     assert_eq!(default_copper_layers(6).len(), 6);
     let _ = Side::Top;
 }
+
+#[test]
+fn design_rules_old_json_defaults_hole_to_board_edge() {
+    let rules: seda_core::DesignRules = serde_json::from_str(
+        r#"{"min_track_width":0.15,"min_clearance":0.15,"min_via_diameter":0.5,"min_via_drill":0.3,"hole_clearance":0.25,"copper_edge_clearance":0.3,"min_annular_ring":0.13}"#,
+    )
+    .unwrap();
+    assert_eq!(rules.hole_to_board_edge, 0.3);
+    assert_eq!(seda_core::DesignRules::default().hole_to_board_edge, 0.3);
+}

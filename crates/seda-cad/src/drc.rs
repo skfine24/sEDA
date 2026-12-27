@@ -12,6 +12,46 @@ use seda_library::Library;
 
 use crate::{collect_pads, pad_net_map, zone_fill_runs};
 
+fn board_edge_segments(board: &seda_core::BoardDoc) -> Vec<(Point2, Point2)> {
+    let mut segs: Vec<(Point2, Point2)> = Vec::new();
+    let mut push_poly = |poly: &[Point2]| {
+        if poly.len() >= 2 {
+            for i in 0..poly.len() {
+                segs.push((poly[i], poly[(i + 1) % poly.len()]));
+            }
+        }
+    };
+    push_poly(&board.outline);
+    for cut in &board.cutouts {
+        push_poly(cut);
+    }
+    segs
+}
+
+fn point_edge_distance(p: Point2, edges: &[(Point2, Point2)]) -> f64 {
+    edges
+        .iter()
+        .map(|(a, b)| point_seg_distance(p, *a, *b))
+        .fold(f64::INFINITY, f64::min)
+}
+
+fn segment_edge_distance(a: Point2, b: Point2, edges: &[(Point2, Point2)]) -> f64 {
+    edges
+        .iter()
+        .map(|(c, d)| seg_seg_distance(a, b, *c, *d))
+        .fold(f64::INFINITY, f64::min)
+}
+
+fn polygon_edge_distance(poly: &[Point2], edges: &[(Point2, Point2)]) -> f64 {
+    let mut best = f64::INFINITY;
+    for i in 0..poly.len() {
+        let a = poly[i];
+        let b = poly[(i + 1) % poly.len()];
+        best = best.min(segment_edge_distance(a, b, edges));
+    }
+    best
+}
+
 /// Scanline fill step used by the native DRC zone audit (matches the Gerber default).
 const DRC_ZONE_STEP_MM: f64 = 0.25;
 
@@ -607,6 +647,51 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
         });
     }
 
+    // 5a. Pad annular ring (plated through-hole pads)
+    {
+        let mut items_out: Vec<String> = Vec::new();
+        let pads = collect_pads(project, library);
+        let mut plated_count = 0usize;
+        let rule = project.design_rules.min_annular_ring;
+        for p in &pads {
+            if p.smd || !p.plated || p.drill_mm <= 0.0 {
+                continue;
+            }
+            plated_count += 1;
+            let ring = (p.width.min(p.height) - p.drill_mm) / 2.0;
+            if ring + 1e-9 < rule {
+                items_out.push(format!(
+                    "pad {}.{} (net {}): annular ring {:.3} mm < minimum {:.3} mm (pad {:.2}x{:.2} mm, drill {:.2} mm)",
+                    p.reference,
+                    p.number,
+                    p.net,
+                    ring.max(0.0),
+                    rule,
+                    p.width,
+                    p.height,
+                    p.drill_mm
+                ));
+            }
+            if items_out.len() >= 40 {
+                break;
+            }
+        }
+        let ok = items_out.is_empty();
+        checks.push(DrcCheck {
+            name: "pad_annular_ring".into(),
+            ok,
+            detail: if ok {
+                format!(
+                    "{plated_count} plated through-hole pad(s) meet annular-ring {:.3} mm",
+                    rule
+                )
+            } else {
+                format!("{} pad annular-ring violation(s)", items_out.len())
+            },
+            items: items_out,
+        });
+    }
+
     // Build geometric items once for clearance/connectivity/edge.
     let items = build_items(project, library);
 
@@ -1031,66 +1116,128 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
         });
     }
 
-    // 10. Board edge clearance for tracks and vias
+    // 10. Board edge clearance for copper (pads, tracks, vias; outline + cutouts)
     {
-        let mut items_out = Vec::new();
+        let mut items_out: Vec<String> = Vec::new();
+        let pads = collect_pads(project, library);
+        let copper_pad_count = pads.iter().filter(|p| !p.layers.is_empty()).count();
+        let edge_req = project.design_rules.copper_edge_clearance;
         if outline.len() >= 3 {
-            let edge_req = project.design_rules.copper_edge_clearance;
-            let dist_to_edge = |p: Point2| -> f64 {
-                let mut best = f64::INFINITY;
-                for i in 0..outline.len() {
-                    let a = outline[i];
-                    let b = outline[(i + 1) % outline.len()];
-                    best = best.min(point_seg_distance(p, a, b));
-                }
-                best
+            let edges = board_edge_segments(board);
+            let outline_edges: Vec<(Point2, Point2)> = (0..outline.len())
+                .map(|i| (outline[i], outline[(i + 1) % outline.len()]))
+                .collect();
+            let edge_dist = |p: Point2| point_edge_distance(p, &edges);
+            let outline_dist = |p: Point2| point_edge_distance(p, &outline_edges);
+            let inside_outline = |p: Point2| {
+                point_in_polygon(p, outline) || outline_dist(p) <= 0.01
             };
-            for t in &board.tracks {
+            let in_cutout = |p: Point2| {
+                board
+                    .cutouts
+                    .iter()
+                    .any(|c| c.len() >= 3 && point_in_polygon(p, c))
+            };
+            'tracks: for t in &board.tracks {
                 let segs = t.segments();
                 let mut outside = false;
+                let mut flagged = false;
                 for (a, b) in &segs {
-                    if !point_in_polygon(*a, outline) || !point_in_polygon(*b, outline) {
-                        // Allow boundary points within tolerance.
-                        if dist_to_edge(*a) > 0.01 || dist_to_edge(*b) > 0.01 {
+                    if !inside_outline(*a) || !inside_outline(*b) {
+                        if outline_dist(*a) > 0.01 || outline_dist(*b) > 0.01 {
                             outside = true;
                         }
                     }
-                    // Sample endpoints and midpoint for edge clearance.
                     let mid = Point2::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
-                    for p in [*a, mid, *b] {
-                        let d = dist_to_edge(p) - t.width / 2.0;
+                    if in_cutout(*a) || in_cutout(mid) || in_cutout(*b) {
+                        outside = true;
+                    }
+                    if !flagged {
+                        let d = segment_edge_distance(*a, *b, &edges) - t.width / 2.0;
                         if d + 1e-6 < edge_req {
                             items_out.push(format!(
                                 "track {} (net {}) copper-to-edge {:.3} mm < required {:.3} mm",
-                                t.id, t.net, d.max(0.0), edge_req
+                                t.id,
+                                t.net,
+                                d.max(0.0),
+                                edge_req
                             ));
-                            break;
+                            flagged = true;
                         }
                     }
-                    if items_out.len() >= 40 {
-                        break;
+                    if items_out.len() >= 60 {
+                        break 'tracks;
                     }
                 }
                 if outside {
-                    items_out.push(format!("track {} (net {}) lies outside the board outline", t.id, t.net));
+                    items_out.push(format!(
+                        "track {} (net {}) lies outside the board outline or inside a cutout",
+                        t.id, t.net
+                    ));
                 }
-                if items_out.len() >= 40 {
+                if items_out.len() >= 60 {
                     break;
                 }
             }
-            for v in &board.vias {
-                let inside = point_in_polygon(Point2::new(v.x, v.y), outline)
-                    || dist_to_edge(Point2::new(v.x, v.y)) <= 0.01;
-                if !inside {
-                    items_out.push(format!("via {} (net {}) lies outside the board outline", v.id, v.net));
-                    continue;
+            if items_out.len() < 60 {
+                for v in &board.vias {
+                    let c = Point2::new(v.x, v.y);
+                    if !inside_outline(c) || in_cutout(c) {
+                        items_out.push(format!(
+                            "via {} (net {}) lies outside the board outline or inside a cutout",
+                            v.id, v.net
+                        ));
+                        continue;
+                    }
+                    let d = edge_dist(c) - v.diameter / 2.0;
+                    if d + 1e-6 < edge_req {
+                        items_out.push(format!(
+                            "via {} (net {}) copper-to-edge {:.3} mm < required {:.3} mm",
+                            v.id,
+                            v.net,
+                            d.max(0.0),
+                            edge_req
+                        ));
+                    }
+                    if items_out.len() >= 60 {
+                        break;
+                    }
                 }
-                let d = dist_to_edge(Point2::new(v.x, v.y)) - v.diameter / 2.0;
-                if d + 1e-6 < edge_req {
-                    items_out.push(format!(
-                        "via {} (net {}) copper-to-edge {:.3} mm < required {:.3} mm",
-                        v.id, v.net, d.max(0.0), edge_req
-                    ));
+            }
+            if items_out.len() < 60 {
+                for p in &pads {
+                    if p.layers.is_empty() {
+                        continue;
+                    }
+                    let label = format!("pad {}.{}", p.reference, p.number);
+                    let inside;
+                    let d;
+                    if p.is_circle {
+                        inside = inside_outline(p.center) && !in_cutout(p.center);
+                        d = edge_dist(p.center) - p.radius;
+                    } else if p.polygon.len() >= 3 {
+                        inside = p.polygon.iter().all(|q| inside_outline(*q))
+                            && !p.polygon.iter().any(|q| in_cutout(*q));
+                        d = polygon_edge_distance(&p.polygon, &edges);
+                    } else {
+                        continue;
+                    }
+                    if !inside {
+                        items_out.push(format!(
+                            "{label} (net {}) lies outside the board outline or inside a cutout",
+                            p.net
+                        ));
+                    } else if d + 1e-6 < edge_req {
+                        items_out.push(format!(
+                            "{label} (net {}) copper-to-edge {:.3} mm < required {:.3} mm",
+                            p.net,
+                            d.max(0.0),
+                            edge_req
+                        ));
+                    }
+                    if items_out.len() >= 60 {
+                        break;
+                    }
                 }
             }
         }
@@ -1102,13 +1249,90 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
                 "skipped (no outline)".into()
             } else if ok {
                 format!(
-                    "{} track(s), {} via(s) respect copper-to-edge {:.2} mm",
+                    "{copper_pad_count} copper pad(s), {} track(s), {} via(s) respect copper-to-edge {:.2} mm (outline + cutouts)",
                     board.tracks.len(),
                     board.vias.len(),
-                    project.design_rules.copper_edge_clearance
+                    edge_req
                 )
             } else {
                 format!("{} board-edge violation(s)", items_out.len())
+            },
+            items: items_out,
+        });
+    }
+
+    // 10b. Drill hole edge clearance (PTH/NPTH pad holes and via holes vs outline + cutouts)
+    {
+        let mut items_out: Vec<String> = Vec::new();
+        let pads = collect_pads(project, library);
+        let rule = project.design_rules.hole_to_board_edge;
+        let mut hole_count = 0usize;
+        if outline.len() >= 3 {
+            let edges = board_edge_segments(board);
+            let outline_edges: Vec<(Point2, Point2)> = (0..outline.len())
+                .map(|i| (outline[i], outline[(i + 1) % outline.len()]))
+                .collect();
+            let edge_dist = |p: Point2| point_edge_distance(p, &edges);
+            let outline_dist = |p: Point2| point_edge_distance(p, &outline_edges);
+            let inside_outline = |p: Point2| {
+                point_in_polygon(p, outline) || outline_dist(p) <= 0.01
+            };
+            let in_cutout = |p: Point2| {
+                board
+                    .cutouts
+                    .iter()
+                    .any(|c| c.len() >= 3 && point_in_polygon(p, c))
+            };
+            let mut holes: Vec<(String, Point2, f64)> = Vec::new();
+            for v in &board.vias {
+                holes.push((
+                    format!("via {} (net {})", v.id, v.net),
+                    Point2::new(v.x, v.y),
+                    v.drill / 2.0,
+                ));
+            }
+            for p in &pads {
+                if p.smd || p.drill_mm <= 0.0 {
+                    continue;
+                }
+                let label = if p.number.trim().is_empty() {
+                    format!("hole {}", p.reference)
+                } else {
+                    format!("hole {}.{}", p.reference, p.number)
+                };
+                holes.push((label, p.center, p.drill_mm / 2.0));
+            }
+            hole_count = holes.len();
+            for (label, center, radius) in &holes {
+                if !inside_outline(*center) || in_cutout(*center) {
+                    items_out.push(format!(
+                        "{label} lies outside the board outline or inside a cutout"
+                    ));
+                    continue;
+                }
+                let d = edge_dist(*center) - *radius;
+                if d + 1e-6 < rule {
+                    items_out.push(format!(
+                        "{label}: hole-to-edge {:.3} mm < required {:.3} mm",
+                        d.max(0.0),
+                        rule
+                    ));
+                }
+                if items_out.len() >= 40 {
+                    break;
+                }
+            }
+        }
+        let ok = items_out.is_empty();
+        checks.push(DrcCheck {
+            name: "hole_to_board_edge".into(),
+            ok,
+            detail: if outline.len() < 3 {
+                "skipped (no outline)".into()
+            } else if ok {
+                format!("{hole_count} drill hole(s) respect hole-to-edge {:.2} mm (outline + cutouts)", rule)
+            } else {
+                format!("{} hole edge violation(s)", items_out.len())
             },
             items: items_out,
         });

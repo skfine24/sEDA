@@ -603,6 +603,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"seda_render","arguments":{"project": project_s, "target": "placement_pdf"}}}),
         json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"seda_ai_status","arguments":{"project": project_s}}}),
         json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"seda_ai_models","arguments":{"project": project_s}}}),
+        json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"seda_board_rules","arguments":{"project": project_s}}}),
     ];
     for req in &requests {
         writeln!(stdin, "{req}").unwrap();
@@ -618,7 +619,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     }
     let status = child.wait().unwrap();
     assert!(status.success());
-    assert_eq!(responses.len(), 8, "notification must not get a response");
+    assert_eq!(responses.len(), 9, "notification must not get a response");
     assert_eq!(responses[0]["result"]["serverInfo"]["name"], "seda");
     let tools = responses[1]["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
@@ -632,6 +633,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         "seda_board_add_zone",
         "seda_board_add_footprint",
         "seda_board_set",
+        "seda_board_rules",
         "seda_board_remove_footprint",
         "seda_schematic_move",
         "seda_board_check",
@@ -646,7 +648,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     ] {
         assert!(names.contains(&expected), "missing tool {expected}");
     }
-    assert_eq!(tools.len(), 44, "MCP tool count");
+    assert_eq!(tools.len(), 45, "MCP tool count");
     assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));
     assert_eq!(responses[2]["result"]["isError"], false);
     assert_eq!(responses[2]["result"]["structuredContent"]["ok"], true);
@@ -669,6 +671,11 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         .as_str()
         .unwrap()
         .contains("base_url"));
+    // Design rules tool returns current rules without modifying the project.
+    assert_eq!(responses[8]["result"]["isError"], false);
+    let rules = &responses[8]["result"]["structuredContent"]["output"]["design_rules"];
+    assert_eq!(rules["hole_to_board_edge"], 0.3);
+    assert_eq!(rules["min_annular_ring"], 0.13);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1010,6 +1017,23 @@ fn board_set_remove_footprint_and_update_fields_cli() {
     // board set without options is a usage error.
     let (code, _fail, _) = run(Some(&project), &["board", "set", "R1"]);
     assert_ne!(code, 0);
+    // board rules: show defaults, update rules, reject negative values.
+    let (code, rules, err) = run(Some(&project), &["board", "rules"]);
+    assert_eq!(code, 0, "{err} {rules}");
+    assert_eq!(rules["design_rules"]["hole_to_board_edge"], 0.3);
+    assert_eq!(rules["design_rules"]["min_annular_ring"], 0.13);
+    let (code, rules2, err) = run(
+        Some(&project),
+        &["board", "rules", "--hole-to-board-edge", "0.5", "--min-annular-ring", "0.2"],
+    );
+    assert_eq!(code, 0, "{err} {rules2}");
+    assert_eq!(rules2["design_rules"]["hole_to_board_edge"], 0.5);
+    assert_eq!(rules2["design_rules"]["min_annular_ring"], 0.2);
+    let (code, rules3, _) = run(Some(&project), &["board", "rules"]);
+    assert_eq!(code, 0);
+    assert_eq!(rules3["design_rules"]["hole_to_board_edge"], 0.5);
+    let (code, _bad, _) = run(Some(&project), &["board", "rules", "--min-clearance", "-1"]);
+    assert_ne!(code, 0);
     // Add a board-only mounting hole, lock it, removal fails, unlock then remove works.
     let (code, hole, err) = run(
         Some(&project),
@@ -1232,7 +1256,7 @@ fn ai_tool_calling_cli_web_and_no_tools_fallback() {
     let (code, ask, err) = run(Some(&project), &["ai", "ask", "TOOL_TRIGGER again"]);
     assert_eq!(code, 0, "{err} {ask}");
     assert_eq!(ask["ok"], true);
-    assert_eq!(ask["reply"], "TOOL ANSWER: erc ok=true errors=0");
+    assert_eq!(ask["reply"], "TOOL ANSWER: erc ok=true errors=0", "reqs: {:?}", mock.take_requests());
     let used: Vec<&str> = ask["tools_used"]
         .as_array()
         .unwrap()
