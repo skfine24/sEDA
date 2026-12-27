@@ -2,6 +2,7 @@
 //! native Gerber export, embedded Web editor and MCP server.
 #![recursion_limit = "512"]
 
+mod actions;
 mod ai;
 mod mcp;
 mod ops;
@@ -88,6 +89,8 @@ enum Commands {
     Package(PackageArgs),
     /// Built-in AI assistant (OpenAI-compatible endpoint) status, setup and chat.
     Ai(AiArgs),
+    /// Apply an explicit list of edit actions from a JSON file (AI edit proposals, automation).
+    ApplyActions(ApplyActionsArgs),
     /// Serve the embedded Web schematic/PCB editor.
     Serve(ServeArgs),
     /// Run the dedicated MCP stdio server.
@@ -581,6 +584,13 @@ struct AiAskArgs {
 }
 
 #[derive(Args)]
+struct ApplyActionsArgs {
+    /// JSON file with an actions array, {"actions":[...]}, or an AI proposal object.
+    #[arg(long)]
+    file: PathBuf,
+}
+
+#[derive(Args)]
 struct ServeArgs {
     #[arg(long, default_value_t = 8765)]
     port: u16,
@@ -640,6 +650,7 @@ fn dispatch(cli: Cli) -> Result<i32, String> {
         Commands::Gerber(a) => cmd_gerber(&cli.project, a),
         Commands::Package(a) => cmd_package(&cli.project, a),
         Commands::Ai(a) => cmd_ai(&cli.project, a),
+        Commands::ApplyActions(a) => cmd_apply_actions(&cli.project, a, cli.no_save),
         Commands::Serve(a) => {
             let ctx = load_project(&cli.project)?;
             serve::cmd_serve(ctx.dir, a.host, a.port, a.no_open)
@@ -812,6 +823,36 @@ fn cmd_ai(project_path: &Path, args: AiArgs) -> Result<i32, String> {
             Ok(0)
         }
     }
+}
+
+fn cmd_apply_actions(
+    project_path: &Path,
+    args: ApplyActionsArgs,
+    no_save: bool,
+) -> Result<i32, String> {
+    let mut ctx = load_project(project_path)?;
+    let library = load_library(&ctx)?;
+    let text = std::fs::read_to_string(&args.file)
+        .map_err(|e| format!("cannot read {}: {e}", args.file.display()))?;
+    let raw: Value = serde_json::from_str(&text)
+        .map_err(|e| format!("invalid action JSON in {}: {e}", args.file.display()))?;
+    let actions: Vec<Value> = if let Some(arr) = raw.as_array() {
+        arr.clone()
+    } else if let Some(arr) = raw.get("actions").and_then(|v| v.as_array()) {
+        arr.clone()
+    } else {
+        return Err("JSON must be an actions array, {\"actions\":[...]} or a proposal object".into());
+    };
+    let results = actions::apply_edit_actions(&mut ctx.project, &library, &actions)?;
+    let mut out = json!({"ok": true, "applied": results.len(), "results": results});
+    if let Some(save) = save_if_enabled(&mut ctx, no_save)? {
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("saved".into(), json!(save.revision));
+            obj.insert("files".into(), json!(save.files));
+        }
+    }
+    print_json(&out)?;
+    Ok(0)
 }
 
 // ---------------------------------------------------------------------------

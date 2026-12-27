@@ -14,11 +14,15 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   OpenAI-compatible `/chat/completions` endpoint (OpenAI, OpenRouter, Ollama, LM Studio, vLLM)
   with compiled project context (layers, footprints, nets, ERC, native DRC, BOM) attached
   automatically. The model can call nine **read-only project tools** through function calling
-  (ERC, DRC, BOM, netlist, board, schematic, library search, part details); endpoints that
-  reject the `tools` field automatically fall back to plain chat. The Web UI streams replies
-  token-by-token (SSE passthrough), shows tool activity, can stop generation, discovers
-  endpoint models (`/models`) and persists chat history in the browser. Advisory only (tools
-  cannot modify files); API keys are never returned by status endpoints.
+  (ERC, DRC, BOM, netlist, board/board stats, schematic, library search, part details) plus
+  `seda_propose_edit`, which validates a list of proposed edits on a project copy and returns
+  it to the user as a proposal; proposals are **never auto-applied** and need explicit
+  confirmation (Web UI **Apply** button, CLI `seda apply-actions --file ...`, HTTP
+  `apply_actions`, or MCP `seda_apply_actions`). Endpoints that reject the `tools` field
+  automatically fall back to plain chat. The Web UI streams replies token-by-token (SSE
+  passthrough), shows tool activity, renders proposal cards with Apply/Dismiss, can stop
+  generation, discovers endpoint models (`/models`) and persists chat history in the browser.
+  API keys are never returned by status endpoints.
 - **Single self-contained executable** (`seda.exe` on Windows, `seda` on macOS/Linux). No
   Python, Node or KiCad installation is required for schematic/BOM/PCB CAD/native DRC/routing
   plan import/Gerber export. KiCad is optional for cross-validation (`kicad-cli pcb drc`).
@@ -43,7 +47,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   checksums, plus two upload-ready archives: `gerbers.zip` (flat Gerber/Excellon files for the
   fab) and `package.zip` (every listed file + manifest, for archiving/hand-off).
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.19`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.20`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -155,7 +159,7 @@ blinky/
 | Skills | `skill list`, `skill show <id>`, `skill add <file>`, `skill apply <id>`, `skill disable <id>`, `skill remove <id>`, `skill check` |
 | Routing | `route [--optimize] [--place] [--grid] [--passes] [--attempts] [--seed] [--via-cost] [--via-costs] [--net-weight NET=W] [--neck-down-width] [--auto-neck-down] [--objective] [--neck-caps] [--spcb PATH] [--drc]` |
 | Export | `gerber [--out DIR] [--zone-step MM]` (Gerber + Excellon, copper zone fill), `package [--out DIR] [--zone-step MM]` (complete manufacturing package: gerbers, BOM/CPL, PDFs, PNGs, `manifest.json`, `gerbers.zip`, `package.zip`), `sch render`, `board render` (SVG) |
-| AI assistant | `ai status`, `ai setup --base-url URL --model NAME [--path P] [--api-key K\|--clear-api-key] [--temperature T] [--max-tokens N] [--timeout-secs N] [--system-prompt S\|--clear-system-prompt] [--reset]`, `ai ask [--text] [PROMPT...]` (stdin if no prompt; exit 2 + `{ok:false,error}` on failure), `ai chat` (stdin REPL; `/clear`, `/status`, `/exit`), `ai models` (`GET <root>/models`; exit 2 + `{ok:false,error}` on failure), `ai prompt` |
+| AI assistant | `ai status`, `ai setup --base-url URL --model NAME [--path P] [--api-key K\|--clear-api-key] [--temperature T] [--max-tokens N] [--timeout-secs N] [--system-prompt S\|--clear-system-prompt] [--reset]`, `ai ask [--text] [PROMPT...]` (stdin if no prompt; exit 2 + `{ok:false,error}` on failure), `ai chat` (stdin REPL; `/clear`, `/status`, `/exit`), `ai models` (`GET <root>/models`; exit 2 + `{ok:false,error}` on failure), `ai prompt`, `apply-actions --file actions.json` (apply explicit edit action batch / AI proposal object and save; all-or-nothing, max 20 actions) |
 | Interfaces | `serve [--host 127.0.0.1] [--port 8765] [--no-open]`, `mcp` |
 
 Exit codes: `0` success, `2` design/check failure (ERC error, DRC violation, BOM `--require-verified`
@@ -492,8 +496,9 @@ and are cross-platform.
   `seda_ai_ask`) send `stream:false`; the Web UI sends `stream:true` and receives streamed
   content deltas (`choices[0].delta.content`, plus array-part and legacy text forms) as SSE.
   If an upstream ignores `stream:true` and returns plain JSON, the reply is delivered once.
-- **Read-only project tools (function calling)**: every chat/completion request (CLI `ai ask`/
-  `ai chat`, MCP `seda_ai_ask`, Web UI) advertises nine `tools` with `tool_choice: "auto"`:
+- **Project tools (function calling)**: every chat/completion request (CLI `ai ask`/
+  `ai chat`, MCP `seda_ai_ask`, Web UI) advertises ten `tools` with `tool_choice: "auto"`
+  (nine read-only tools plus `seda_propose_edit`):
   `seda_erc` (full ERC violations), `seda_drc` (every DRC check + items), `seda_bom` (grouped
   rows, LCSC, DNP, sourcing flags, issues), `seda_netlist` (nets, pins, pin maps),
   `seda_board` (summary, footprints with placement/side/lock/value/MPN, tracks, vias, zones,
@@ -508,9 +513,29 @@ and are cross-platform.
   endpoint rejects the `tools` field (HTTP error, e.g. 400 model not supporting tools), the
   request is retried once without tools and plain chat continues. Non-streaming CLI/MCP replies
   are single JSON; streaming loops emit content deltas as they arrive.
+- **AI edit proposals and explicit apply (build 20+)**: `seda_propose_edit` accepts
+  `{summary, actions:[1..20]}` and validates the actions sequentially on a **clone** of the
+  project via the shared action executor (`actions.rs`); nothing is saved. Validation failure
+  returns `{ok:false,error}` to the model (so it can fix the proposal). On success the tool
+  returns `{ok:true, proposal_id:"p-<8hex>", validated:true, committed:false, action_count,
+  note}` and the final response gains `proposals:[{id, summary, actions, action_count}]` (max 5
+  proposals per reply; duplicate ids deduped). Whitelisted actions (each has `type`):
+  `move_footprint` (`reference`, optional `x`,`y`,`rotation`,`side`,`locked`), `update_footprint`
+  (same + `value`,`mpn`), `add_footprint` (`part`, optional `reference`,`rotation`,`side`,`locked`,
+  required `x`,`y`; board-only), `remove_footprint` (`reference`), `update_symbol` (`reference`,
+  optional `value`,`x`,`y`,`rotation`,`dnp`,`locked`), `add_track` (`net`,`layer`, optional
+  `width`, `points`: `"x,y;..."` or `[[x,y],...]`), `add_via` (`net`,`x`,`y`, optional
+  `diameter`,`drill`), `remove_track`/`remove_via` (`id`), `update_rules` (any of the 8 rule
+  fields, finite >= 0), `add_waiver` (`check`,`contains`, optional `reason`), `remove_waiver`
+  (`id`). Application routes (all explicit, all use the same executor): Web UI proposal card
+  **Apply** (confirm dialog, posts `/api/command` `apply_actions`, adds an assistant note,
+  refreshes state; **Dismiss** drops it), CLI `seda --project <dir> apply-actions --file <json>`
+  (accepts an actions array, `{"actions":[...]}`, or a proposal object; saves unless
+  `--no-save`), and MCP `seda_apply_actions` (`{actions}`, saves). Batches are applied in memory
+  and saved only if every action succeeds (max 20 actions; failed batch persists nothing).
 - **Streaming & model discovery**: `POST /api/ai/chat` with `stream:true` returns chunked
   `text/event-stream` events (`{"tool":"..."}` while a project tool runs, `{"delta":"..."}` per
-  content chunk, then `{"done":true,"reply","model","usage","tools_used"}` or
+  content chunk, then `{"done":true,"reply","model","usage","tools_used","proposals"}` or
   `{"error":"..."}`); errors before the first delta (missing config, upstream HTTP error) are
   also delivered as SSE error events. `seda ai models` / `GET /api/ai/models` /
   MCP `seda_ai_models` call `<root>/models` (root = base URL without a trailing
@@ -606,7 +631,12 @@ and are cross-platform.
   message is restored to the input when no text arrived. A partial reply is kept and the error
   bubble is shown. "Not configured" errors auto-open the settings form. Chat history is
   persisted in browser `localStorage` per project (`seda.ai.chat.<name>`, last 40 messages) and
-  restored on reload; **Clear** removes the stored conversation. The panel is plain HTML/CSS/JS
+  restored on reload; **Clear** removes the stored conversation. If the model returns edit
+  proposals, the panel renders a **Proposed edits** card per proposal (summary, action count,
+  pretty-printed actions JSON, **Apply** and **Dismiss** buttons). **Apply** asks for
+  confirmation, posts `apply_actions`, appends an assistant note `Applied proposal: ... (N
+  action(s))` to chat history and refreshes the editor; **Dismiss** removes the card. Proposal
+  cards live in page memory (not persisted to `localStorage`). The panel is plain HTML/CSS/JS
   (no external assets).
 - `seda_render` supports targets `pcb`/`schematic` (SVG), `pcb_2d`/`pcb_3d` (PNG, optional
   `width`/`height`), `schematic_pdf`, `placement_pdf` and `pos_csv` (CPL CSV with optional
@@ -615,16 +645,16 @@ and are cross-platform.
 - `seda_package` MCP tool builds the complete manufacturing package (same as CLI `package`).
 - AI MCP tools: `seda_ai_status` (redacted config summary), `seda_ai_setup` (same fields as
   `seda ai setup`, including `reset`/`clear_api_key`/`clear_system_prompt`), `seda_ai_ask`
-  (`prompt` one-shot or `messages` history; returns `{ok, reply, model, usage, tools_used?}` and
-  can call the read-only project tools), `seda_ai_models` (upstream model ids via
-  `GET <root>/models`).
-- MCP tools (47): `seda_project_new`, `seda_project_info`, `seda_save`,
+  (`prompt` one-shot or `messages` history; returns `{ok, reply, model, usage, tools_used?,
+  proposals?}` and can call the nine read-only tools and `seda_propose_edit`), `seda_ai_models`
+  (upstream model ids via `GET <root>/models`).
+- MCP tools (48): `seda_project_new`, `seda_project_info`, `seda_save`,
   `seda_library_search`, `seda_library_get`, `seda_schematic_describe`,
   `seda_schematic_add_part`, `seda_schematic_connect`, `seda_schematic_wire`,
   `seda_schematic_label`, `seda_schematic_add_junction`, `seda_schematic_add_nc`, `seda_erc`,
   `seda_netlist`, `seda_bom`, `seda_board_sync`, `seda_board_describe`, `seda_board_setup`,
   `seda_board_move`, `seda_board_set`, `seda_board_rules`, `seda_board_waivers`,
-  `seda_board_stats`, `seda_board_remove_footprint`,
+  `seda_board_stats`, `seda_apply_actions`, `seda_board_remove_footprint`,
   `seda_board_add_footprint`, `seda_board_add_track`, `seda_board_add_via`,
   `seda_board_add_zone`, `seda_board_add_text`, `seda_board_remove_track`,
   `seda_board_remove_via`, `seda_board_check`,
@@ -635,19 +665,21 @@ and are cross-platform.
   `seda_board_rules` reads or updates DRC design rules (values >= 0, saved when changed);
   `seda_board_waivers` lists/adds/removes audited DRC waivers (`action`, `id`, `check`,
   `contains`, `reason`); `seda_board_stats` returns the read-only board statistics/DRC summary
-  (`{ok, stats}`); `seda_board_remove_footprint` removes by reference with lock protection.
+  (`{ok, stats}`); `seda_apply_actions` applies an explicit 1..20 action batch (same whitelist
+  as `seda_propose_edit`) and saves, intended for user/agent-confirmed proposal application;
+  `seda_board_remove_footprint` removes by reference with lock protection.
   Responses include `content` text and `structuredContent: {ok, output}`; tool errors set
   `isError: true` with structured `{ok:false, error}`.
 
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.19, build 19)
-cargo test --workspace       # 60 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.20, build 20)
+cargo test --workspace       # 61 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 19 = `0.1.19`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 20 = `0.1.20`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -682,6 +714,20 @@ cargo test --workspace       # 60 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.20 (build 20) AI edit proposals + explicit apply validation:** `cargo test` 61 tests
+  pass. Mock server extended with `PROPOSE_TRIGGER` tool-call rounds (JSON + SSE) and a
+  validator follow-up. New CLI flow test `ai_edit_proposal_validated_then_applied` verifies:
+  `ai ask` advertises `seda_propose_edit` (10 tools), tool result is
+  `{ok:true, committed:false, proposal_id}`; response `proposals[0]` has `p-...` id, summary,
+  2 actions (`update_symbol R1 -> 22k`, `update_rules hole_to_board_edge -> 0.4`); project on
+  disk stays unchanged (R1 10k, rule 0.3); `apply-actions --file proposal.json` (proposal
+  object accepted) applies 2 actions, saves, R1 becomes 22k and rule 0.4; an invalid second
+  action fails the whole batch with no partial persistence (R1 stays 22k); web streaming
+  `done` event includes `proposals` and `tool: seda_propose_edit`, still leaving project
+  unchanged. Unit test checks 10 tool specs; MCP test checks 48 tools, `seda_apply_actions`
+  updating `hole_to_board_edge` to 0.35 and `seda_board_rules` reading it back; serve HTML
+  markers include `ai-proposal`, `applyAiProposal`, `dismissAiProposal`, `apply_actions`.
+  Editor JS `node --check` passes.
 - **v0.1.19 (build 19) Web UI formatted DRC/ERC result + click-to-waive validation:** `cargo
   test` 60 tests pass. HTTP serve test asserts new editor HTML markers (`check-view`,
   `renderDrcCheckView`, `renderErcCheckView`, `waiveDrcItem`, `waive-btn`); editor JS
@@ -883,17 +929,22 @@ cargo test --workspace       # 60 tests
   reference rename, label/wire edit), multi-select, interactive push-and-shove routing and 3D
   WebGL preview are future work. Removing a synced footprint does not remove its schematic
   symbol; Sync Board re-adds it. Layer visibility and selection are page-memory only.
-- Built-in AI assistant can call **read-only** project tools (ERC, DRC, BOM, netlist, board,
-  schematic, library search, part details) but still cannot edit project files or invoke
-  mutating CLI/MCP commands from chat; edit requests must be applied by the user/agent. Tools
-  depend on model function-calling support; if the endpoint rejects `tools` it falls back to
-  plain chat (and no tool data is fetched beyond the compiled system prompt). Tool loops are
-  capped at 6 rounds / 16 calls and 16k chars per result; large BOM/board/netlist results may be
-  truncated. The Web UI streams replies (SSE) with Stop and tool events; CLI/MCP calls are
-  non-streaming. It requires an external OpenAI-compatible endpoint; no model is bundled. Model
-  discovery assumes the endpoint exposes `<root>/models` (custom non-standard paths may not be
-  listable). File API keys are stored in plaintext in `.seda/ai.json`; Web UI chat history is
-  kept in browser `localStorage` (plaintext, last 40 messages per project) and conversations
+- Built-in AI assistant can call nine **read-only** project tools and `seda_propose_edit`, which
+  validates a proposed edit batch on a project copy and returns it as a proposal. The assistant
+  never writes project files by itself: a proposal is applied only by an explicit user/agent
+  action (Web UI **Apply**, CLI `apply-actions`, HTTP `apply_actions`, MCP `seda_apply_actions`).
+  Proposal validation checks schema/references/rules, not design intent — review the actions
+  JSON before applying. There is no undo/history for applied actions (restore from VCS/backup
+  if needed); Web UI proposal cards are kept in page memory only (not restored after reload).
+  Tools depend on model function-calling support; if the endpoint rejects `tools` it falls back
+  to plain chat (and no tool data is fetched beyond the compiled system prompt). Tool loops are
+  capped at 6 rounds / 16 calls, 16k chars per result, 20 actions per batch and 5 proposals per
+  reply; large BOM/board/netlist results may be truncated. The Web UI streams replies (SSE) with
+  Stop and tool events; CLI/MCP calls are non-streaming. It requires an external
+  OpenAI-compatible endpoint; no model is bundled. Model discovery assumes the endpoint exposes
+  `<root>/models` (custom non-standard paths may not be listable). File API keys are stored in
+  plaintext in `.seda/ai.json`; Web UI chat history is kept in browser `localStorage` (plaintext,
+  last 40 messages per project) and conversations
   are sent to the configured endpoint, so do not send secrets in prompts. System prompts
   truncate long footprint/net lists (60 footprints, 50 nets, first 6 BOM/DRC items). Upstream
   reasoning fields (`reasoning_content`) are not displayed.

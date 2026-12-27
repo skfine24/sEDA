@@ -784,3 +784,42 @@
   browser test); bulk waiver creation uses the sidebar form/CLI/MCP; waiver `contains` stores
   the full item string (exact substring match, robust to detail changes but brittle if DRC
   message wording changes).
+
+## 2026-12-27 — Build 20 (v0.1.20): AI edit proposals validated on a copy + explicit apply (Web UI, CLI, HTTP, MCP)
+
+- **Version:** `0.1.20` (build 20).
+- **Summary:**
+  - New `actions.rs`: shared whitelisted edit-action executor (`apply_edit_action` /
+    `apply_edit_actions`, 1..20 actions, all-or-nothing per caller save) supporting
+    move_footprint, update_footprint, add_footprint, remove_footprint, update_symbol, add_track,
+    add_via, remove_track, remove_via, update_rules, add_waiver, remove_waiver.
+  - AI tool `seda_propose_edit` (10th advertised tool): validates `{summary, actions}` on a
+    project clone, returns `{ok:true, proposal_id:"p-<8hex>", validated:true, committed:false,
+    action_count, note}`; invalid proposals return `{ok:false,error}` to the model. Final
+    responses include `proposals:[{id, summary, actions, action_count}]` (deduped, max 5 per
+    reply). Web SSE done event includes `proposals`.
+  - Explicit apply routes: Web UI proposal cards with **Apply** (confirm -> `/api/command`
+    `apply_actions` -> assistant note + refresh) / **Dismiss**; CLI `seda apply-actions --file
+    <json>` (actions array, `{"actions":[...]}` or proposal object; autosave unless --no-save);
+    HTTP `/api/command apply_actions`; MCP `seda_apply_actions` (48 tools total).
+  - System prompt explains proposal workflow and that proposals are never applied until the
+    user confirms.
+  - README/log updated; version 0.1.20; tests 61.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cli/src/actions.rs` (new), `crates/seda-cli/src/main.rs`,
+  `crates/seda-cli/src/serve.rs`, `crates/seda-cli/src/mcp.rs`, `crates/seda-cli/src/ai.rs`,
+  `crates/seda-cli/assets/editor.html`, `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 61 tests pass (cli_flow 9 incl. new
+    `ai_edit_proposal_validated_then_applied`; ai unit 7; cad 13 + cad unit 1; bom 3; core 5;
+    export 8; gerber 3; kicad 2; library 3; schematic 4; skills 3).
+  - New test verifies: 10 tools advertised incl. seda_propose_edit; JSON and streaming proposal
+    rounds; proposal `p-...` id/summary/actions; `committed:false` tool result; project files
+    unchanged before apply; `apply-actions --file` (proposal object) applies 2 actions and
+    saves (R1 22k, rule 0.4); invalid second action fails whole batch without partial save;
+    web SSE done event carries `proposals` and still does not auto-apply. MCP test covers
+    `seda_apply_actions` (applied 1, saved) + rules readback (0.35).
+  - Editor JS `node --check` passes; serve HTML markers include proposal UI.
+- **Known limitations:** proposal validation is structural/reference-level, not design-intent
+  review; applied actions have no undo (use VCS/backups); Web UI proposal cards live in page
+  memory only; action whitelist excludes zones/outline/schematic wires/labels/part addition.

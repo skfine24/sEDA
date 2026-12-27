@@ -280,6 +280,37 @@ impl MockAi {
                                 "400 Bad Request",
                                 &json!({"error": {"message": "tools are not supported by this model"}}),
                             )
+                        } else if has_tools && last_role == "user" && last_content.contains("PROPOSE_TRIGGER") {
+                            let propose_args = json!({
+                                "summary": "Set R1 to 22k and tighten hole-to-board-edge",
+                                "actions": [
+                                    {"type": "update_symbol", "reference": "R1", "value": "22k"},
+                                    {"type": "update_rules", "hole_to_board_edge": 0.4}
+                                ]
+                            })
+                            .to_string();
+                            let call = json!({
+                                "id": "call_prop_1", "type": "function",
+                                "function": {"name": "seda_propose_edit", "arguments": propose_args}
+                            });
+                            if want_stream {
+                                let args_split = propose_args.split_at(propose_args.len() / 2);
+                                mock_sse_response(&[
+                                    json!({"model": model_name, "choices": [{"delta": {"role": "assistant", "tool_calls": [{"index": 0, "id": "call_prop_1", "type": "function", "function": {"name": "seda_propose_edit", "arguments": args_split.0}}]}}]}).to_string(),
+                                    json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": args_split.1}}]}}]}).to_string(),
+                                    json!({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}).to_string(),
+                                    "[DONE]".to_string(),
+                                ])
+                            } else {
+                                mock_json_response(
+                                    "200 OK",
+                                    &json!({
+                                        "model": model_name,
+                                        "choices": [{"message": {"role": "assistant", "content": null, "tool_calls": [call]}, "finish_reason": "tool_calls"}],
+                                        "usage": {"total_tokens": 4}
+                                    }),
+                                )
+                            }
                         } else if has_tools && last_role == "user" && last_content.contains("TOOL_TRIGGER") {
                             let call = json!({
                                 "id": "call_erc_1", "type": "function",
@@ -304,11 +335,15 @@ impl MockAi {
                             }
                         } else if has_tools && last_role == "tool" {
                             let tool_val: Value = serde_json::from_str(last_content).unwrap_or(Value::Null);
-                            let answer = format!(
-                                "TOOL ANSWER: erc ok={} errors={}",
-                                tool_val.get("ok").cloned().unwrap_or(Value::Null),
-                                tool_val.get("errors").cloned().unwrap_or(Value::Null)
-                            );
+                            let answer = if let Some(pid) = tool_val.get("proposal_id").and_then(|v| v.as_str()) {
+                                format!("PROPOSAL VALIDATED: {pid}")
+                            } else {
+                                format!(
+                                    "TOOL ANSWER: erc ok={} errors={}",
+                                    tool_val.get("ok").cloned().unwrap_or(Value::Null),
+                                    tool_val.get("errors").cloned().unwrap_or(Value::Null)
+                                )
+                            };
                             plain_reply(&answer)
                         } else if want_stream {
                             mock_sse_response(&[
@@ -639,6 +674,8 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"seda_board_rules","arguments":{"project": project_s}}}),
         json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"seda_board_waivers","arguments":{"project": project_s}}}),
         json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"seda_board_stats","arguments":{"project": project_s}}}),
+        json!({"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"seda_apply_actions","arguments":{"project": project_s, "actions": [{"type": "update_rules", "hole_to_board_edge": 0.35}]}}}),
+        json!({"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"seda_board_rules","arguments":{"project": project_s}}}),
     ];
     for req in &requests {
         writeln!(stdin, "{req}").unwrap();
@@ -654,7 +691,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     }
     let status = child.wait().unwrap();
     assert!(status.success());
-    assert_eq!(responses.len(), 11, "notification must not get a response");
+    assert_eq!(responses.len(), 13, "notification must not get a response");
     assert_eq!(responses[0]["result"]["serverInfo"]["name"], "seda");
     let tools = responses[1]["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
@@ -671,6 +708,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         "seda_board_rules",
         "seda_board_waivers",
         "seda_board_stats",
+        "seda_apply_actions",
         "seda_board_remove_footprint",
         "seda_schematic_move",
         "seda_board_check",
@@ -685,7 +723,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     ] {
         assert!(names.contains(&expected), "missing tool {expected}");
     }
-    assert_eq!(tools.len(), 47, "MCP tool count");
+    assert_eq!(tools.len(), 48, "MCP tool count");
     assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));
     assert_eq!(responses[2]["result"]["isError"], false);
     assert_eq!(responses[2]["result"]["structuredContent"]["ok"], true);
@@ -726,6 +764,16 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     assert!(stats["drc"]["total_checks"].as_u64().unwrap() >= 14);
     assert!(stats["drc"]["failed_checks"].is_array());
     assert!(stats["nets"].is_array());
+    // Explicit apply_actions (user/agent-confirmed application) modifies and saves.
+    assert_eq!(responses[11]["result"]["isError"], false);
+    let applied = &responses[11]["result"]["structuredContent"]["output"];
+    assert_eq!(applied["applied"], 1);
+    assert!(applied["saved"].as_str().is_some());
+    assert_eq!(responses[12]["result"]["isError"], false);
+    assert_eq!(
+        responses[12]["result"]["structuredContent"]["output"]["design_rules"]["hole_to_board_edge"],
+        0.35
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1185,6 +1233,10 @@ fn serve_http_editing_commands_and_library_search() {
         "renderErcCheckView",
         "waiveDrcItem",
         "waive-btn",
+        "ai-proposal",
+        "applyAiProposal",
+        "dismissAiProposal",
+        "apply_actions",
     ] {
         assert!(html.contains(marker), "editor HTML missing {marker}");
     }
@@ -1375,7 +1427,7 @@ fn ai_tool_calling_cli_web_and_no_tools_fallback() {
     // Round 1: request advertises 8 tools, sends the trigger prompt.
     let tools = reqs[0]["body"]["tools"].as_array().unwrap();
     assert!(tools.iter().any(|t| t["function"]["name"] == "seda_erc"), "{tools:?}");
-    assert_eq!(tools.len(), 9);
+    assert_eq!(tools.len(), 10);
     assert_eq!(reqs[0]["body"]["tool_choice"], "auto");
     assert_eq!(reqs[0]["body"]["messages"][1]["content"], "TOOL_TRIGGER check ERC");
     // Round 2: assistant tool_calls echoed + tool result message with real ERC output.
@@ -1574,5 +1626,159 @@ fn drc_waiver_cli_workflow() {
     assert_eq!(drc3["waived_count"], 0);
     let (code, _missing, _) = run(Some(&project), &["board", "waiver", "remove", &id]);
     assert_ne!(code, 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn ai_edit_proposal_validated_then_applied() {
+    let dir = temp_dir("ai-proposal");
+    let project = dir.join("p");
+    let project_s = project.to_string_lossy().to_string();
+    let (code, _, err) = run(None, &["new", &project_s, "--name", "aiprop"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = run(Some(&project), &["sch", "add-part", "--part", "R_0603", "--ref", "R1", "--value", "10k"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = run(Some(&project), &["sch", "add-nc", "--at", "R1.1"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = run(Some(&project), &["sch", "add-nc", "--at", "R1.2"]);
+    assert_eq!(code, 0, "{err}");
+
+    let mock = MockAi::start();
+    let base = format!("http://127.0.0.1:{}/v1", mock.port);
+    let (code, setup, err) = run(
+        Some(&project),
+        &["ai", "setup", "--base-url", &base, "--model", "mock-model", "--api-key", "prop-secret"],
+    );
+    assert_eq!(code, 0, "{err} {setup}");
+
+    // 1. Model proposes edits: validated on a copy, NOT applied.
+    let (code, ask, err) = run(Some(&project), &["ai", "ask", "PROPOSE_TRIGGER please"]);
+    assert_eq!(code, 0, "{err} {ask}");
+    assert_eq!(ask["ok"], true);
+    let reply = ask["reply"].as_str().unwrap();
+    assert!(reply.starts_with("PROPOSAL VALIDATED: p-"), "{reply}");
+    let proposals = ask["proposals"].as_array().unwrap();
+    assert_eq!(proposals.len(), 1);
+    let p = proposals[0].clone();
+    assert!(p["id"].as_str().unwrap().starts_with("p-"));
+    assert_eq!(p["action_count"], 2);
+    assert_eq!(p["actions"].as_array().unwrap().len(), 2);
+    assert!(p["summary"].as_str().unwrap().contains("Set R1"));
+    assert!(ask["tools_used"].as_array().unwrap().iter().any(|t| t == "seda_propose_edit"));
+    // Project on disk must be unchanged.
+    let (code, sd, _) = run(Some(&project), &["sch", "describe"]);
+    assert_eq!(code, 0);
+    let r1 = sd["symbols"].as_array().unwrap().iter().find(|s| s["reference"] == "R1").unwrap();
+    assert_eq!(r1["value"], "10k");
+    let (code, rules, _) = run(Some(&project), &["board", "rules"]);
+    assert_eq!(code, 0);
+    assert_eq!(rules["design_rules"]["hole_to_board_edge"], 0.3);
+
+    // Requests: tools advertised incl. seda_propose_edit; tool result says committed:false.
+    let reqs = mock.take_requests();
+    assert_eq!(reqs.len(), 2, "{reqs:?}");
+    assert!(reqs[0]["body"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|t| t["function"]["name"] == "seda_propose_edit"));
+    let tool_msg = reqs[1]["body"]["messages"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(tool_msg["role"], "tool");
+    let tool_val: Value = serde_json::from_str(tool_msg["content"].as_str().unwrap()).unwrap();
+    assert_eq!(tool_val["ok"], true);
+    assert_eq!(tool_val["committed"], false);
+    assert_eq!(tool_val["proposal_id"], p["id"]);
+
+    // 2. Explicit user/agent application via `apply-actions --file` (proposal object accepted).
+    let proposal_file = dir.join("proposal.json");
+    std::fs::write(&proposal_file, serde_json::to_string_pretty(&p).unwrap()).unwrap();
+    let (code, applied, err) = run(Some(&project), &["apply-actions", "--file", proposal_file.to_str().unwrap()]);
+    assert_eq!(code, 0, "{err} {applied}");
+    assert_eq!(applied["ok"], true);
+    assert_eq!(applied["applied"], 2);
+    assert!(applied["saved"].as_str().is_some(), "{applied}");
+    let (code, sd, _) = run(Some(&project), &["sch", "describe"]);
+    assert_eq!(code, 0);
+    let r1 = sd["symbols"].as_array().unwrap().iter().find(|s| s["reference"] == "R1").unwrap();
+    assert_eq!(r1["value"], "22k");
+    let (code, rules, _) = run(Some(&project), &["board", "rules"]);
+    assert_eq!(code, 0);
+    assert_eq!(rules["design_rules"]["hole_to_board_edge"], 0.4);
+
+    // 3. Invalid action batch fails without saving any action.
+    let bad_file = dir.join("bad_actions.json");
+    std::fs::write(
+        &bad_file,
+        r#"{"actions":[{"type":"update_symbol","reference":"R1","value":"33k"},{"type":"move_footprint","reference":"NOPE","x":1,"y":1}]}"#,
+    )
+    .unwrap();
+    let (code, _bad, _) = run(Some(&project), &["apply-actions", "--file", bad_file.to_str().unwrap()]);
+    assert_ne!(code, 0);
+    let (code, sd, _) = run(Some(&project), &["sch", "describe"]);
+    assert_eq!(code, 0);
+    let r1 = sd["symbols"].as_array().unwrap().iter().find(|s| s["reference"] == "R1").unwrap();
+    assert_eq!(r1["value"], "22k", "failed batch must not persist partial changes");
+
+    // 4. Web streaming: done event carries the validated proposal (no auto-apply).
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let mut serve_cmd = Command::new(BIN);
+    strip_ai_env(&mut serve_cmd);
+    let mut child = serve_cmd
+        .args(["--project", &project_s, "serve", "--host", "127.0.0.1", "--port", &port.to_string(), "--no-open"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn seda serve");
+    let mut ready = false;
+    for _ in 0..60 {
+        std::thread::sleep(Duration::from_millis(100));
+        if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            ready = true;
+            break;
+        }
+    }
+    assert!(ready, "serve did not start on port {port}");
+    let body = json!({"messages": [{"role": "user", "content": "PROPOSE_TRIGGER via web"}], "stream": true}).to_string();
+    let (st, stream_body) = http_request(port, "POST", "/api/ai/chat", Some(&body));
+    assert_eq!(st, 200);
+    let mut done: Option<Value> = None;
+    let mut tools_seen: Vec<String> = Vec::new();
+    let mut deltas = String::new();
+    for block in stream_body.split("\n\n") {
+        let block = block.trim();
+        if block.is_empty() {
+            continue;
+        }
+        let data = block
+            .strip_prefix("data:")
+            .unwrap_or_else(|| panic!("bad SSE block {block:?}"))
+            .trim();
+        let ev: Value = serde_json::from_str(data).unwrap_or_else(|e| panic!("bad SSE JSON {data:?}: {e}"));
+        assert!(ev.get("error").is_none(), "unexpected SSE error {ev}");
+        if let Some(t) = ev.get("tool").and_then(|v| v.as_str()) {
+            tools_seen.push(t.to_string());
+        }
+        if let Some(d) = ev.get("delta").and_then(|v| v.as_str()) {
+            deltas.push_str(d);
+        }
+        if ev.get("done").and_then(|v| v.as_bool()).unwrap_or(false) {
+            done = Some(ev);
+        }
+    }
+    assert!(tools_seen.iter().any(|t| t == "seda_propose_edit"), "{tools_seen:?}");
+    assert!(deltas.starts_with("PROPOSAL VALIDATED: p-"), "{deltas}");
+    let done = done.expect("done event");
+    let web_props = done["proposals"].as_array().expect("proposals in done event");
+    assert_eq!(web_props.len(), 1);
+    assert!(web_props[0]["id"].as_str().unwrap().starts_with("p-"));
+    assert_eq!(web_props[0]["actions"].as_array().unwrap().len(), 2);
+    let _ = child.kill();
+    let _ = child.wait();
+    let (code, sd, _) = run(Some(&project), &["sch", "describe"]);
+    assert_eq!(code, 0);
+    let r1 = sd["symbols"].as_array().unwrap().iter().find(|s| s["reference"] == "R1").unwrap();
+    assert_eq!(r1["value"], "22k", "streamed proposal must not auto-apply");
     let _ = std::fs::remove_dir_all(&dir);
 }

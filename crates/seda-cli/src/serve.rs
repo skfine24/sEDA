@@ -45,7 +45,7 @@ fn rule_value(req: &Value, key: &str) -> Result<Option<f64>, String> {
     }
 }
 
-fn points_from_json(v: &Value) -> Result<Vec<seda_core::Point2>, String> {
+pub(crate) fn points_from_json(v: &Value) -> Result<Vec<seda_core::Point2>, String> {
     if let Some(s) = v.as_str() {
         return ops::parse_points(s);
     }
@@ -205,6 +205,14 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
                 let reference = req.get("reference").and_then(|v| v.as_str()).ok_or("missing reference")?;
                 seda_cad::remove_footprint(&mut ctx.project, reference)?;
                 json!({"ok": true, "removed": reference})
+            }
+            "apply_actions" => {
+                let actions = req
+                    .get("actions")
+                    .and_then(|v| v.as_array())
+                    .ok_or("missing actions array")?;
+                let results = crate::actions::apply_edit_actions(&mut ctx.project, &lib, actions)?;
+                json!({"ok": true, "applied": results.len(), "results": results})
             }
             "update_rules" => {
                 let mut rules = ctx.project.design_rules.clone();
@@ -499,6 +507,7 @@ fn handle_ai_chat_stream(stream: &mut TcpStream, project_dir: &Path, req: &Value
                 "model": v.get("model").cloned().unwrap_or(Value::Null),
                 "usage": v.get("usage").cloned().unwrap_or(Value::Null),
                 "tools_used": v.get("tools_used").cloned().unwrap_or(Value::Null),
+                "proposals": v.get("proposals").cloned().unwrap_or(Value::Null),
             }),
         ),
         Err(e) => send_sse(stream, &json!({"error": e})),

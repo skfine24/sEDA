@@ -304,7 +304,8 @@ pub fn build_system_prompt(project: &Project, library: &Library) -> String {
     s.push_str("You are the built-in AI design assistant inside sEDA, a standalone AI-first EDA tool (schematic capture + ERC, BOM, PCB CAD + native DRC, Gerber/Excellon export, KiCad-compatible mirrors, design skills and sPCB-Routing integration).\n");
     s.push_str("Answer in the user's language (Korean if the user writes in Korean). Be concise, technically accurate and specific. If you are unsure or lack data, say so.\n");
     s.push_str("You are chatting inside the sEDA Web UI. You can explain issues, review the design, and suggest exact sEDA CLI or MCP commands; you cannot directly modify project files from chat, so tell the user or agent what to run. Never invent MPN stock, prices or DRC results.\n");
-    s.push_str("You may call read-only project tools (seda_erc, seda_drc, seda_bom, seda_netlist, seda_board, seda_board_stats, seda_schematic, seda_search_library, seda_get_part) to fetch exact details that are not in the summary below. Tools cannot modify the project. Use them when needed instead of guessing, and cite their results.\n\n");
+    s.push_str("You may call read-only project tools (seda_erc, seda_drc, seda_bom, seda_netlist, seda_board, seda_board_stats, seda_schematic, seda_search_library, seda_get_part) to fetch exact details that are not in the summary below. Tools cannot modify the project. Use them when needed instead of guessing, and cite their results.\n");
+    s.push_str("To suggest edits, call seda_propose_edit with a short summary and an actions list. Proposals are validated on a copy and are NOT applied by the tool: the user must explicitly confirm/Apply them (Web UI Apply button, `seda apply-actions`, or the apply_actions command). Never claim an edit was applied unless the tool result or user confirms it. Prefer a small, focused set of actions per proposal.\n\n");
     s.push_str("Current project context:\n");
     s.push_str(&format!(
         "- Project: {} (revision {}, {} copper layer(s): {}, thickness {:.2} mm)\n",
@@ -578,6 +579,28 @@ pub fn tool_specs() -> Value {
                 "type": "object",
                 "properties": {"id": {"type": "string", "description": "Library part id, e.g. R_0603 or DFC_0402WGF1003TCE"}},
                 "required": ["id"]
+            })
+        }},
+        {"type": "function", "function": {
+            "name": "seda_propose_edit",
+            "description": "Validate a proposed list of project edits on a COPY without saving. The proposal is returned to the user for explicit confirmation and is NOT applied by this tool. Actions (1..20) each have a 'type': move_footprint {reference, x?, y?, rotation?, side?, locked?}; update_footprint {reference, value?, mpn?, x?, y?, rotation?, side?, locked?}; add_footprint {part, reference?, x, y, rotation?, side?, locked?}; remove_footprint {reference}; update_symbol {reference, value?, x?, y?, rotation?, dnp?, locked?}; add_track {net, layer, width?, points:[[x,y],...]}; add_via {net, x, y, diameter?, drill?}; remove_track {id}; remove_via {id}; update_rules {min_track_width?, min_clearance?, min_via_diameter?, min_via_drill?, hole_clearance?, copper_edge_clearance?, min_annular_ring?, hole_to_board_edge?}; add_waiver {check, contains, reason?}; remove_waiver {id}. Use exact references/ids from the project. Explain the proposal in your reply and ask the user to confirm/Apply it.",
+            "parameters": json!({
+                "type": "object",
+                "properties": {
+                    "summary": {"type": "string", "description": "Short human-readable summary of the proposed edits"},
+                    "actions": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 20,
+                        "description": "Edit action objects with 'type' and fields as described in the tool description",
+                        "items": {
+                            "type": "object",
+                            "properties": {"type": {"type": "string"}},
+                            "required": ["type"]
+                        }
+                    }
+                },
+                "required": ["summary", "actions"]
             })
         }}
     ])
@@ -918,7 +941,55 @@ fn post_chat(
     }
 }
 
-fn run_tool_call(call: &ToolCall, project: &Project, library: &Library) -> (String, String) {
+fn validate_proposal(
+    args: &Value,
+    project: &Project,
+    library: &Library,
+) -> Result<(Value, Option<Value>), String> {
+    let summary = args
+        .get("summary")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if summary.is_empty() {
+        return Err("proposal summary must not be empty".into());
+    }
+    let actions = args
+        .get("actions")
+        .and_then(|v| v.as_array())
+        .ok_or("missing actions array")?;
+    let mut trial = project.clone();
+    crate::actions::apply_edit_actions(&mut trial, library, actions)?;
+    let canonical = serde_json::to_string(actions).map_err(|e| e.to_string())?;
+    let id = format!(
+        "p-{}",
+        &seda_core::sha256_hex_str(&format!("{summary}|{canonical}"))[..8]
+    );
+    let n = actions.len();
+    let proposal = json!({
+        "id": id,
+        "summary": summary,
+        "actions": actions,
+        "action_count": n,
+    });
+    let content = json!({
+        "ok": true,
+        "proposal_id": id,
+        "validated": true,
+        "committed": false,
+        "action_count": n,
+        "note": "Validated on a copy only. NOT applied. The user must explicitly confirm/Apply this proposal."
+    });
+    Ok((content, Some(proposal)))
+}
+
+fn run_tool_call(
+    call: &ToolCall,
+    project: &Project,
+    library: &Library,
+    proposals: &mut Vec<Value>,
+) -> (String, String) {
     let args: Value = if call.arguments.trim().is_empty() {
         json!({})
     } else {
@@ -930,6 +1001,36 @@ fn run_tool_call(call: &ToolCall, project: &Project, library: &Library) -> (Stri
             }
         }
     };
+    if call.name == "seda_propose_edit" {
+        return match validate_proposal(&args, project, library) {
+            Ok((content, Some(proposal))) => {
+                let id = proposal
+                    .get("id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                if !proposals
+                    .iter()
+                    .any(|p| p.get("id").and_then(|v| v.as_str()) == Some(id.as_str()))
+                {
+                    if proposals.len() >= 5 {
+                        let msg = json!({"ok": false, "error": "proposal limit exceeded (max 5 per reply)"});
+                        return (tool_result_text(&msg), "error: seda_propose_edit".to_string());
+                    }
+                    proposals.push(proposal);
+                }
+                (tool_result_text(&content), "seda_propose_edit".to_string())
+            }
+            Ok((_, None)) => (
+                tool_result_text(&json!({"ok": false, "error": "proposal was empty"})),
+                "error: seda_propose_edit".to_string(),
+            ),
+            Err(e) => (
+                tool_result_text(&json!({"ok": false, "error": e})),
+                "error: seda_propose_edit".to_string(),
+            ),
+        };
+    }
     match execute_tool(&call.name, &args, project, library) {
         Ok(v) => (tool_result_text(&v), call.name.clone()),
         Err(e) => (tool_result_text(&json!({"error": e})), format!("error: {}", call.name)),
@@ -953,6 +1054,7 @@ pub fn ask_with_config(
         .build();
     let mut use_tools = true;
     let mut tools_used: Vec<String> = Vec::new();
+    let mut proposals: Vec<Value> = Vec::new();
     let mut model = cfg.model.clone();
     let mut usage = Value::Null;
     for round in 0..=MAX_TOOL_ROUNDS {
@@ -1009,7 +1111,7 @@ pub fn ask_with_config(
                 .unwrap_or(Value::Null);
             chat.push(assistant_tool_message(content, &calls));
             for c in &calls {
-                let (result, label) = run_tool_call(c, project, library);
+                let (result, label) = run_tool_call(c, project, library, &mut proposals);
                 tools_used.push(label);
                 chat.push(json!({"role": "tool", "tool_call_id": c.id, "content": result}));
             }
@@ -1020,6 +1122,9 @@ pub fn ask_with_config(
         let mut out = json!({"ok": true, "reply": reply, "model": model, "usage": usage});
         if !tools_used.is_empty() {
             out["tools_used"] = json!(tools_used);
+        }
+        if !proposals.is_empty() {
+            out["proposals"] = json!(proposals);
         }
         return Ok(out);
     }
@@ -1113,6 +1218,7 @@ pub fn ask_stream_with_config(
         .build();
     let mut use_tools = true;
     let mut tools_used: Vec<String> = Vec::new();
+    let mut proposals: Vec<Value> = Vec::new();
     let mut streamed_text = String::new();
     let mut model = cfg.model.clone();
     let mut usage = Value::Null;
@@ -1248,7 +1354,7 @@ pub fn ask_stream_with_config(
             chat.push(assistant_tool_message(content, &round_calls));
             for c in &round_calls {
                 on_event(StreamEvent::Tool(&c.name))?;
-                let (result, label) = run_tool_call(c, project, library);
+                let (result, label) = run_tool_call(c, project, library, &mut proposals);
                 tools_used.push(label);
                 chat.push(json!({"role": "tool", "tool_call_id": c.id, "content": result}));
             }
@@ -1273,6 +1379,9 @@ pub fn ask_stream_with_config(
         });
         if !tools_used.is_empty() {
             out["tools_used"] = json!(tools_used);
+        }
+        if !proposals.is_empty() {
+            out["proposals"] = json!(proposals);
         }
         return Ok(out);
     }
@@ -1549,10 +1658,11 @@ mod tests {
             "seda_schematic",
             "seda_search_library",
             "seda_get_part",
+            "seda_propose_edit",
         ] {
             assert!(names.contains(&expected), "missing tool spec {expected}");
         }
-        assert_eq!(names.len(), 9);
+        assert_eq!(names.len(), 10);
         let lib = Library::builtin();
         let mut project = Project::new("tooltest");
         let part = lib.get("R_0603").unwrap();

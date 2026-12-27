@@ -84,6 +84,9 @@
   .chk-items li span { flex:1; min-width:0; word-break:break-word; color:#ffb4ad; }
   .waive-btn { font-size:10px; padding:1px 5px; flex:none; }
   .chk-waived { color:var(--muted); font-size:11px; margin-top:4px; word-break:break-word; }
+  .ai-proposal { border:1px solid var(--accent); border-radius:6px; padding:6px 8px; background:#0d1b2a; font-size:11px; display:flex; flex-direction:column; gap:4px; }
+  .ai-proposal .ai-proposal-title { color:var(--accent); font-weight:600; word-break:break-word; }
+  .ai-proposal pre { max-height:110px; font-size:10px; }
 </style>
 </head>
 <body>
@@ -893,6 +896,7 @@ let aiConfig = null;
 let aiMessages = [];
 let aiBusy = false;
 let aiError = null;
+let aiProposals = [];
 let aiStreamText = '';
 let aiToolLog = '';
 let aiAbort = null;
@@ -1064,6 +1068,31 @@ function renderAiMessages() {
     box.appendChild(bubble);
   }
   if (aiError) box.appendChild(makeAiMsg('error', aiError));
+  for (const p of aiProposals) {
+    const card = document.createElement('div');
+    card.className = 'ai-proposal';
+    const title = document.createElement('div');
+    title.className = 'ai-proposal-title';
+    title.textContent = 'Proposed edits · ' + (p.action_count || (p.actions || []).length) + ' action(s) · ' + (p.summary || p.id || '');
+    card.appendChild(title);
+    const pre = document.createElement('pre');
+    pre.textContent = JSON.stringify(p.actions || [], null, 2);
+    card.appendChild(pre);
+    const row = document.createElement('div');
+    row.className = 'row';
+    const applyBtn = document.createElement('button');
+    applyBtn.className = 'primary mini';
+    applyBtn.textContent = 'Apply';
+    applyBtn.addEventListener('click', () => applyAiProposal(p));
+    const dismissBtn = document.createElement('button');
+    dismissBtn.className = 'mini';
+    dismissBtn.textContent = 'Dismiss';
+    dismissBtn.addEventListener('click', () => dismissAiProposal(p.id));
+    row.appendChild(applyBtn);
+    row.appendChild(dismissBtn);
+    card.appendChild(row);
+    box.appendChild(card);
+  }
   box.scrollTop = box.scrollHeight;
 }
 function updateAiStream(delta) {
@@ -1097,6 +1126,7 @@ async function sendAiMessage() {
   aiMessages.push({ role: 'user', content: text });
   input.value = '';
   aiError = null;
+  aiProposals = [];
   aiStreamText = '';
   aiToolLog = '';
   setAiBusy(true);
@@ -1121,6 +1151,7 @@ async function sendAiMessage() {
       st.done = true;
       st.reply = (typeof ev.reply === 'string' && ev.reply) ? ev.reply : st.text;
       st.model = ev.model || '';
+      if (Array.isArray(ev.proposals)) aiProposals = ev.proposals;
     }
   };
   try {
@@ -1137,6 +1168,7 @@ async function sendAiMessage() {
       if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
       st.reply = data.reply || '';
       st.model = data.model || '';
+      if (Array.isArray(data.proposals)) aiProposals = data.proposals;
       st.done = true;
     } else if (res.body && res.body.getReader) {
       const reader = res.body.getReader();
@@ -1179,6 +1211,7 @@ async function sendAiMessage() {
       if (!data.ok) throw new Error(data.error || 'AI request failed');
       st.reply = data.reply || '';
       st.model = data.model || '';
+      if (Array.isArray(data.proposals)) aiProposals = data.proposals;
       st.done = true;
     }
     if (st.error) throw new Error(st.error);
@@ -1215,6 +1248,31 @@ async function sendAiMessage() {
     input.focus();
   }
 }
+async function applyAiProposal(p) {
+  const actions = Array.isArray(p.actions) ? p.actions : [];
+  if (!actions.length) { dismissAiProposal(p.id); return; }
+  if (!confirm('Apply ' + actions.length + ' proposed edit(s) to the project?')) return;
+  const res = await api('/api/command', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ cmd: 'apply_actions', actions })
+  });
+  if (!res.ok) {
+    aiShowError('apply failed: ' + (res.error || 'error'));
+    renderAiMessages();
+    return;
+  }
+  aiProposals = aiProposals.filter(x => x.id !== p.id);
+  aiMessages.push({ role: 'assistant', content: 'Applied proposal: ' + (p.summary || p.id || 'edits') + ' (' + (res.applied || actions.length) + ' action(s))' });
+  saveAiChatHistory();
+  renderAiMessages();
+  await refresh();
+  setStatus('applied ' + (res.applied || actions.length) + ' proposed edit(s)');
+}
+function dismissAiProposal(id) {
+  aiProposals = aiProposals.filter(x => x.id !== id);
+  renderAiMessages();
+}
 function stopAi() {
   if (aiAbort) aiAbort.abort();
 }
@@ -1228,6 +1286,7 @@ function clearAiChat() {
   if (aiBusy) return;
   aiMessages = [];
   aiError = null;
+  aiProposals = [];
   saveAiChatHistory();
   renderAiMessages();
   setStatus('AI chat cleared');

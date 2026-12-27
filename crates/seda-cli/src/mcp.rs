@@ -211,6 +211,23 @@ fn tools() -> Value {
             }), &[])
         },
         {
+            "name": "seda_apply_actions",
+            "description": "Apply an explicit list of 1..20 edit actions and save the project. Intended for user/agent-confirmed application of AI edit proposals (seda_ai_ask proposals[].actions) or automation. Action types: move_footprint, update_footprint, add_footprint, remove_footprint, update_symbol, add_track, add_via, remove_track, remove_via, update_rules, add_waiver, remove_waiver (same shapes as the AI seda_propose_edit tool).",
+            "inputSchema": schema(json!({
+                "project": project,
+                "actions": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "items": {
+                        "type": "object",
+                        "properties": {"type": {"type": "string"}},
+                        "required": ["type"]
+                    }
+                }
+            }), &["actions"])
+        },
+        {
             "name": "seda_board_stats",
             "description": "Board statistics and design-quality metrics: outline/net area, layer stack, copper totals and per-layer track length, component/pad counts, courtyard utilization, per-net track length/segments/vias/zones/layers, and native DRC summary (ok/errors/waived/failed checks).",
             "inputSchema": schema(json!({"project": project}), &[])
@@ -771,6 +788,16 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                 bool_arg(args, "locked"),
             )?;
             Ok(ok_result(finish(&mut ctx, json!({"ok": true, "reference": reference}), true)?))
+        }
+        "seda_apply_actions" => {
+            let (mut ctx, lib) = open(args)?;
+            let actions = args
+                .get("actions")
+                .and_then(|v| v.as_array())
+                .ok_or("missing actions array")?;
+            let results = crate::actions::apply_edit_actions(&mut ctx.project, &lib, actions)?;
+            let value = json!({"ok": true, "applied": results.len(), "results": results});
+            Ok(ok_result(finish(&mut ctx, value, true)?))
         }
         "seda_board_stats" => {
             let (ctx, lib) = open(args)?;
