@@ -123,8 +123,15 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   pointer; stale responses are discarded via a request sequence number. On drop the existing
   `move_and_reroute` commit runs (and rolls back if incremental routing fails); group drags
   and Auto-route OFF skip preview.
+- **Deflated ZIP + ZIP64 packaging (build 38+)**: manufacturing `gerbers.zip`/`package.zip`
+  and portable project archives now use `seda_export::deflated_zip` (raw DEFLATE method 8 via
+  `flate2` when an entry shrinks, stored otherwise; deterministic fixed timestamp) instead of
+  stored-only entries, substantially reducing package/archive size. The writer emits ZIP64
+  records (ZIP64 EOCD/locator + ZIP64 extra fields) automatically beyond 32-bit limits, and
+  `read_zip`/`read_stored_zip` read method 0/8 entries and ZIP64 extra fields with CRC32,
+  decompressed-size and 256 MiB/1000-entry safety bounds.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.37`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.38`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -400,8 +407,9 @@ not touch files/history until a later save.
 
 ## Project archives (build 25+)
 
-`seda --project <dir> archive export [--out FILE]` writes a portable stored-ZIP archive
-(default `<project>/out/<name>.seda.zip`) using `seda_export::stored_zip`. It contains the
+`seda --project <dir> archive export [--out FILE]` writes a portable deflated ZIP archive
+(default `<project>/out/<name>.seda.zip`) using `seda_export::deflated_zip` (raw DEFLATE
+method 8 when it shrinks an entry, otherwise stored; ZIP64 records for >32-bit sizes). It contains the
 editable project sources, sorted by relative path: native `<name>.seda.json`, KiCad mirrors
 (`.kicad_sch/.kicad_pcb/.kicad_pro`), `.seda/skills/**`, project `library/**`, `skills/**` and
 other regular project files, plus `archive.json` (`seda-archive/1` manifest with tool version,
@@ -410,8 +418,9 @@ purpose: `out/`, `target/`, `.git/`, `.seda/history/` (undo snapshots), `.seda/a
 keys), any `*.seda.zip` and symlinks (never followed). Output:
 `{ok, out, name, revision, files, bytes}`.
 
-`seda archive import --file FILE --dir DIR` reads the stored ZIP (`read_stored_zip`: method 0
-only, CRC32 verified, no data descriptors/ZIP64, max 1000 entries / 256 MiB), rejects unsafe
+`seda archive import --file FILE --dir DIR` reads the ZIP (`read_zip`, backwards-compatible
+alias `read_stored_zip`: stored method 0 and deflate method 8, ZIP64 extra fields, CRC32 and
+decompressed-size verified, no data descriptors, max 1000 entries / 256 MiB), rejects unsafe
 entry paths (absolute, `..`, `.`, backslash, `:`, duplicates), optionally validates the
 `archive.json` schema and SHA-256 hashes before writing anything, requires a root
 `*.seda.json`, and requires `DIR` to be new or empty (no merging into existing projects). It
@@ -551,18 +560,19 @@ by default:
 - `bom.csv`, `bom.xlsx`, `bom_jlc.csv` (JLCPCB-style `Comment,Designator,Footprint,LCSC Part #`).
 - `cpl.csv` (detailed pick-and-place), `cpl_jlc.csv` (JLCPCB 5-column CPL, SMD + non-DNP).
 - `schematic.pdf`, `placement.pdf` (A4 landscape), `board_2d.png`, `board_3d.png` (1200×900).
-- `gerbers.zip` (build 16+) — stored-entry ZIP with the flat Gerber/Excellon file names
+- `gerbers.zip` (build 16+, deflated in build 38) — ZIP with the flat Gerber/Excellon file names
   (`F_Cu.gtl`, `B_Cu.gbl`, `Edge_Cuts.gm1`, `PTH.drl`, `NPTH.drl`, …) for direct fab upload.
 - `manifest.json` (`seda-package/1`) — tool version, project/revision, board counts, BOM/gerber
   summaries, `archives: {gerbers, package}` and `files: [{path, bytes, sha256}]` for every
   listed artifact including `gerbers.zip`.
-- `package.zip` (build 16+) — stored-entry ZIP containing every file from `manifest.files`
+- `package.zip` (build 16+, deflated in build 38) — ZIP containing every file from `manifest.files`
   (under relative paths such as `gerbers/F_Cu.gtl`, `bom.xlsx`, `board_3d.png`, `gerbers.zip`)
   plus `manifest.json`. `package.zip` is intentionally not listed inside `manifest.json` (no
   self-hash); the command output reports `gerbers_zip`/`package_zip` paths, entry counts and
-  byte sizes. Archives are uncompressed stored ZIP (32-bit, UTF-8 names, deterministic fixed
-  timestamp 2026-01-01), so file sizes are close to the sum of their contents and archives are
-  not ZIP64 (fine for normal boards; ZIP extraction tools and Python `zipfile` read them).
+  byte sizes. Archives are deflated ZIP (raw DEFLATE method 8 when smaller, otherwise stored;
+  UTF-8 names, deterministic fixed timestamp 2026-01-01) and the writer emits ZIP64 records
+  automatically when entry sizes/offsets or entry counts exceed 32-bit limits; XLSX workbooks
+  remain stored-entry ZIP for compatibility. ZIP extraction tools and Python `zipfile` read them.
 
 The `seda_package` MCP tool runs the same command and returns the CLI JSON (including the new
 archive fields).
@@ -893,12 +903,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.37, build 37)
-cargo test --workspace       # 83 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.38, build 38)
+cargo test --workspace       # 85 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 37 = `0.1.37`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 38 = `0.1.38`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -933,6 +943,14 @@ cargo test --workspace       # 83 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.38 (build 38) deflated ZIP + ZIP64 packaging validation:**
+  `cargo test --workspace` 85 tests pass (new `seda-export` unit tests:
+  `deflated_zip_compresses_roundtrips_and_rejects_corruption` verifies deflate method 8,
+  smaller archive, deterministic bytes, stored fallback for tiny entries and corrupt-stream
+  rejection; `zip64_forced_archive_roundtrips` verifies ZIP64 EOCD/locator + saturated EOCD +
+  ZIP64 local extra round-trip; existing stored ZIP tests unchanged).
+  - `flate2` 1.1.11/miniz_oxide resolved offline from the local cargo cache; `deflated_zip`
+    is now used for `archive export`, `gerbers.zip` and `package.zip` (XLSX stays stored).
 - **v0.1.37 (build 37) live drag routing preview validation:**
   `cargo test --workspace` 83 tests pass (serve test extended: `preview_move_reroute` on a
   project without routed nets returns `preview:true, routed:false, skipped` and leaves

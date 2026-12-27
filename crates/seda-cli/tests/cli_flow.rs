@@ -2141,9 +2141,14 @@ fn project_archive_export_import_roundtrip() {
     let (code, _nonempty, _) = run(None, &["archive", "import", "--file", archive_path.to_str().unwrap(), "--dir", dest.to_str().unwrap()]);
     assert_ne!(code, 0);
     // Tampered archive fails manifest checksum validation before writing anything.
-    let pos = raw.windows(3).position(|w| w == b"10k").expect("10k bytes in archive");
-    let mut tampered = raw.clone();
-    tampered[pos] = b'2';
+    let mut entries = seda_export::read_zip(&raw).expect("read deflated archive entries");
+    let native = entries
+        .iter_mut()
+        .find(|(n, _)| n == "arch.seda.json")
+        .expect("native project entry");
+    let changed = String::from_utf8_lossy(&native.1).replace("10k", "22k");
+    native.1 = changed.into_bytes();
+    let tampered = seda_export::deflated_zip(&entries).expect("rebuild tampered archive");
     let tampered_path = dir.join("tampered.seda.zip");
     std::fs::write(&tampered_path, &tampered).unwrap();
     let bad_dest = dir.join("tampered_out");

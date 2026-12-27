@@ -12,4 +12,4 @@ pub use image::{board_png_2d, board_png_3d, board_png_3d_with_base};
 pub use pdf::{placement_pdf, schematic_pdf};
 pub use pos::pos_to_csv;
 pub use xlsx::bom_to_xlsx;
-pub use zip::{read_stored_zip, stored_zip};
+pub use zip::{deflated_zip, read_stored_zip, read_zip, stored_zip};

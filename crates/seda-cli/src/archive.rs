@@ -93,7 +93,7 @@ pub fn export_archive(project_path: &Path, out: &Path) -> Result<Value, String> 
     let file_count = files.len();
     let mut zip_entries = files;
     zip_entries.push(("archive.json".to_string(), manifest_text.into_bytes()));
-    let zip = seda_export::stored_zip(&zip_entries);
+    let zip = seda_export::deflated_zip(&zip_entries)?;
     if let Some(parent) = out.parent() {
         if !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent)
@@ -134,7 +134,7 @@ fn safe_relative(rel: &str) -> Result<PathBuf, String> {
 /// KiCad mirrors/outputs and return `{ok, dir, name, revision, native, files, manifest, save}`.
 pub fn import_archive(file: &Path, dest: &Path) -> Result<Value, String> {
     let bytes = std::fs::read(file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
-    let entries = seda_export::read_stored_zip(&bytes)?;
+    let entries = seda_export::read_zip(&bytes)?;
     let mut manifest: Option<Value> = None;
     let mut writes: Vec<(PathBuf, Vec<u8>)> = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();

@@ -31,7 +31,7 @@ use seda_cad::{
 use seda_core::{PartDef, Project};
 use seda_export::{
     board_png_2d, board_png_3d_with_base, bom_to_xlsx, placement_pdf, pos_to_csv, schematic_pdf,
-    stored_zip,
+    deflated_zip,
 };
 use seda_gerber::{export_gerber_with_options, GerberOptions};
 use seda_kicad::{write_kicad_pcb, write_kicad_pro};
@@ -2707,7 +2707,7 @@ fn cmd_package(project_path: &Path, args: PackageArgs) -> Result<i32, String> {
         gz_entries.push((name, bytes));
     }
     let gerbers_zip = out.join("gerbers.zip");
-    let gz_bytes = stored_zip(&gz_entries);
+    let gz_bytes = deflated_zip(&gz_entries)?;
     write_bytes_file(&gerbers_zip, &gz_bytes)?;
     files.push(gerbers_zip.clone());
     let gz_count = gz_entries.len();
@@ -2778,7 +2778,7 @@ fn cmd_package(project_path: &Path, args: PackageArgs) -> Result<i32, String> {
     }
     pkg_entries.push(("manifest.json".to_string(), manifest_bytes));
     let package_zip = out.join("package.zip");
-    let pkg_bytes = stored_zip(&pkg_entries);
+    let pkg_bytes = deflated_zip(&pkg_entries)?;
     write_bytes_file(&package_zip, &pkg_bytes)?;
     let pkg_count = pkg_entries.len();
 

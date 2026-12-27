@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+flate2.workspace = true
 seda-core.workspace = true
 seda-library.workspace = true
 seda-schematic.workspace = true

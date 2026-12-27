@@ -1470,3 +1470,35 @@
   silently skipped when unavailable/fails; dragged footprint pads remain drawn at the old
   location (only courtyard ghost moves) until drop; 280 ms debounce adds latency on slow
   machines and each preview writes preview work/plan files under out/.
+
+
+## 2026-12-28 ? Build 38 (v0.1.38): deflated ZIP (flate2) + ZIP64 packaging/archive support
+
+- **Version:** `0.1.38` (build 38).
+- **Summary:**
+  - Added workspace dependency `flate2 = "1"` (resolved offline from the local cargo cache:
+    flate2 1.1.11 / miniz_oxide 0.9.1).
+  - Rewrote `crates/seda-export/src/zip.rs`:
+    - `stored_zip` kept byte-compatible (method 0, deterministic fixed DOS timestamp).
+    - New `deflated_zip(files) -> Result<Vec<u8>, String>`: raw DEFLATE (method 8) per entry
+      via `flate2::write::DeflateEncoder` (level 6) when it shrinks the data, else stored;
+      deterministic; ZIP64 automatic for >32-bit sizes/offsets and >=65535 entries.
+    - ZIP64 writer: local header ZIP64 extra (original/compressed sizes), central directory
+      ZIP64 extra (sizes/offset as needed), ZIP64 EOCD record + locator, saturated standard
+      EOCD; internal `build_zip(files, compress, force_zip64)` enables forced-ZIP64 tests.
+    - `read_zip` (and alias `read_stored_zip`): sequential reader for methods 0 and 8 with
+      ZIP64 extra field sizes, CRC32 verification, decompressed-size check, 256 MiB and 1000
+      entry limits, rejection of data descriptors / unknown methods / corrupt deflate streams.
+  - Switched portable archive export/import (`archive.rs`: `deflated_zip` / `read_zip`) and
+    manufacturing archives (`main.rs`: `gerbers.zip`, `package.zip`) to deflated ZIP. XLSX
+    writer remains stored-entry ZIP (existing tests expect raw XML strings in the workbook).
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `crates/seda-export/Cargo.toml`,
+  `crates/seda-export/src/lib.rs`, `crates/seda-export/src/zip.rs`,
+  `crates/seda-cli/src/archive.rs`, `crates/seda-cli/src/main.rs`, `README.md`, `log.md`.
+- **Validation:**
+  - `cargo test --workspace`: 85 tests pass (new deflated/ZIP64 zip unit tests).
+  - `cargo test -p seda-export --lib --offline` passes with cached flate2/miniz_oxide.
+- **Known limitations:** XLSX remains uncompressed stored ZIP; project archive ZIP is not
+  encrypted (integrity via manifest SHA-256); deflate compression level fixed at 6 (no
+  tunable level); PNG writer still uses its own stored zlib blocks; ZIP64 reading covers
+  sequential local headers (central-directory-only ZIP64 archives still not used).
