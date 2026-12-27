@@ -49,7 +49,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   checksums, plus two upload-ready archives: `gerbers.zip` (flat Gerber/Excellon files for the
   fab) and `package.zip` (every listed file + manifest, for archiving/hand-off).
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.26`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.27`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -644,75 +644,96 @@ and are cross-platform.
   connection runs on its own thread so a long AI call does not block editor refreshes; project
   commands still serialize through normal save ordering per request. There is no
   authentication: do not bind to a non-loopback host on an untrusted network. `/api/state`
-  includes `board.design_rules` and `drc_waivers`; `/api/command` handles `update_rules`
-  (finite >= 0 rule values, saved), `waiver_add` (`check`, `contains`, `reason`; deterministic
-  `w-...` id, saved) and `waiver_remove` (`id`, saved) in addition to the CAD/schematic tools.
-- The editor supports schematic select/move, wire, label, junction and NC tools; PCB
-  select/move footprint, track, via, rectangular zone and **delete** (click a track or via to
-  remove it; `/api/command` also handles `remove_track`/`remove_via`) tools; Save, Sync Board,
-  Fit, DRC/ERC check, **Undo** / **Redo** (enabled from `/api/state` `history` counts; post
-  `/api/command` `undo`/`redo`), and a **Route (sPCB)** button that runs placement + routing +
-  KiCad DRC in a subprocess and reloads the routed board. All changes go through the same typed
-  commands and autosave.
-- **Properties inspector (`Select/Move` click)**: clicking a footprint on the PCB (or a symbol
-  on the schematic) highlights it and opens editable fields. PCB footprint: Value, MPN, X/Y,
+  includes `board.design_rules`, `board.netclasses` and `drc_waivers`; `/api/command` handles
+  `update_rules` (finite >= 0 rule values, saved), `set_netclass` / `remove_netclass` (same
+  validation/exclusive net assignment as CLI `board netclass`, saved), `waiver_add` (`check`,
+  `contains`, `reason`; deterministic `w-...` id, saved) and `waiver_remove` (`id`, saved) in
+  addition to the CAD/schematic tools.
+- **Studio layout (build 27+)**: the embedded single-file editor is organised like a desktop EDA
+  application: a top bar (project name, revision, save state, PCB/Schematic segmented switch,
+  Undo/Redo, Sync, Route, Check, Save and AI toggle), a left vertical tool rail (PCB: Select,
+  Track, Via, Zone, Delete; Schematic: Select, Wire, Label, Junction, NC), a centre document tab
+  bar with project statistics and the canvas viewport, a resizable right dock with five tabs
+  (Inspect, Layers, Library, Rules, Check), the resizable AI Assistant panel, and a status bar
+  (message, active tool, live cursor mm, grid, zoom, last check badge, undo/redo depth). All
+  controls use system fonts with monospace numeric fields and inline SVG icons; there are no
+  external assets or network dependencies.
+- **Canvas interaction**: wheel zooms around the cursor; Shift+drag, middle-drag or Space+drag
+  pans; **Fit** (F / button) and zoom buttons are in the viewport. HUD chips show the active tool,
+  live X/Y mm, grid, and zoom percentage. The grid selector (PCB 0.25/0.5/1/2.5/5 mm, schematic
+  1/2.5/5/10 mm) and snap toggle (G cycles) live in Layers; hidden layers are skipped for SMD
+  pads, tracks and zones (vias and footprints stay visible), click a layer name to set the active
+  layer, and **Dim inactive copper layers** de-emphasises non-active layers. Drawing tools snap
+  PCB coordinates to the grid, draw a crosshair with a snap marker, show live length/angle (or
+  zone size) annotations while drawing, and finish with double-click, right-click or Enter; Esc
+  cancels. Hovering footprints, pads (net, SMD/THT, hole size), tracks (net, layer, width), vias
+  and schematic symbols shows a cursor tooltip with selection highlights. PCB rendering draws the
+  board outline/cutouts, translucent zone fills, tracks, SMD/THT pads with drills, vias,
+  courtyards and reference pills; selecting a footprint also draws its pad numbers. Schematic
+  rendering draws wires, junctions, no-connects, symbol bodies with pin stubs, pin numbers and
+  names, reference labels above and values below the body, net labels and DNP badges.
+- **Command palette and shortcuts**: Ctrl+K opens a searchable command palette with keyboard
+  navigation (save, undo/redo, fit, zoom, grid/snap, tab switch, DRC/ERC, sync, route, dock
+  panels, layer visibility/dim, add component/footprint, remove selected footprint, AI toggle and
+  settings, shortcut help). Shortcuts: Ctrl+S save, Ctrl+Z / Ctrl+Y undo/redo, F fit, G grid
+  cycle, S/T/V/Z/D PCB tools, S/W/L/J/N schematic tools, +/- zoom, ? shortcut help modal, Esc
+  cancel drawing / close dialogs. Typing in inputs keeps native text editing.
+- **Docked panels**: Inspect holds contextual tool options (net/layer/width, label name/kind), the
+  selection inspector and a collapsible project summary. Layers holds canvas grid/snap/dim
+  controls plus the copper layer list (visibility checkbox, colour dot, role, track count;
+  **Show all**). Library holds **Add Board Footprint** (PCB) and **Add Component** (schematic)
+  with debounced search and the existing `/api/library` commands. Rules holds the eight design
+  rule inputs with **Apply Rules**, a **Netclasses** manager (rows show width/clearance/via
+  metrics and net tags; **Edit** loads a class into the form, **Save** posts `set_netclass`,
+  **Remove** confirms via a modal and posts `remove_netclass`; `Default` cannot be removed) and
+  the audited **DRC Waivers** list/form. Check renders the formatted DRC/ERC report, raw JSON and
+  a **Run DRC / ERC** button; running a check auto-switches to this pane and updates the dock tab
+  badge, status bar badge and summary line. Selecting an object auto-opens Inspect. Dock and AI
+  panel widths are resizable by dragging their splitters, and the active dock tab/widths are
+  remembered in `localStorage`.
+- **Properties inspector (`Select/Move` click)**: clicking a footprint on the PCB (or a symbol on
+  the schematic) highlights it and opens editable fields. PCB footprint: Value, MPN, X/Y,
   rotation, side (top/bottom), locked; **Apply** sends one `update_footprint` command
   (`move_footprint` + `set_footprint_fields`), plus **Rotate 90°**, **Flip**, and **Remove**
-  (confirm; locked footprints must be unlocked first — `/api/command` `remove_footprint`).
-  Value edits are mirrored to the matching schematic symbol so BOM/ERC stay consistent;
-  removing a synced footprint keeps the symbol (Sync Board can re-add it). Schematic symbol:
-  Value, X/Y, rotation, DNP, locked; **Apply** sends `update_symbol` (`move_symbol` +
-  `set_symbol_field`, value mirrored to an existing board footprint), plus **Rotate 90°** and
-  **Toggle DNP**. Selection is drawn with a blue outline and cleared by clicking empty canvas
-  or switching tabs.
-- **Layer visibility**: PCB sidebar lists every copper layer with a coloured dot and checkbox
-  (persisted in page memory); hidden layers are skipped for SMD pads, tracks and zones (vias
-  and footprint outlines stay visible). **Show all** restores every layer.
-- **Add Board Footprint**: search the embedded/project library (`/api/library?board=1`),
-  choose a part, enter X/Y and **Add** — creates a board-only footprint (no schematic symbol,
-  e.g. mounting holes) via `/api/command` `add_footprint` (wraps `seda_cad::add_board_footprint`,
-  auto reference when omitted). The same library endpoint supports URL-encoded queries.
-- **Add Component (schematic tab)**: search the full library (`/api/library?query=&limit=150`,
-  without the `board=1` filter), pick a part, optionally enter Ref/Value and X/Y (mm), click
-  **Add Part** — posts `/api/command` `add_part` (wraps `ops::add_part`; auto reference when Ref
-  is empty, default value = part name, saved). Run **Sync Board** afterwards to create the PCB
-  footprint. This is the human-UI counterpart of the `add_part` AI edit action.
-- **Design Rules & Waivers panel** (collapsible `<details>` in the sidebar, open on demand):
-  eight numeric rule inputs (Min track width, Min clearance, Min via diameter, Min via drill,
-  Hole clearance, Copper edge, Min annular ring, Hole to board edge) with **Apply Rules**
-  (`update_rules`; negative/non-numeric input rejected client-side and server-side, saved to
-  `design_rules`); DRC waiver list showing `id · check · contains — reason` with **Remove**
-  buttons, plus an add form (check name input with datalist of all 15 check names and `*`,
-  item substring, reason, **Add Waiver**). All rows use safe textContent rendering; fields are
-  repopulated from state after every refresh/command.
-- **Formatted Check Result view**: clicking **DRC / ERC** renders a readable report above the
-  raw JSON (`#check-view`): a summary badge (DRC/ERC PASS or FAIL) with failed-check and waived
-  counts, one row per check (`PASS`/`FAIL` badge, check name, detail), and for failing checks an
-  item list where every violation has a **Waive** button. Clicking **Waive** asks for an audit
-  reason (`prompt`) and sends `/api/command` `waiver_add` with `check = check.name`,
-  `contains = <full item text>`, `reason`; on success the editor refreshes state/waiver list and
+  (custom modal confirm; locked footprints must be unlocked first - `/api/command`
+  `remove_footprint`). A pad chip list shows pad numbers and nets. Value edits mirror to the
+  matching schematic symbol so BOM/ERC stay consistent; removing a synced footprint keeps the
+  symbol (Sync Board can re-add it). Schematic symbol: Value, X/Y, rotation, DNP, locked;
+  **Apply** sends `update_symbol` (`move_symbol` + `set_symbol_field`, value mirrored to an
+  existing board footprint), plus **Rotate 90°** and **Toggle DNP**. Selection is drawn with a
+  blue outline and cleared by clicking empty canvas or switching tabs.
+- **Formatted Check Result view**: clicking **Check** / **Run DRC / ERC** renders a readable report
+  in the Check pane: a summary badge (DRC/ERC PASS or FAIL) with failed-check and waived counts,
+  one row per check (`PASS`/`FAIL` badge, check name, detail), and for failing checks an item list
+  where every violation has a **Waive** button. Clicking **Waive** opens a custom modal asking
+  for an audit reason and sends `/api/command` `waiver_add` with `check = check.name`,
+  `contains = <full item text>`, `reason`; on success the editor refreshes state/waivers and
   re-runs DRC automatically so the item moves into the `waived` audit line. ERC results list
-  `[code] message` rows with warn/err badges. Raw JSON remains in `#check-result`.
-- **AI Assistant panel** (right side, toggled by **AI Chat** in the header, open by default):
-  shows readiness pill (`ready · <model>` or `not configured`), settings form (Base URL, Model
-  with datalist + **Load models** button, Path, API key password field, temperature, timeout,
-  extra system prompt, Save / Clear Key / Clear Prompt), scrollable chat history
-  (user/assistant/error bubbles, safe textContent rendering), quick prompts (**Design review**,
-  **ERC/BOM status**, **Next steps**), input box (Enter sends, Shift+Enter newline), Send,
-  **Stop** (aborts the fetch; partial streamed text is kept with `…`) and Clear.
-  Replies stream token-by-token into the assistant bubble (`▍` cursor); while a read-only
-  project tool runs, the bubble shows `Using project tool: <name>...` and the status bar shows
-  `AI is calling project tool: <name>`. If the stream fails or ends early the pending user
-  message is restored to the input when no text arrived. A partial reply is kept and the error
-  bubble is shown. "Not configured" errors auto-open the settings form. Chat history is
-  persisted in browser `localStorage` per project (`seda.ai.chat.<name>`, last 40 messages) and
-  restored on reload; **Clear** removes the stored conversation. If the model returns edit
-  proposals, the panel renders a **Proposed edits** card per proposal (summary, action count,
-  pretty-printed actions JSON, **Apply** and **Dismiss** buttons). **Apply** asks for
-  confirmation, posts `apply_actions`, appends an assistant note `Applied proposal: ... (N
-  action(s))` to chat history and refreshes the editor; **Dismiss** removes the card. Proposal
-  cards live in page memory (not persisted to `localStorage`). The panel is plain HTML/CSS/JS
-  (no external assets).
+  `[code] message` rows with refs and warn/err badges. Raw JSON remains in `#check-result`.
+- **AI Assistant panel** (resizable, toggled from the top bar or rail, open by default): shows a
+  readiness pill (`ready - <model>` or `not configured`), a collapsible settings form (Base URL,
+  Model with datalist + **Load models**, Path, API key password field, temperature, timeout,
+  extra system prompt, Save / Clear Key / Clear Prompt), scrollable chat history, quick prompts
+  (**Design review**, **ERC/BOM status**, **Next steps**, **Fix DRC**), input box (Enter sends,
+  Shift+Enter newline), Send, **Stop** (aborts the fetch; partial streamed text is kept with
+  `[stopped]`) and Clear. Assistant replies are rendered with a safe Markdown-lite renderer
+  (headings, paragraphs, lists, bold, inline code and fenced code blocks built from DOM text
+  nodes, never HTML injection) and expose a per-message **Copy** button. Replies stream
+  token-by-token into the bubble; while a read-only project tool runs, the bubble shows
+  `Using project tool: <name>...` and the status bar shows `AI is calling project tool: <name>`.
+  If the stream fails or ends early the pending user message is restored to the input when no
+  text arrived; a partial reply is kept and the error bubble is shown. "Not configured" errors
+  auto-open the settings form. Chat history is persisted in browser `localStorage` per project
+  (`seda.ai.chat.<name>`, last 40 messages) and restored on reload; **Clear** removes the stored
+  conversation. If the model returns edit proposals, the panel renders a **Proposed edits** card
+  per proposal (summary, action count, pretty-printed actions JSON, **Apply** and **Dismiss**
+  buttons). **Apply** asks for confirmation in a custom modal, posts `apply_actions`, appends an
+  assistant note `Applied proposal: ... (N action(s))` to chat history and refreshes the editor;
+  **Dismiss** removes the card. Proposal cards live in page memory (not persisted to
+  `localStorage`).
+- **Modal dialogs & notifications**: custom modal dialogs replace browser `prompt`/`confirm` for
+  confirmations, waiver reasons and shortcut help. Transient toasts show command successes and
+  errors near the lower-right canvas corner; errors are also highlighted in the status bar.
 - `seda_render` supports targets `pcb`/`schematic` (SVG), `pcb_2d`/`pcb_3d` (PNG, optional
   `width`/`height`), `schematic_pdf`, `placement_pdf` and `pos_csv` (CPL CSV with optional
   `format`/`smd_only`); `seda_bom` accepts `format: "xlsx"` (defaults to `out/bom.xlsx`) and
@@ -755,12 +776,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.26, build 26)
+cargo build --release        # target/release/seda(.exe) (v0.1.27, build 27)
 cargo test --workspace       # 67 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 26 = `0.1.26`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 27 = `0.1.27`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -795,6 +816,19 @@ cargo test --workspace       # 67 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.27 (build 27) Professional studio UI validation:** `cargo test` 67 tests pass. The HTTP
+  serve test asserts 41 new editor markers (studio shell: `topbar`, `rail-pcb`, `rail-sch`,
+  `dock-tabs`, panes, `palette-input`, `statusbar`; helpers: `showDock`, `openPalette`,
+  `renderMarkdownInto`, `renderNetclasses`, `saveNetclass`, `removeNetclass`, `zoomBy`,
+  `cycleGrid`, `updateHover`, `openModal`, `uiConfirm`, `initResizer`, ...). Interactive browser
+  validation (headless Chrome CDP against `seda serve` on an `examples/blinky` copy):
+  real canvas click selects R1 and opens Inspect with 2 pad chips; schematic tab click selects J1
+  and shows symbol properties; layer name click sets B.Cu active and visibility checkbox hides and
+  restores a layer; library search `mounting` returns 3 board parts; UI netclass save creates
+  `POWER` (0.5 mm, GND/+5V) and modal-confirmed remove restores `Default`; Check runs 15 DRC
+  checks (PASS), switches to the Check pane and updates badges; command palette filters and runs
+  "dim inactive layers"; shortcuts modal shows 21 rows and closes on Esc; Markdown renderer
+  produces h2/ul/strong/code/pre nodes; zero uncaught exceptions or console errors.
 - **v0.1.26 (build 26) netclass management validation:** `cargo test` 67 tests pass. New
   `netclass` unit test (exclusive net assignment, comma-string dedupe, invalid dimensions and
   reserved `Default` removal rejected); action test covers `set_netclass`/`remove_netclass`;
@@ -1049,21 +1083,26 @@ cargo test --workspace       # 67 tests
   the nearest outline/cutout edge minus drill radius (no plated-slot support). `dangling_tracks`
   is endpoint-only (mid-track gaps are caught by clearance/connectivity); intentional stubs
   can be suppressed with audited DRC waivers (recorded in the report `waived` list), but
-  waiver matching is substring-based rather than structured item ids (the Web UI sidebar can
-  edit rules, add/remove waivers, and waive individual DRC result items from the formatted
-  Check Result view with a prompted reason; bulk waivers are still done via the add form,
-  CLI or MCP). Tracks with an empty net are treated as graphic copper and skipped.
+  waiver matching is substring-based rather than structured item ids (the Web UI Rules pane can
+  edit rules, manage netclasses and add/remove waivers, and waive individual DRC result items
+  from the formatted Check Result view via a reason modal; bulk waivers are still done via the
+  add form, CLI or MCP). Tracks with an empty net are treated as graphic copper and skipped.
 - KiCad footprint library entries are not installed, so `kicad-cli drc` reports
   `lib_footprint_issues` warnings (no errors).
 - Built-in library sourcing entries are unverified placeholders until DigiKey validation is
   performed.
-- Web editor is a lightweight secondary client (select/move, wire/label/junction/NC, track/via/
-  rectangular zone/delete, Route button, AI chat panel, property inspector for footprints and
-  symbols with value/MPN/position/rotation/side/lock/DNP, layer visibility toggles, add
-  board-only library footprint, remove footprint); advanced schematic editing (delete/undo,
-  reference rename, label/wire edit), multi-select, interactive push-and-shove routing and 3D
-  WebGL preview are future work. Removing a synced footprint does not remove its schematic
-  symbol; Sync Board re-adds it. Layer visibility and selection are page-memory only.
+- Web editor is a professional-style secondary client (top bar, tool rail, docked Inspect /
+  Layers / Library / Rules / Check panes, status bar, command palette, modal dialogs, Markdown
+  AI chat, hover tooltips): select/move, wire/label/junction/NC, track/via/rectangular
+  zone/delete, Route button, property inspector for footprints (with pad/net chips) and symbols
+  (value/MPN/position/rotation/side/lock/DNP), layer visibility/active layer/dimming, grid/snap
+  controls, add library component or board-only footprint, remove footprint, design rules,
+  netclass editor and DRC waiver tools. View/selection state (zoom, pan, selection, hidden
+  layers, active layer) is page-memory only; dock tab and panel widths persist in
+  `localStorage`. Advanced schematic editing (delete/undo, reference rename, label/wire edit),
+  multi-select, interactive push-and-shove routing, KiCad project import and 3D WebGL preview
+  remain future work. Removing a synced footprint does not remove its schematic symbol; Sync
+  Board re-adds it.
 - Built-in AI assistant can call nine **read-only** project tools and `seda_propose_edit`, which
   validates a proposed edit batch on a project copy and returns it as a proposal. The assistant
   never writes project files by itself: a proposal is applied only by an explicit user/agent
@@ -1074,10 +1113,9 @@ cargo test --workspace       # 67 tests
   a simple linear stack (no named branches; snapshots are plaintext project JSON and larger
   projects duplicate up to 20 native files). Web UI proposal cards are kept in page memory only
   (not restored after reload). The edit-action whitelist covers footprints, symbols/parts,
-  wires/labels/junctions/NC, tracks/vias, zones, outline, layer count, rules and waivers, but
-  not board text, skills, routing or file/library management; (netclass editing is supported via
-  `set_netclass`/`remove_netclass`, CLI `board netclass` and MCP `seda_board_netclass`); schematic
-  symbol deletion and wire/label editing remain manual/CLI-only in the Web UI.
+  wires/labels/junctions/NC, tracks/vias, zones, outline, layer count, netclasses, rules and
+  waivers, but not board text, skills, routing or file/library management; schematic symbol
+  deletion and wire/label editing remain manual/CLI-only in the Web UI.
   Tools depend on model function-calling support; if the endpoint rejects `tools` it falls back
   to plain chat (and no tool data is fetched beyond the compiled system prompt). Tool loops are
   capped at 6 rounds / 16 calls, 16k chars per result, 20 actions per batch and 5 proposals per

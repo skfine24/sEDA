@@ -1010,3 +1010,56 @@
 - **Known limitations:** netclass assignment is by net name only (no wildcard/pattern rules,
   no per-class zone/diff-pair rules); `Default` values remain editable but the class cannot be
   removed; KiCad `.kicad_pro` netclass mirror regenerates on save.
+
+## 2026-12-27 ? Build 27 (v0.1.27): professional studio UI overhaul (Web editor)
+
+- **Version:** `0.1.27` (build 27).
+- **Summary:**
+  - Rebuilt `crates/seda-cli/assets/editor.html` (single offline file, inline CSS/SVG icons, no
+    external assets) from a sidebar form into a desktop-EDA-style studio: top bar (project chip,
+    revision, save state, PCB/Schematic segmented switch, undo/redo, Sync, Route, Check, Save,
+    AI toggle), left tool rail (PCB Select/Track/Via/Zone/Delete, schematic Select/Wire/Label/
+    Junction/NC), document tab bar with stats, canvas viewport with HUD chips/zoom controls/
+    tooltips/toasts/loading overlay, resizable 5-tab right dock (Inspect, Layers, Library, Rules,
+    Check), resizable AI panel, and status bar (message, tool, live X/Y, grid, zoom, check badge,
+    undo/redo counts).
+  - Canvas: smooth wheel zoom around cursor, Shift/middle/Space-drag panning, Fit/zoom buttons,
+    major/minor grid with axes and grid-size selector (PCB 0.25..5 mm, schematic 1..10 mm), snap
+    toggle, crosshair + snap marker while drawing, live length/angle/zone-size annotations, hover
+    tooltips and highlights for footprints/pads/tracks/vias/symbols, active-layer highlighting and
+    optional dimming of inactive copper layers, translucent zone fills, pad numbers on selected
+    footprints, schematic pin stubs with pin names/numbers, value labels moved below symbol bodies,
+    DNP badges, reference pills.
+  - Workflow: command palette (Ctrl+K, fuzzy filter, keyboard nav, 25 commands), keyboard
+    shortcuts (Ctrl+S, Ctrl+Z/Y, F, G, S/T/V/Z/D, S/W/L/J/N, +/-, ?, Esc), shortcuts modal, custom
+    modal dialogs (`uiConfirm`/`uiPrompt`) replacing browser prompt/confirm, toast notifications,
+    save-state indicator, auto-switch to Inspect on selection and Check pane on DRC/ERC.
+  - Dock panels: Inspect (tool options, selection inspector + pad/net chips, project summary);
+    Layers (grid/snap/dim controls, visibility checkboxes, click-to-activate layer, track counts);
+    Library (Add Board Footprint / Add Component with debounced search); Rules (8 design rules,
+    Netclass manager backed by build 26 HTTP `set_netclass`/`remove_netclass`, audited waivers);
+    Check (formatted DRC/ERC view, raw JSON, run button). Dock/AI widths and active dock tab
+    persist in `localStorage`.
+  - AI panel: safe Markdown-lite rendering of assistant replies (headings, lists, bold, inline
+    code, fenced code blocks built with DOM nodes), per-reply Copy button, 4th quick prompt
+    "Fix DRC", `[stopped]` partial text marker; streaming, tools, proposals and settings retained.
+  - `crates/seda-cli/tests/cli_flow.rs`: HTTP serve test asserts 41 additional editor markers
+    (studio shell, palette, modals, Markdown, netclass UI, hover/draw helpers).
+  - README/log updated; version 0.1.27; tests 67.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cli/assets/editor.html`, `crates/seda-cli/tests/cli_flow.rs`.
+- **Reason:** user requested improving the sEDA UI to professional-program quality.
+- **Validation:**
+  - `node --check` on extracted inline script: pass (0 syntax errors).
+  - Headless Chrome CDP interactive test against `seda serve` on an `examples/blinky` copy:
+    real canvas click selected R1 with Inspect/pad chips; schematic click selected J1; layer
+    activation/visibility toggles worked; library search returned 3 mounting parts; netclass
+    creation via UI saved `POWER` (0.5 mm, GND/+5V) and modal-confirmed removal restored
+    `Default`; DRC ran 15 checks PASS, switched to Check pane and updated badges; palette filter
+    ran "dim inactive layers"; shortcuts modal showed 21 rows and closed with Esc; Markdown
+    renderer produced h2/ul/strong/code/pre; zero uncaught exceptions or console errors.
+  - `cargo test --workspace`: 67 tests pass.
+- **Known limitations:** Web editor remains a secondary client (no multi-select, push-and-shove
+  routing, schematic wire/label editing/deletion, KiCad import or 3D WebGL view); view/selection
+  state (zoom/pan/selection/hidden layers) is page-memory only; layout is desktop-first with the
+  dock hidden below 780 px; all JS/CSS lives in one ~174 KB HTML asset.
