@@ -41,6 +41,118 @@ pub enum PadShape {
     RoundRect,
 }
 
+/// Copper polygon for a pad of the given shape/rotation (screen coordinates, Y down).
+/// Circle returns a 12-gon; Oval is a stadium (semicircular ends); RoundRect has rounded
+/// corners with radius = `ratio.clamp(0, 0.5) * min(width, height)`.
+pub fn pad_shape_polygon(
+    center: Point2,
+    width: f64,
+    height: f64,
+    rotation_deg: f64,
+    shape: PadShape,
+    roundrect_ratio: f64,
+) -> Vec<Point2> {
+    let xf = |local: Point2| rotate_ccw(local, rotation_deg).add(center);
+    let w = width.max(0.0);
+    let h = height.max(0.0);
+    match shape {
+        PadShape::Circle => {
+            let r = w.min(h) / 2.0;
+            (0..12)
+                .map(|i| {
+                    let a = i as f64 * std::f64::consts::TAU / 12.0;
+                    xf(Point2::new(r * a.cos(), r * a.sin()))
+                })
+                .collect()
+        }
+        PadShape::Rect => crate::geom::rect_polygon(center.x, center.y, w, h, rotation_deg),
+        PadShape::Oval => {
+            let mut pts: Vec<Point2> = Vec::with_capacity(20);
+            let steps = 6usize;
+            if w >= h {
+                let r = h / 2.0;
+                let half = (w - h) / 2.0;
+                // right semicircle from -90deg to +90deg
+                for i in 0..=steps {
+                    let a = -std::f64::consts::FRAC_PI_2 + std::f64::consts::PI * i as f64 / steps as f64;
+                    pts.push(xf(Point2::new(half + r * a.cos(), r * a.sin())));
+                }
+                // left semicircle from +90deg to +270deg
+                for i in 0..=steps {
+                    let a = std::f64::consts::FRAC_PI_2 + std::f64::consts::PI * i as f64 / steps as f64;
+                    pts.push(xf(Point2::new(-half + r * a.cos(), r * a.sin())));
+                }
+            } else {
+                let r = w / 2.0;
+                let half = (h - w) / 2.0;
+                // bottom semicircle from 0deg to 180deg
+                for i in 0..=steps {
+                    let a = std::f64::consts::PI * i as f64 / steps as f64;
+                    pts.push(xf(Point2::new(r * a.cos(), half + r * a.sin())));
+                }
+                // top semicircle from 180deg to 360deg
+                for i in 0..=steps {
+                    let a = std::f64::consts::PI + std::f64::consts::PI * i as f64 / steps as f64;
+                    pts.push(xf(Point2::new(r * a.cos(), -half + r * a.sin())));
+                }
+            }
+            pts
+        }
+        PadShape::RoundRect => {
+            let r = roundrect_ratio.clamp(0.0, 0.5) * w.min(h);
+            if r <= 1e-6 || w <= 2.0 * r + 1e-9 || h <= 2.0 * r + 1e-9 {
+                // Degenerate roundrect behaves like a rect; tiny radius fall back to rect too.
+                if r * 2.0 >= w.min(h) {
+                    let rr = w.min(h) / 2.0;
+                    // stadium when the ratio is 0.5 (capsule)
+                    let hh = h / 2.0;
+                    let mut pts = Vec::new();
+                    let steps = 6usize;
+                    if w >= h {
+                        let half = (w - h) / 2.0;
+                        for i in 0..=steps {
+                            let a = -std::f64::consts::FRAC_PI_2 + std::f64::consts::PI * i as f64 / steps as f64;
+                            pts.push(xf(Point2::new(half + rr * a.cos(), rr * a.sin())));
+                        }
+                        for i in 0..=steps {
+                            let a = std::f64::consts::FRAC_PI_2 + std::f64::consts::PI * i as f64 / steps as f64;
+                            pts.push(xf(Point2::new(-half + rr * a.cos(), rr * a.sin())));
+                        }
+                    } else {
+                        for i in 0..=steps {
+                            let a = std::f64::consts::PI * i as f64 / steps as f64;
+                            pts.push(xf(Point2::new(rr * a.cos(), hh - rr + rr * a.sin())));
+                        }
+                        for i in 0..=steps {
+                            let a = std::f64::consts::PI + std::f64::consts::PI * i as f64 / steps as f64;
+                            pts.push(xf(Point2::new(rr * a.cos(), -(hh - rr) + rr * a.sin())));
+                        }
+                    }
+                    return pts;
+                }
+                return crate::geom::rect_polygon(center.x, center.y, w, h, rotation_deg);
+            }
+            let hw = w / 2.0;
+            let hh = h / 2.0;
+            let corners = [
+                (hw - r, -hh + r, -std::f64::consts::FRAC_PI_2), // top-right
+                (hw - r, hh - r, 0.0),                           // bottom-right
+                (-hw + r, hh - r, std::f64::consts::FRAC_PI_2),  // bottom-left
+                (-hw + r, -hh + r, std::f64::consts::PI),        // top-left
+            ];
+            let steps = 5usize;
+            let mut pts = Vec::with_capacity(4 * (steps + 1));
+            for (cx, cy, start) in corners {
+                for i in 0..=steps {
+                    let a = start + std::f64::consts::FRAC_PI_2 * i as f64 / steps as f64;
+                    pts.push(xf(Point2::new(cx + r * a.cos(), cy + r * a.sin())));
+                }
+            }
+            pts
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum PinType {
@@ -546,6 +658,10 @@ pub struct BoardPad {
     /// schematic-derived nets from `pad_net_map` take precedence when present).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub net: Option<String>,
+    /// Corner radius ratio for `RoundRect` pads (fraction of the shorter side, 0..0.5).
+    /// `None` uses the KiCad default 0.25.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roundrect_ratio: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -603,18 +719,14 @@ impl BoardFootprint {
     pub fn pad_world_polygon(&self, pad: &BoardPad) -> Vec<Point2> {
         let c = self.pad_world_center(pad);
         let deg = self.rotation + pad.rotation;
-        match pad.shape {
-            PadShape::Circle => {
-                let r = pad.width.min(pad.height) / 2.0;
-                (0..12)
-                    .map(|i| {
-                        let a = i as f64 * std::f64::consts::TAU / 12.0;
-                        Point2::new(c.x + r * a.cos(), c.y + r * a.sin())
-                    })
-                    .collect()
-            }
-            _ => crate::geom::rect_polygon(c.x, c.y, pad.width, pad.height, deg),
-        }
+        pad_shape_polygon(
+            c,
+            pad.width,
+            pad.height,
+            deg,
+            pad.shape,
+            pad.roundrect_ratio.unwrap_or(0.25),
+        )
     }
 
     pub fn courtyard_world(&self) -> Vec<Point2> {

@@ -107,7 +107,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   nets/reference; MCP `seda_route` accepts `joint`, `place_candidates`, `refine`,
   `place_iterations`, `incremental`, `nets`, `footprint`.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.33`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.34`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -441,6 +441,11 @@ placement/rotation/side/lock; `board add-track`, `board add-via`, `board add-zon
   same-net pads/tracks/vias touching a filled pour region are unioned with that region node.
   Zone-only nets pass when a filled pour actually connects their pads; disconnected pad groups
   still fail. Detail mentions the number of zone fill layers included.
+- `isolated_copper` ? net-assigned zone fill regions that touch no same-net pad, track or
+  via are reported as isolated copper islands. Native scanline fill creates tiny single/few-cell
+  pockets in dense areas (KiCad island-removal cleans these), so only islands >= 1.0 mm? are
+  flagged; the detail shows connected regions and ignored tiny pockets. Unassigned (empty-net)
+  zones are skipped.
 - `dangling_tracks` — stub detection for tracks with a non-empty net: both polyline endpoints
   must touch same-net copper on the track layer — a pad (circle/polygon overlap with half track
   width), a via spanning the layer, another track segment (or a non-adjacent own segment), or a
@@ -860,12 +865,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.33, build 33)
-cargo test --workspace       # 78 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.34, build 34)
+cargo test --workspace       # 80 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 33 = `0.1.33`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 34 = `0.1.34`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -900,6 +905,20 @@ cargo test --workspace       # 78 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.34 (build 34) pad shape accuracy + isolated-copper DRC validation:**
+  `cargo test --workspace` 80 tests pass (new core `pad_shape_polygon_models_oval_and_roundrect_corners`
+  test; new CAD `drc_detects_isolated_zone_copper_island` test).
+  - `BoardPad.roundrect_ratio` is parsed from KiCad `(roundrect_rratio ...)` (default 0.25) and
+    written back for roundrect pads; `pad_shape_polygon` builds 14-vertex stadium ovals and
+    24-vertex rounded rectangles (ratio 0.5 capsule, ratio 0 degenerate rect) for
+    `BoardFootprint::pad_world_polygon` / `collect_pads`, affecting native clearance, hole
+    clearance, zone fill and dangling-track checks.
+  - AF1400X P3 1.0.2 board-only re-import native DRC (`board check`): previous baseline had 3
+    failed checks (40 clearance + 9 hole-clearance findings from rounded pads treated as
+    rects). After the shape fix both `clearance` and `hole_clearance` pass; remaining failed
+    checks are `footprints_inside_outline` (6 intended edge connector/switch overhangs) and
+    the new `isolated_copper` finding a real-looking `+3V3` In2.Cu island (~1.25 mm?) near
+    (108.53, 113.53); 56 tiny scanline pockets (<1.0 mm?) are reported as ignored.
 - **v0.1.33 (build 33) merged KiCad board+schematic import validation:**
   `cargo test --workspace` 78 tests pass (new CLI test `kicad_pcb_and_schematic_merge_cli_preserves_board_geometry_on_sync`:
   one U1 footprint linked to one Device:R symbol with footprint `Lib:Test`, 2 nets,
@@ -1261,7 +1280,7 @@ cargo test --workspace       # 78 tests
   id and value only (not pad geometry/rotation of stale board snapshots); run `board sync`
   after library footprint changes. Edge-clearance checks use polygon/segment distances to the
   outline and cutouts; `pad_annular_ring` uses the minimum pad dimension for non-circular
-  through-hole pads and skips NPTH/SMD pads; `hole_to_board_edge` checks hole center distance to
+  through-hole pads and skips NPTH/SMD pads; pad clearance/zone geometry now models oval (stadium) and roundrect (corner radius ratio, stored from KiCad `roundrect_rratio` and written back) polygons instead of treating them as plain rectangles, while custom pads remain bounding-box approximations and scanline zone fill still does not remove sub-cell copper islands (see `isolated_copper` threshold); `hole_to_board_edge` checks hole center distance to
   the nearest outline/cutout edge minus drill radius (no plated-slot support). `dangling_tracks`
   is endpoint-only (mid-track gaps are caught by clearance/connectivity); intentional stubs
   can be suppressed with audited DRC waivers (recorded in the report `waived` list), but

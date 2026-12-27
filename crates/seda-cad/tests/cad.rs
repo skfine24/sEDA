@@ -843,6 +843,7 @@ fn drc_solder_mask_web_check_is_opt_in() {
             layers: vec![0],
             rotation: 0.0,
             net: Some("A".into()),
+            roundrect_ratio: None,
         },
         seda_core::BoardPad {
             number: "2".into(),
@@ -858,6 +859,7 @@ fn drc_solder_mask_web_check_is_opt_in() {
             layers: vec![0],
             rotation: 0.0,
             net: Some("B".into()),
+            roundrect_ratio: None,
         },
     ];
     let check = |p: &Project| {
@@ -927,4 +929,57 @@ fn incremental_route_import_replaces_only_selected_nets() {
         .collect();
     assert_eq!(ids.len(), project.board.tracks.len() + project.board.vias.len());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn drc_detects_isolated_zone_copper_island() {
+    let lib = Library::builtin();
+    let mut project = two_connector_project(&lib);
+    sync_board(&mut project, &lib);
+    // A zone on a net with no pads/tracks: fill exists but touches no same-net copper.
+    add_zone(
+        &mut project,
+        "ORPHAN",
+        vec!["F.Cu".into()],
+        false,
+        Some(0.3),
+        vec![
+            Point2::new(35.0, 25.0),
+            Point2::new(50.0, 25.0),
+            Point2::new(50.0, 35.0),
+            Point2::new(35.0, 35.0),
+        ],
+    )
+    .unwrap();
+    let report = run_drc(&project, &lib);
+    let iso = report.checks.iter().find(|c| c.name == "isolated_copper").unwrap();
+    assert!(!iso.ok, "orphan zone fill must be reported: {}", iso.detail);
+    assert!(iso.items.iter().any(|i| i.contains("ORPHAN") && i.contains("isolated copper")), "{:?}", iso.items);
+
+    // Replacing the orphan zone with one on N1 that touches the N1 connector pads passes.
+    project.board.zones.clear();
+    add_zone(
+        &mut project,
+        "N1",
+        vec!["F.Cu".into()],
+        false,
+        Some(0.3),
+        vec![
+            Point2::new(-5.0, -5.0),
+            Point2::new(80.0, -5.0),
+            Point2::new(80.0, 60.0),
+            Point2::new(-5.0, 60.0),
+        ],
+    )
+    .unwrap();
+    // Outline for two_connector_project is 60 x 40; clamp the zone inside it.
+    project.board.zones[0].polygon = vec![
+        Point2::new(0.2, 0.2),
+        Point2::new(59.8, 0.2),
+        Point2::new(59.8, 39.8),
+        Point2::new(0.2, 39.8),
+    ];
+    let report = run_drc(&project, &lib);
+    let iso = report.checks.iter().find(|c| c.name == "isolated_copper").unwrap();
+    assert!(iso.ok, "connected zone must pass: {} {:?}", iso.detail, iso.items);
 }

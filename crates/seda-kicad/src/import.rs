@@ -876,6 +876,15 @@ pub fn parse_kicad_pcb(text: &str, name: &str) -> Result<(Project, KicadImportRe
                 let _ = shape;
             }
             let net = net_name_of(pad_node, &net_table);
+            let roundrect_ratio = if shape == PadShape::RoundRect {
+                pad_node
+                    .child("roundrect_rratio")
+                    .and_then(|r| r.arg_f64(0))
+                    .map(|v| v.clamp(0.0, 0.5))
+                    .or(Some(0.25))
+            } else {
+                None
+            };
             pads.push(BoardPad {
                 number,
                 name: String::new(),
@@ -892,6 +901,7 @@ pub fn parse_kicad_pcb(text: &str, name: &str) -> Result<(Project, KicadImportRe
                 // the footprint (world rotation = footprint rotation + pad rotation).
                 rotation: norm_deg(pangle - frot),
                 net: if net.is_empty() { None } else { Some(net) },
+                roundrect_ratio,
             });
             pad_count += 1;
         }

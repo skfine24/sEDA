@@ -1334,3 +1334,38 @@
   due to native DRC not modeling rounded/custom pad shapes exactly (KiCad DRC of the
   re-exported board remains the authority); hierarchical sheets/buses/multi-unit still
   unsupported.
+
+
+## 2026-12-28 ? Build 34 (v0.1.34): accurate oval/roundrect pad polygons + isolated-copper DRC check
+
+- **Version:** `0.1.34` (build 34).
+- **Summary:**
+  - `BoardPad.roundrect_ratio` (optional, serde skip when none; KiCad default 0.25):
+    `import.rs` parses `(roundrect_rratio X)` for roundrect pads; KiCad writer emits
+    `(roundrect_rratio X)`; library-instantiated pads leave it None.
+  - `seda_core::pad_shape_polygon` + updated `BoardFootprint::pad_world_polygon` and
+    `seda_cad::collect_pads`: oval pads are 14-vertex stadiums (horizontal/vertical capsules),
+    roundrect pads are 24-vertex rounded rectangles (ratio 0.5 capsule, ratio 0 degenerate
+    rect, rotation-safe). Native clearance, hole clearance, zone fill and dangling-track
+    checks now use the true shapes instead of bounding rectangles.
+  - New native DRC check `isolated_copper`: for each net-assigned zone fill layer/region,
+    flags regions with no same-net pad/track/via touch. Native scanline fill (0.25 mm)
+    produces tiny pockets in dense areas; islands below 1.0 mm^2 are counted as ignored tiny
+    fill pockets and not failed. Unassigned (empty-net) zones are skipped.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-core/src/model.rs`, `crates/seda-core/tests/core_basic.rs`,
+  `crates/seda-cad/src/lib.rs`, `crates/seda-cad/src/drc.rs`, `crates/seda-cad/tests/cad.rs`,
+  `crates/seda-kicad/src/import.rs`, `crates/seda-kicad/src/lib.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 80 tests pass (new pad polygon test and isolated-copper test).
+  - AF1400X P3 1.0.2 board-only re-import (`import-kicad` temp) + `board check`: previous
+    native baseline failed 3 checks (40 clearance + 9 hole-clearance false positives from
+    treating roundrect pads as rectangles); now both pass with rounded geometry. Remaining
+    failed checks: `footprints_inside_outline` (6 intended edge-connector/switch overhangs)
+    and `isolated_copper` (1 net island on `+3V3` In2.Cu, ~1.25 mm^2 near 108.53,113.53; 56
+    sub-1mm^2 scanline pockets ignored).
+- **Known limitations:** custom pads remain bounding-box approximations; oval/roundrect
+  polygons are sampled (14/24 vertices) so sub-0.01 mm corner distances are approximated;
+  zone fill still uses the 0.25 mm scanline engine without island removal (isolated_copper
+  threshold 1.0 mm^2 avoids tiny-pocket noise); starved-thermal, reference-plane continuity
+  and impedance/stackup checks remain future work.

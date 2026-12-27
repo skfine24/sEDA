@@ -118,3 +118,33 @@ fn wildcard_patterns_and_netclass_resolution() {
     assert_eq!(p.netclass_for("USB_DP").clearance, 0.15);
     assert_eq!(p.netclass_for("GPIO0").name, "Default");
 }
+
+#[test]
+fn pad_shape_polygon_models_oval_and_roundrect_corners() {
+    use seda_core::{pad_shape_polygon, point_in_polygon, PadShape, Point2};
+    let c = Point2::new(10.0, 5.0);
+    let oval = pad_shape_polygon(c, 2.0, 1.0, 0.0, PadShape::Oval, 0.25);
+    assert_eq!(oval.len(), 14);
+    let minx = oval.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
+    let maxx = oval.iter().map(|p| p.x).fold(f64::NEG_INFINITY, f64::max);
+    let miny = oval.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
+    let maxy = oval.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max);
+    assert!((maxx - minx - 2.0).abs() < 1e-6);
+    assert!((maxy - miny - 1.0).abs() < 1e-6);
+    // The sharp rect corner is outside the stadium.
+    assert!(!point_in_polygon(Point2::new(10.99, 5.49), &oval));
+
+    let rr = pad_shape_polygon(c, 2.0, 2.0, 0.0, PadShape::RoundRect, 0.25);
+    assert_eq!(rr.len(), 24);
+    let minx = rr.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
+    let maxx = rr.iter().map(|p| p.x).fold(f64::NEG_INFINITY, f64::max);
+    assert!((maxx - 11.0).abs() < 1e-6 && (minx - 9.0).abs() < 1e-6);
+    // Corner (11, 6) is cut away by the roundrect radius (0.25 * 2 = 0.5 mm).
+    assert!(!point_in_polygon(Point2::new(10.99, 5.99), &rr));
+    assert!(point_in_polygon(Point2::new(10.0, 5.0), &rr));
+    // Rotation preserves the bounding extents for a square.
+    let rrot = pad_shape_polygon(c, 2.0, 2.0, 45.0, PadShape::RoundRect, 0.25);
+    let max_dx = rrot.iter().map(|p| (p.x - 10.0).abs()).fold(0.0, f64::max);
+    // Corner circle centre (0.5, 0.5) rotated 45deg + radius 0.5 -> ~1.207 (sampled 5-step arc).
+    assert!(max_dx > 1.19 && max_dx < 2f64.sqrt(), "max_dx={max_dx}");
+}

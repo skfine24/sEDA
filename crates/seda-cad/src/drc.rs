@@ -974,6 +974,93 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
         });
     }
 
+    // 7a. Isolated copper: zone fill regions with no same-net pad/track/via contact.
+    {
+        let mut items_out: Vec<String> = Vec::new();
+        let mut region_total = 0usize;
+        let mut attached_total = 0usize;
+        let mut tiny_ignored = 0usize;
+        let mut net_zone_layers = 0usize;
+        // Scanline fill (0.25 mm grid) produces tiny single/few-cell pockets in dense areas that
+        // KiCad island-removal cleans up; only flag islands at or above this area.
+        const ISOLATED_COPPER_MIN_AREA_MM2: f64 = 1.0;
+        for fill in &zone_fills {
+            if fill.zone_net.trim().is_empty() {
+                continue; // unassigned (graphic) copper zones are not net pours
+            }
+            net_zone_layers += 1;
+            let net_items: Vec<&Item> = items
+                .iter()
+                .filter(|it| it.net == fill.zone_net && it.layers.contains(&fill.layer))
+                .collect();
+            for r in 0..fill.region_count {
+                region_total += 1;
+                let touches = net_items
+                    .iter()
+                    .any(|it| fill_regions_touching(&it.shape, fill).contains(&r));
+                if touches {
+                    attached_total += 1;
+                    continue;
+                }
+                let mut run_count = 0usize;
+                let mut sample: Option<(f64, f64)> = None;
+                for (ri, &(y, x0, _x1)) in fill.runs.iter().enumerate() {
+                    if fill.run_region.get(ri).copied() == Some(r) {
+                        run_count += 1;
+                        if sample.is_none() {
+                            sample = Some((x0, y));
+                        }
+                    }
+                }
+                let area = run_count as f64 * fill.step_mm * fill.step_mm;
+                if area < ISOLATED_COPPER_MIN_AREA_MM2 {
+                    tiny_ignored += 1;
+                    continue;
+                }
+                let layer_name = board.layer_name(fill.layer).unwrap_or("?");
+                let loc = sample
+                    .map(|(x, y)| format!(" near ({x:.2}, {y:.2})"))
+                    .unwrap_or_default();
+                items_out.push(format!(
+                    "zone '{}' on {} region {} is isolated copper island (approx {:.2} mm^2, no same-net pad/track/via contact){}",
+                    fill.zone_net, layer_name, r, area, loc
+                ));
+                if items_out.len() >= 40 {
+                    break;
+                }
+            }
+            if items_out.len() >= 40 {
+                break;
+            }
+        }
+        let ok = items_out.is_empty();
+        checks.push(DrcCheck {
+            name: "isolated_copper".into(),
+            ok,
+            detail: if net_zone_layers == 0 {
+                if zone_fills.is_empty() {
+                    "no copper zones defined".into()
+                } else {
+                    "no net-assigned copper zone fills (unassigned zones skipped)".into()
+                }
+            } else if ok {
+                format!(
+                    "{region_total} zone fill region(s) on {} net-assigned layer(s) all connect to same-net copper",
+                    net_zone_layers
+                )
+            } else {
+                format!(
+                    "{} isolated copper island(s) >= {:.1} mm^2 among {region_total} zone fill region(s) ({} connected, {} tiny fill pocket(s) ignored)",
+                    items_out.len(),
+                    ISOLATED_COPPER_MIN_AREA_MM2,
+                    attached_total,
+                    tiny_ignored
+                )
+            },
+            items: items_out,
+        });
+    }
+
     // 7b. Dangling track endpoints (stub detection)
     {
         let mut items_out: Vec<String> = Vec::new();

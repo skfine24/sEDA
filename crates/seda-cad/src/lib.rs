@@ -118,6 +118,7 @@ pub fn instantiate_footprint(
             layers: pad_layers_for(p, side, copper_count),
             rotation: p.rotation,
             net: None,
+            roundrect_ratio: None,
         })
         .collect();
     BoardFootprint {
@@ -291,6 +292,7 @@ pub fn sync_board(project: &mut Project, library: &Library) -> BoardSyncReport {
                     layers: pad_layers_for(p, side, copper_count),
                     rotation: p.rotation,
                     net: None,
+                    roundrect_ratio: None,
                 })
                 .collect();
             existing.value = sym.value.clone();
@@ -413,7 +415,14 @@ pub fn collect_pads(project: &Project, library: &Library) -> Vec<PadCopper> {
             let polygon = if is_circle {
                 Vec::new()
             } else {
-                seda_core::rect_polygon(center.x, center.y, pad.width, pad.height, rot)
+                seda_core::pad_shape_polygon(
+                    center,
+                    pad.width,
+                    pad.height,
+                    rot,
+                    pad.shape,
+                    pad.roundrect_ratio.unwrap_or(0.25),
+                )
             };
             let net = nets
                 .get(&(fp.reference.clone(), pad.number.clone()))

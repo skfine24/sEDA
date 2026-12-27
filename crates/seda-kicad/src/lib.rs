@@ -359,6 +359,10 @@ pub fn write_kicad_pcb(
                 let _ = writeln!(s, "\t\t\t(drill {})", fmt_num(pad.drill_mm));
             }
             let _ = writeln!(s, "\t\t\t(layers {})", layers_str);
+            if pad.shape == seda_core::PadShape::RoundRect {
+                let ratio = pad.roundrect_ratio.unwrap_or(0.25).clamp(0.0, 0.5);
+                let _ = writeln!(s, "\t\t\t(roundrect_rratio {})", fmt_num(ratio));
+            }
             if net_id != 0 {
                 let _ = writeln!(s, "\t\t\t(net {} \"{}\")", net_id, escape_sexpr(&net));
             }
