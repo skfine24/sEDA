@@ -1383,6 +1383,15 @@ fn serve_http_editing_commands_and_library_search() {
         "moveFootprintTo",
         "move_and_reroute",
         "Incremental route",
+        // Build 36: schematic delete, zone keepout, multi-select group move, DRC canvas markers.
+        "schtool-delete",
+        "zone-keepout",
+        "hitWire",
+        "hitLabel",
+        "move_footprints",
+        "remove_zone",
+        "drcRefs",
+        "mentionRef",
     ] {
         assert!(html.contains(marker), "editor HTML missing {marker}");
     }
@@ -2441,4 +2450,99 @@ fn kicad_pcb_and_schematic_merge_cli_preserves_board_geometry_on_sync() {
     assert_eq!(pads_after[0]["net"], "SIG");
     let _ = std::fs::remove_dir_all(&src);
     let _ = std::fs::remove_dir_all(&dest);
+}
+
+#[test]
+fn serve_http_schematic_delete_keepout_zone_and_multimove() {
+    let dir = temp_dir("serve-edit2");
+    let project = dir.join("p");
+    let project_s = project.to_string_lossy().to_string();
+    let (code, _, err) = run(None, &["new", &project_s, "--name", "edit2"]);
+    assert_eq!(code, 0, "{err}");
+    for (r, x) in [("R1", "20"), ("R2", "40")] {
+        let (code, _, err) = run(Some(&project), &["sch", "add-part", "--part", "R_0603", "--ref", r, "--value", "1k", "--x", x, "--y", "30"]);
+        assert_eq!(code, 0, "{err}");
+    }
+    let (code, _, err) = run(Some(&project), &["board", "sync"]);
+    assert_eq!(code, 0, "{err}");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let mut serve_cmd = Command::new(BIN);
+    strip_ai_env(&mut serve_cmd);
+    let mut child = serve_cmd
+        .args(["--project", &project_s, "serve", "--host", "127.0.0.1", "--port", &port.to_string(), "--no-open"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn seda serve");
+    let mut ready = false;
+    for _ in 0..60 {
+        std::thread::sleep(Duration::from_millis(100));
+        if TcpStream::connect(("127.0.0.1", port)).is_ok() { ready = true; break; }
+    }
+    assert!(ready, "serve did not start on port {port}");
+    let post = |payload: Value| -> Value {
+        let (st, body) = http_request(port, "POST", "/api/command", Some(&payload.to_string()));
+        assert_eq!(st, 200, "command {payload}: {body}");
+        serde_json::from_str(&body).unwrap()
+    };
+    let state = || -> Value {
+        let (st, body) = http_request(port, "GET", "/api/state", None);
+        assert_eq!(st, 200);
+        serde_json::from_str(&body).unwrap()
+    };
+    // Wire / label / junction / no-connect add + update + delete.
+    let w = post(json!({"cmd":"add_wire","points":[[10,10],[20,10]]}));
+    assert_eq!(w["ok"], true);
+    let wire_id = w["id"].as_str().unwrap().to_string();
+    let r = post(json!({"cmd":"remove_wire","id":wire_id}));
+    assert_eq!(r["ok"], true);
+    assert_eq!(state()["schematic"]["wires"].as_array().unwrap().len(), 0);
+    let l = post(json!({"cmd":"add_label","name":"SIG","x":10,"y":10,"kind":"local"}));
+    let label_id = l["label"]["id"].as_str().unwrap().to_string();
+    let u = post(json!({"cmd":"update_label","id":label_id,"name":"SIG2"}));
+    assert_eq!(u["ok"], true);
+    assert_eq!(state()["schematic"]["labels"][0]["name"], "SIG2");
+    let r = post(json!({"cmd":"remove_label","id":label_id}));
+    assert_eq!(r["ok"], true);
+    assert_eq!(state()["schematic"]["labels"].as_array().unwrap().len(), 0);
+    assert_eq!(post(json!({"cmd":"add_junction","points":[[10,10]]}))["ok"], true);
+    assert_eq!(post(json!({"cmd":"remove_junction","x":10,"y":10}))["ok"], true);
+    assert_eq!(state()["schematic"]["junctions"].as_array().unwrap().len(), 0);
+    assert_eq!(post(json!({"cmd":"add_nc","points":[[20,20]]}))["ok"], true);
+    assert_eq!(post(json!({"cmd":"remove_nc","x":20,"y":20}))["ok"], true);
+    assert_eq!(state()["schematic"]["no_connects"].as_array().unwrap().len(), 0);
+    // Copper zone requires a net, keepout zone works with empty net and can be removed.
+    let bad = post(json!({"cmd":"add_zone","net":"","layer":"F.Cu","points":[[1,1],[5,1],[5,5],[1,5]]}));
+    assert_eq!(bad["ok"], false);
+    let z = post(json!({"cmd":"add_zone","net":"","layer":"F.Cu","keepout":true,"points":[[1,1],[5,1],[5,5],[1,5]]}));
+    assert_eq!(z["ok"], true);
+    assert_eq!(z["keepout"], true);
+    let zone_id = z["id"].as_str().unwrap().to_string();
+    let st = state();
+    let zones = st["board"]["zones"].as_array().unwrap();
+    assert_eq!(zones.len(), 1);
+    assert_eq!(zones[0]["keepout"], true);
+    assert_eq!(zones[0]["net"], "");
+    let r = post(json!({"cmd":"remove_zone","id":zone_id}));
+    assert_eq!(r["ok"], true);
+    assert_eq!(state()["board"]["zones"].as_array().unwrap().len(), 0);
+    // Batch move of multiple footprints in one command.
+    let mv = post(json!({"cmd":"move_footprints","moves":[{"reference":"R1","x":25,"y":35},{"reference":"R2","x":45,"y":35}]}));
+    assert_eq!(mv["ok"], true);
+    let st = state();
+    let fps = st["board"]["footprints"].as_array().unwrap();
+    let r1 = fps.iter().find(|f| f["reference"] == "R1").unwrap();
+    let r2 = fps.iter().find(|f| f["reference"] == "R2").unwrap();
+    assert_eq!(r1["x"], 25.0);
+    assert_eq!(r2["x"], 45.0);
+    assert_eq!(r1["y"], 35.0);
+    // Symbol delete command.
+    let rs = post(json!({"cmd":"remove_symbol","reference":"R2"}));
+    assert_eq!(rs["ok"], true);
+    assert_eq!(state()["schematic"]["symbols"].as_array().unwrap().len(), 1);
+    drop(child.kill());
+    let _ = std::process::Child::wait(&mut child);
+    let _ = std::fs::remove_dir_all(&dir);
 }

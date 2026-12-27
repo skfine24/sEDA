@@ -544,19 +544,116 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
                 json!({"ok": true, "removed": id})
             }
             "add_zone" => {
-                let net = req.get("net").and_then(|v| v.as_str()).ok_or("missing net")?;
+                let net = req.get("net").and_then(|v| v.as_str()).unwrap_or("");
                 let layer = req.get("layer").and_then(|v| v.as_str()).ok_or("missing layer")?;
                 let pts = points_from_json(req.get("points").unwrap_or(&Value::Null))?;
                 let clearance = req.get("clearance_mm").and_then(|v| v.as_f64());
+                let keepout = req.get("keepout").and_then(|v| v.as_bool()).unwrap_or(false);
+                if net.trim().is_empty() && !keepout {
+                    return Err("copper zone requires a net (or enable keepout)".into());
+                }
                 let id = seda_cad::add_zone(
                     &mut ctx.project,
-                    net,
+                    if keepout { "" } else { net },
                     vec![layer.to_string()],
-                    false,
+                    keepout,
                     clearance,
                     pts,
                 )?;
-                json!({"ok": true, "id": id})
+                json!({"ok": true, "id": id, "keepout": keepout})
+            }
+            "remove_wire" => {
+                let id = req.get("id").and_then(|v| v.as_str()).ok_or("missing id")?;
+                let before = ctx.project.schematic.wires.len();
+                ctx.project.schematic.wires.retain(|w| w.id != id);
+                if ctx.project.schematic.wires.len() == before {
+                    return Err(format!("wire '{id}' not found"));
+                }
+                json!({"ok": true, "removed": id})
+            }
+            "remove_label" => {
+                let id = req.get("id").and_then(|v| v.as_str()).ok_or("missing id")?;
+                let before = ctx.project.schematic.labels.len();
+                ctx.project.schematic.labels.retain(|l| l.id != id);
+                if ctx.project.schematic.labels.len() == before {
+                    return Err(format!("label '{id}' not found"));
+                }
+                json!({"ok": true, "removed": id})
+            }
+            "update_label" => {
+                let id = req.get("id").and_then(|v| v.as_str()).ok_or("missing id")?;
+                let name = req.get("name").and_then(|v| v.as_str()).ok_or("missing name")?;
+                if name.trim().is_empty() {
+                    return Err("label name must not be empty".into());
+                }
+                let Some(l) = ctx.project.schematic.labels.iter_mut().find(|l| l.id == id) else {
+                    return Err(format!("label '{id}' not found"));
+                };
+                l.name = name.trim().to_string();
+                json!({"ok": true, "id": id, "name": l.name})
+            }
+            "remove_junction" => {
+                let x = req.get("x").and_then(|v| v.as_f64()).ok_or("missing x")?;
+                let y = req.get("y").and_then(|v| v.as_f64()).ok_or("missing y")?;
+                let before = ctx.project.schematic.junctions.len();
+                ctx.project
+                    .schematic
+                    .junctions
+                    .retain(|p| (p.x - x).abs() > 0.05 || (p.y - y).abs() > 0.05);
+                if ctx.project.schematic.junctions.len() == before {
+                    return Err(format!("junction near ({x}, {y}) not found"));
+                }
+                json!({"ok": true})
+            }
+            "remove_symbol" => {
+                let reference = req.get("reference").and_then(|v| v.as_str()).ok_or("missing reference")?;
+                let before = ctx.project.schematic.symbols.len();
+                ctx.project.schematic.symbols.retain(|s| s.reference != reference);
+                if ctx.project.schematic.symbols.len() == before {
+                    return Err(format!("symbol '{reference}' not found"));
+                }
+                json!({"ok": true, "removed": reference})
+            }
+            "remove_nc" => {
+                let x = req.get("x").and_then(|v| v.as_f64()).ok_or("missing x")?;
+                let y = req.get("y").and_then(|v| v.as_f64()).ok_or("missing y")?;
+                let before = ctx.project.schematic.no_connects.len();
+                ctx.project
+                    .schematic
+                    .no_connects
+                    .retain(|p| (p.x - x).abs() > 0.05 || (p.y - y).abs() > 0.05);
+                if ctx.project.schematic.no_connects.len() == before {
+                    return Err(format!("no-connect near ({x}, {y}) not found"));
+                }
+                json!({"ok": true})
+            }
+            "remove_zone" => {
+                let id = req.get("id").and_then(|v| v.as_str()).ok_or("missing id")?;
+                let before = ctx.project.board.zones.len();
+                ctx.project.board.zones.retain(|z| z.id != id);
+                if ctx.project.board.zones.len() == before {
+                    return Err(format!("zone '{id}' not found"));
+                }
+                json!({"ok": true, "removed": id})
+            }
+            "move_footprints" => {
+                let moves = req
+                    .get("moves")
+                    .and_then(|v| v.as_array())
+                    .ok_or("missing moves array")?;
+                let mut moved: Vec<String> = Vec::new();
+                for mv in moves {
+                    let reference = mv
+                        .get("reference")
+                        .and_then(|v| v.as_str())
+                        .ok_or("move entry missing reference")?;
+                    let x = mv.get("x").and_then(|v| v.as_f64());
+                    let y = mv.get("y").and_then(|v| v.as_f64());
+                    let rotation = mv.get("rotation").and_then(|v| v.as_f64());
+                    seda_cad::move_footprint(&mut ctx.project, reference, x, y, rotation, None, None)?;
+                    moved.push(reference.to_string());
+                }
+                json!({"ok": true, "moved": moved})
             }
             "check" => {
                 let d = seda_cad::run_drc(&ctx.project, &lib);

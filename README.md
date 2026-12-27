@@ -106,8 +106,16 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   routing fails the move is reverted. `incremental_route` HTTP command reroutes arbitrary
   nets/reference; MCP `seda_route` accepts `joint`, `place_candidates`, `refine`,
   `place_iterations`, `incremental`, `nets`, `footprint`.
+- **Web editor editing completeness (build 36+)**: multi-select with Shift+click on
+  footprints (selected parts highlighted, dragging any selected part moves the whole group in
+  one `move_footprints` command); schematic delete tool (`D` in Schematic) removes wires,
+  labels, junctions, no-connects and (with confirmation) symbols; labels can be renamed via
+  `update_label`; zone tool supports keepout zones (`Keepout zone (no copper)` checkbox,
+  empty net allowed) and the PCB delete tool removes zones after confirmation; DRC results
+  mark referenced footprints on the canvas with red dashed outlines and `!` badges until the
+  next edit. Auto-route on drag stays enabled for single-footprint moves.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.35`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.36`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -688,7 +696,10 @@ and are cross-platform.
   `clearance`, `via_diameter`, `via_drill`, `nets`: `"A,B"` or `[..]`, exclusive assignment,
   `patterns`: wildcard net patterns `"USB_*,CC[12]"` or `[..]`),
   `remove_netclass` (`name`; Default cannot be removed), `update_rules` (any of the 8 rule fields, finite >= 0),
-  `add_waiver` (`check`,`contains`, optional `reason`), `remove_waiver` (`id`). Application
+  `add_waiver` (`check`,`contains`, optional `reason`), `remove_waiver` (`id`). Build 36 adds `remove_wire` (`id`), `remove_label` (`id`),
+  `update_label` (`id`,`name`), `remove_junction`/`remove_nc` (`x`,`y`), `remove_symbol`
+  (`reference`), `remove_zone` (`id`), `move_footprints` (`moves`: [{reference,x?,y?,rotation?}])
+  and `add_zone` honors `keepout: true` with an optional/empty net. Application
   routes (all explicit, all use the same executor): Web UI proposal card
   **Apply** (confirm dialog, posts `/api/command` `apply_actions`, adds an assistant note,
   refreshes state; **Dismiss** drops it), CLI `seda --project <dir> apply-actions --file <json>`
@@ -873,12 +884,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.35, build 35)
-cargo test --workspace       # 82 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.36, build 36)
+cargo test --workspace       # 83 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 35 = `0.1.35`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 36 = `0.1.36`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -913,6 +924,14 @@ cargo test --workspace       # 82 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.36 (build 36) Web editor editing completeness validation:**
+  `cargo test --workspace` 83 tests pass (new HTTP serve test
+  `serve_http_schematic_delete_keepout_zone_and_multimove`: add/remove wire, label
+  add/rename/remove, junction/NC add/remove, copper zone rejected without net while keepout
+  zone succeeds with empty net and can be removed, `move_footprints` batch R1/R2 moves, and
+  `remove_symbol`). Editor HTML marker assertions extended with `schtool-delete`,
+  `zone-keepout`, `hitWire`, `hitLabel`, `move_footprints`, `remove_zone`, `drcRefs`,
+  `mentionRef`; `node --check` on the extracted inline script passes.
 - **v0.1.35 (build 35) starved-thermal + reference-plane DRC validation:**
   `cargo test --workspace` 82 tests pass (new CAD tests
   `drc_starved_thermal_flags_pad_with_three_blocked_spokes` and
@@ -1316,15 +1335,17 @@ cargo test --workspace       # 82 tests
   performed.
 - Web editor is a professional-style secondary client (top bar, tool rail, docked Inspect /
   Layers / Library / Rules / Check panes, status bar, command palette, modal dialogs, Markdown
-  AI chat, hover tooltips): select/move, wire/label/junction/NC, track/via/rectangular
-  zone/delete, Route button, property inspector for footprints (with pad/net chips) and symbols
+  AI chat, hover tooltips): select/move (Shift+click multi-select + group drag), wire/label/
+  junction/NC, schematic delete tool (wire/label/junction/NC/symbol), track/via/rectangular
+  copper or keepout zone/delete (track/via/zone), Route (joint) button, DRC canvas markers,
+  property inspector for footprints (with pad/net chips) and symbols
   (value/MPN/position/rotation/side/lock/DNP), layer visibility/active layer/dimming, grid/snap
   controls, add library component or board-only footprint, remove footprint, design rules,
   netclass editor and DRC waiver tools. View/selection state (zoom, pan, selection, hidden
   layers, active layer) is page-memory only; dock tab and panel widths persist in
-  `localStorage`. Advanced schematic editing (delete/undo, reference rename, label/wire edit),
-  multi-select, interactive push-and-shove routing, KiCad project import and 3D WebGL preview
-  remain future work. Removing a synced footprint does not remove its schematic symbol; Sync
+  `localStorage`. Advanced schematic editing (wire vertex/shape editing, reference rename,
+  symbol property edits beyond the inspector), interactive push-and-shove routing, Web-UI
+  KiCad import (available via CLI/MCP only) and 3D WebGL preview remain future work. Removing a synced footprint does not remove its schematic symbol; Sync
   Board re-adds it.
 - Built-in AI assistant can call nine **read-only** project tools and `seda_propose_edit`, which
   validates a proposed edit batch on a project copy and returns it as a proposal. The assistant

@@ -1398,3 +1398,42 @@
   inner-layer tracks are not checked against opposite planes; starved-thermal approximates
   rotated pad extent by bounding half-extents and uses native cross-spoke fill semantics;
   native zone fill still has no island removal and no per-pad spoke-angle/width settings.
+
+
+## 2026-12-28 ? Build 36 (v0.1.36): Web editor multi-select, schematic delete, keepout zones, DRC canvas markers
+
+- **Version:** `0.1.36` (build 36).
+- **Summary:**
+  - HTTP `/api/command` gains `remove_wire` (`id`), `remove_label` (`id`), `update_label`
+    (`id`,`name`), `remove_junction`/`remove_nc` (`x`,`y`), `remove_symbol` (`reference`),
+    `remove_zone` (`id`), `move_footprints` (`moves`: [{reference,x?,y?,rotation?}] batch);
+    `add_zone` now accepts `keepout: true` with optional/empty net (copper zone still requires
+    a net).
+  - Web editor (`editor.html`):
+    - PCB multi-select: Shift+click toggles footprints in `multiSel`; selected parts get a
+      purple courtyard highlight and fill; dragging any selected part ghosts all selected
+      courtyards together and on drop sends one `move_footprints` command; single-part drag
+      keeps Auto-route/move_and_reroute behavior.
+    - Schematic delete tool (`schtool-delete`, `D`): hit tests for wires (segment distance),
+      labels (anchor/text box), junctions, no-connects (point tolerance), symbols (confirm),
+      issuing the new remove/update commands; hints/shortcuts modal updated.
+    - Zone tool: `Keepout zone (no copper)` checkbox allows keepout rectangles without a net;
+      PCB delete tool now removes zones after confirmation (`hitZone`).
+    - DRC canvas markers: `checkDrc` maps failing check items to board footprint references
+      (`mentionRef`, `drcRefs`) and draws red dashed courtyard outlines + `!` badges; markers
+      clear on the next successful edit.
+  - `refresh()` prunes `multiSel`/`drcRefs` to existing footprints; `setTab` clears multiSel.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cli/src/serve.rs`, `crates/seda-cli/assets/editor.html`,
+  `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 83 tests pass (new HTTP serve test covering schematic
+    add/update/remove commands, keepout zone flow, zone removal, batch footprint move, symbol
+    removal; editor marker assertions extended).
+  - `node --check` on the extracted editor inline script passes.
+- **Known limitations:** multi-select is Shift+click only (no marquee box select) and group
+  drag uses plain batched move (no incremental reroute for groups); schematic wires cannot be
+  reshaped (only deleted/recreated) and symbol reference rename/property editing beyond the
+  inspector is not added; DRC canvas markers are footprint-level (items without a footprint
+  reference such as track-only string items highlight nothing); zone polygons are drawn as
+  rectangles only from the UI.

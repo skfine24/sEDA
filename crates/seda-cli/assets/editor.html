@@ -430,6 +430,7 @@
         <button class="rail-btn" id="schtool-label" onclick="setSchTool('label')" title="Place net label (L)"><svg class="ico"><use href="#i-tag"/></svg></button>
         <button class="rail-btn" id="schtool-junction" onclick="setSchTool('junction')" title="Place junction (J)"><svg class="ico"><use href="#i-junction"/></svg></button>
         <button class="rail-btn" id="schtool-nc" onclick="setSchTool('nc')" title="Place no-connect (N)"><svg class="ico"><use href="#i-nc"/></svg></button>
+        <button class="rail-btn danger" id="schtool-delete" onclick="setSchTool('delete')" title="Delete wire, label, junction, no-connect or symbol (D)"><svg class="ico"><use href="#i-trash"/></svg></button>
       </div>
       <div class="rail-spacer"></div>
       <div class="rail-group">
@@ -483,6 +484,7 @@
                 <div class="row"><label for="net-select">Net</label><select id="net-select" class="grow"></select></div>
                 <div class="row"><label for="layer-select">Layer</label><select id="layer-select" class="grow"></select></div>
                 <div class="row"><label for="track-width">Width</label><input id="track-width" class="grow" type="number" step="0.05" min="0.05" value="0.25" title="Track width (mm)"><span class="muted">mm</span></div>
+                <div class="row tight"><label for="zone-keepout" style="display:flex;gap:6px;align-items:center;text-transform:none"><input type="checkbox" id="zone-keepout"> Keepout zone (no copper)</label></div>
                 <div class="row tight"><button class="btn mini" onclick="finishTrack()">Finish Track</button><button class="btn mini ghost" onclick="cancelDraw()">Cancel</button><span class="spacer"></span><kbd>Enter</kbd></div>
               </div>
               <div id="sch-controls" style="display:none">
@@ -728,6 +730,8 @@ let schTool = 'select';
 const view = { pcb: { scale: 12, tx: 40, ty: 40 }, sch: { scale: 4, tx: 40, ty: 40 } };
 let drag = null;
 let autoRouteOnMove = localStorage.getItem('seda.autoRouteOnMove') !== '0';
+let multiSel = new Set();
+let drcRefs = new Set();
 let pendingTrack = [];
 let pendingWire = [];
 let zoneStart = null;
@@ -927,15 +931,16 @@ const TOOL_HINTS = {
     select: 'Click a footprint to select it; drag to move. Shift+drag or middle-drag pans; the wheel zooms.',
     track: 'Click to add track vertices on the active layer. Double-click, right-click or Enter finishes; Esc cancels.',
     via: 'Click to place a via on the selected net at the snapped cursor.',
-    zone: 'Click two opposite corners to create a rectangular copper zone for the selected net and layer.',
-    delete: 'Click a track or via to remove it.'
+    zone: 'Click two opposite corners to create a rectangular copper zone (or keepout zone) for the selected layer.',
+    delete: 'Click a track, via or zone to remove it.'
   },
   sch: {
     select: 'Click a symbol to select it; drag to move. Shift+drag or middle-drag pans; the wheel zooms.',
     wire: 'Click to add wire points. Double-click, right-click or Enter finishes; Esc cancels.',
     label: 'Click a wire or pin endpoint to place the named label.',
     junction: 'Click to add a junction dot.',
-    nc: 'Click to place a no-connect flag on a pin.'
+    nc: 'Click to place a no-connect flag on a pin.',
+    delete: 'Click a wire, label, junction, no-connect or symbol to delete it.'
   }
 };
 function updateToolHint() {
@@ -963,7 +968,7 @@ function setTool(t) {
 }
 function setSchTool(t) {
   schTool = t; pendingWire = []; hover = null; hideTooltip();
-  for (const id of ['select', 'wire', 'label', 'junction', 'nc']) {
+  for (const id of ['select', 'wire', 'label', 'junction', 'nc', 'delete']) {
     const b = $('schtool-' + id);
     if (b) b.classList.toggle('active', id === t);
   }
@@ -986,7 +991,7 @@ function setTab(t) {
   $('sch-controls').style.display = t === 'sch' ? '' : 'none';
   $('lib-pcb').style.display = t === 'pcb' ? '' : 'none';
   $('lib-sch').style.display = t === 'sch' ? '' : 'none';
-  selected = null; pendingTrack = []; pendingWire = []; zoneStart = null; drag = null;
+  selected = null; multiSel.clear(); pendingTrack = []; pendingWire = []; zoneStart = null; drag = null;
   hover = null; hideTooltip();
   populateGridSelect();
   renderInspector(); updateHud(); updateToolHint(); updateCanvasCursor();
@@ -1172,6 +1177,9 @@ async function refresh() {
     return false;
   }
   state = res;
+  const fpRefSet = new Set((state.board.footprints || []).map(f => f.reference));
+  for (const r of Array.from(multiSel)) if (!fpRefSet.has(r)) multiSel.delete(r);
+  for (const r of Array.from(drcRefs)) if (!fpRefSet.has(r)) drcRefs.delete(r);
   $('proj-name').textContent = state.name || 'project';
   $('proj-name').title = state.native_file || state.name || '';
   document.title = (state.name || 'Project') + ' - sEDA Studio';
@@ -1228,6 +1236,7 @@ async function command(payload, okMsg) {
   }
   const ok = await refresh();
   if (!ok) return false;
+  drcRefs.clear();
   const saved = res.saved ? ' (rev ' + String(res.saved).slice(0, 8) + ')' : '';
   setStatus((okMsg || (payload.cmd + ' ok')) + saved, 'ok');
   return true;
@@ -1461,14 +1470,26 @@ function drawPcb() {
   const selFp = selected && selected.kind === 'footprint' ? selectedFootprint() : null;
   for (const fp of b.footprints || []) {
     const isSel = selFp && selFp.reference === fp.reference;
+    const isMulti = multiSel.has(fp.reference);
     const isHover = hover && ((hover.kind === 'footprint' && hover.fp === fp) || (hover.kind === 'pad' && hover.fp === fp));
     if (fp.courtyard_world && fp.courtyard_world.length >= 3) {
       poly(fp.courtyard_world, true);
-      ctx.strokeStyle = isSel ? '#4c9aff' : (isHover ? 'rgba(170,198,230,0.8)' : 'rgba(112,127,147,0.55)');
-      ctx.lineWidth = isSel ? 1.8 : 1;
-      ctx.setLineDash(isSel ? [] : [4, 3]);
+      ctx.strokeStyle = isMulti ? '#b48cff' : (isSel ? '#4c9aff' : (isHover ? 'rgba(170,198,230,0.8)' : 'rgba(112,127,147,0.55)'));
+      ctx.lineWidth = isMulti ? 2.2 : (isSel ? 1.8 : 1);
+      ctx.setLineDash(isMulti || isSel ? [] : [4, 3]);
       ctx.stroke();
+      if (isMulti) {
+        ctx.fillStyle = 'rgba(180,140,255,0.10)'; ctx.fill();
+      }
       ctx.setLineDash([]);
+      if (drcRefs.has(fp.reference)) {
+        poly(fp.courtyard_world, true);
+        ctx.strokeStyle = 'rgba(248,81,73,0.95)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([3, 2]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
     }
   }
   for (const tr of b.tracks || []) {
@@ -1549,6 +1570,7 @@ function drawPcb() {
   }
   for (const fp of b.footprints || []) {
     const isSel = selFp && selFp.reference === fp.reference;
+    const isMulti = multiSel.has(fp.reference);
     let topY = fp.y - 2;
     if (fp.courtyard_world && fp.courtyard_world.length) {
       topY = Math.min.apply(null, fp.courtyard_world.map(q => q.y));
@@ -1562,25 +1584,29 @@ function drawPcb() {
     ctx.fillStyle = 'rgba(8,11,16,0.78)';
     if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(lx - tw / 2 - 4, ly - 11, tw + 8, 14, 3); ctx.fill(); }
     else ctx.fillRect(lx - tw / 2 - 4, ly - 11, tw + 8, 14);
-    ctx.fillStyle = isSel ? '#9dccff' : '#dfe7f1';
+    ctx.fillStyle = isMulti ? '#d9c2ff' : (isSel ? '#9dccff' : '#dfe7f1');
     ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
     ctx.fillText(txt, lx, ly);
+    if (drcRefs.has(fp.reference)) { ctx.fillStyle = '#ff9a92'; ctx.fillText('!', lx - tw / 2 - 9, ly); }
     if (fp.locked) { ctx.fillStyle = '#e7c06a'; ctx.fillText('L', lx + tw / 2 + 8, ly); }
     ctx.restore();
   }
   if (drag && drag.kind === 'footprint' && drag.fp) {
     const target = snapPoint({ x: drag.fp.x + (drag.dx || 0), y: drag.fp.y + (drag.dy || 0) });
     const dx = target.x - drag.fp.x, dy = target.y - drag.fp.y;
-    ctx.save();
-    ctx.translate(dx * t.scale, dy * t.scale);
-    if (drag.fp.courtyard_world && drag.fp.courtyard_world.length >= 3) {
-      poly(drag.fp.courtyard_world, true);
+    const ghostRefs = drag.multi && drag.multi.length > 1 ? drag.multi : [drag.fp.reference];
+    for (const ref of ghostRefs) {
+      const gf = (state.board.footprints || []).find(f => f.reference === ref);
+      if (!gf || !gf.courtyard_world || gf.courtyard_world.length < 3) continue;
+      ctx.save();
+      ctx.translate(dx * t.scale, dy * t.scale);
+      poly(gf.courtyard_world, true);
       ctx.fillStyle = 'rgba(76,154,255,0.16)'; ctx.fill();
       ctx.strokeStyle = '#7fb8ff'; ctx.lineWidth = 1.8; ctx.stroke();
+      ctx.restore();
     }
-    ctx.restore();
     const s = w2s(target);
-    drawCanvasNote('X ' + target.x.toFixed(2) + '  Y ' + target.y.toFixed(2) + ' mm', s.x + 12, s.y + 24);
+    drawCanvasNote((ghostRefs.length > 1 ? ghostRefs.length + ' parts  ' : '') + 'X ' + target.x.toFixed(2) + '  Y ' + target.y.toFixed(2) + ' mm', s.x + 12, s.y + 24);
   }
   if (pendingTrack.length) {
     const pts = pendingTrack.concat([mouseWorld]);
@@ -1910,6 +1936,51 @@ function hitSymbol(w) {
   }
   return null;
 }
+function hitZone(w) {
+  if (!state) return null;
+  for (const z of (state.board.zones || []).slice().reverse()) {
+    if (z.polygon && z.polygon.length >= 3 && pointInPoly(w, z.polygon)) return z;
+  }
+  return null;
+}
+function hitWire(w) {
+  if (!state) return null;
+  const thresh = Math.max(0.4, 7 / activeView().scale);
+  let best = null, bestD = Infinity;
+  for (const wire of state.schematic.wires || []) {
+    const pts = wire.points || [];
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const d = pointSegDist(w, pts[i], pts[i + 1]);
+      if (d <= thresh && d < bestD) { bestD = d; best = wire; }
+    }
+  }
+  return best;
+}
+function hitLabel(w) {
+  if (!state) return null;
+  const sc = activeView().scale;
+  const tol = Math.max(0.6, 8 / sc);
+  let best = null, bestD = Infinity;
+  for (const l of state.schematic.labels || []) {
+    const textW = ((l.name || '').length * 7.2 + 18) / sc;
+    const inBox = w.x >= l.x - tol && w.x <= l.x + Math.max(tol * 2, textW) && w.y >= l.y - 17 / sc && w.y <= l.y + 6 / sc;
+    const d = Math.hypot(w.x - l.x, w.y - l.y);
+    if ((inBox || d <= tol) && d < bestD) { bestD = d; best = l; }
+  }
+  return best;
+}
+function hitSchematicPoint(list, w, tol) {
+  let best = null, bestD = Infinity;
+  for (const p of list || []) {
+    const d = Math.hypot(w.x - p.x, w.y - p.y);
+    if (d <= tol && d < bestD) { bestD = d; best = p; }
+  }
+  return best;
+}
+function mentionRef(text, ref) {
+  const esc = String(ref).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp('(?:^|[^A-Za-z0-9_])' + esc + '(?:[^A-Za-z0-9_]|$)').test(String(text || ''));
+}
 function hideTooltip() {
   hover = null;
   const el = $('tooltip');
@@ -2044,12 +2115,28 @@ canvas.addEventListener('mousedown', (e) => {
     if (tool === 'select') {
       const fp = hitFootprint(mouseWorld);
       if (fp) {
+        if (e.shiftKey) {
+          if (multiSel.has(fp.reference)) multiSel.delete(fp.reference); else multiSel.add(fp.reference);
+          selected = { kind: 'footprint', reference: fp.reference };
+          showDock('inspect'); renderInspector(); draw();
+          setStatus(multiSel.size > 1 ? multiSel.size + ' footprints selected (drag any selected part to move all)' : 'Selected ' + fp.reference);
+          return;
+        }
+        if (!(multiSel.size > 1 && multiSel.has(fp.reference))) {
+          multiSel.clear(); multiSel.add(fp.reference);
+        }
         selected = { kind: 'footprint', reference: fp.reference };
         showDock('inspect'); renderInspector(); draw();
-        drag = { kind: 'footprint', fp, startW: { x: mouseWorld.x, y: mouseWorld.y }, dx: 0, dy: 0, moved: false };
+        const dragRefs = multiSel.size > 1 && multiSel.has(fp.reference) ? Array.from(multiSel) : [fp.reference];
+        const origs = {};
+        for (const r of dragRefs) {
+          const f = (state.board.footprints || []).find(x => x.reference === r);
+          if (f) origs[r] = { x: f.x, y: f.y };
+        }
+        drag = { kind: 'footprint', fp, startW: { x: mouseWorld.x, y: mouseWorld.y }, dx: 0, dy: 0, moved: false, multi: dragRefs.length > 1 ? dragRefs : null, origs };
         updateCanvasCursor();
       } else {
-        selected = null; renderInspector(); draw();
+        selected = null; multiSel.clear(); renderInspector(); draw();
       }
     } else if (tool === 'track') {
       if (e.detail >= 2) { finishTrack(); return; }
@@ -2069,7 +2156,15 @@ canvas.addEventListener('mousedown', (e) => {
       } else if (tr) {
         command({ cmd: 'remove_track', id: tr.id }, 'Track removed');
       } else {
-        setStatus('Nothing to delete at this point', 'warn');
+        const zone = hitZone(mouseWorld);
+        if (zone) {
+          const desc = zone.keepout ? 'keepout zone' : ('copper zone ' + (zone.net || '(unassigned)'));
+          uiConfirm('Remove ' + desc + '?', { title: 'Remove zone', okLabel: 'Remove', danger: true }).then(ok => {
+            if (ok) command({ cmd: 'remove_zone', id: zone.id }, 'Zone removed');
+          });
+        } else {
+          setStatus('Nothing to delete at this point', 'warn');
+        }
       }
     } else if (tool === 'zone') {
       const w = snapPoint(mouseWorld);
@@ -2079,11 +2174,15 @@ canvas.addEventListener('mousedown', (e) => {
       } else {
         const net = $('net-select').value;
         const layer = $('layer-select').value;
+        const keepout = !!($('zone-keepout') && $('zone-keepout').checked);
         const a = zoneStart; zoneStart = null;
-        if (!net) { setStatus('Select a net first', 'warn'); toast('Select a net before drawing a zone', 'warn'); draw(); return; }
+        if (!net && !keepout) { setStatus('Select a net first (or enable Keepout zone)', 'warn'); toast('Select a net or enable Keepout zone', 'warn'); draw(); return; }
         if (Math.abs(w.x - a.x) < 0.5 || Math.abs(w.y - a.y) < 0.5) { setStatus('Zone is too small', 'warn'); draw(); return; }
         const pts = [[a.x, a.y], [w.x, a.y], [w.x, w.y], [a.x, w.y]];
-        command({ cmd: 'add_zone', net, layer, points: pts }, 'Zone added (' + net + ', ' + layer + ')');
+        command(
+          { cmd: 'add_zone', net: keepout ? '' : net, layer, keepout, points: pts },
+          keepout ? ('Keepout zone added (' + layer + ')') : ('Zone added (' + net + ', ' + layer + ')')
+        );
       }
     }
   } else {
@@ -2117,6 +2216,24 @@ canvas.addEventListener('mousedown', (e) => {
     } else if (schTool === 'nc') {
       const w = snapPoint(mouseWorld);
       command({ cmd: 'add_nc', points: [[w.x, w.y]] }, 'No-connect added');
+    } else if (schTool === 'delete') {
+      const wire = hitWire(mouseWorld);
+      if (wire) { command({ cmd: 'remove_wire', id: wire.id }, 'Wire removed'); return; }
+      const label = hitLabel(mouseWorld);
+      if (label) { command({ cmd: 'remove_label', id: label.id }, 'Label ' + label.name + ' removed'); return; }
+      const tol = Math.max(0.5, 8 / activeView().scale);
+      const junc = hitSchematicPoint(state.schematic.junctions, mouseWorld, tol);
+      if (junc) { command({ cmd: 'remove_junction', x: junc.x, y: junc.y }, 'Junction removed'); return; }
+      const nc = hitSchematicPoint(state.schematic.no_connects, mouseWorld, tol);
+      if (nc) { command({ cmd: 'remove_nc', x: nc.x, y: nc.y }, 'No-connect removed'); return; }
+      const sym = hitSymbol(mouseWorld);
+      if (sym) {
+        uiConfirm('Remove symbol ' + sym.reference + ' from the schematic? (board footprint remains until Sync)', { title: 'Remove symbol', okLabel: 'Remove', danger: true }).then(ok => {
+          if (ok) command({ cmd: 'remove_symbol', reference: sym.reference }, 'Symbol ' + sym.reference + ' removed');
+        });
+        return;
+      }
+      setStatus('Nothing to delete at this point', 'warn');
     }
   }
 });
@@ -2128,7 +2245,17 @@ window.addEventListener('mouseup', async () => {
     if (d.moved) {
       const target = snapPoint({ x: d.fp.x + d.dx, y: d.fp.y + d.dy });
       const nx = round3(target.x), ny = round3(target.y);
-      await moveFootprintTo(d.fp.reference, nx, ny);
+      if (d.multi && d.multi.length > 1) {
+        const dx = round3(target.x - d.fp.x), dy = round3(target.y - d.fp.y);
+        const moves = [];
+        for (const ref of d.multi) {
+          const o = d.origs && d.origs[ref];
+          if (o) moves.push({ reference: ref, x: round3(o.x + dx), y: round3(o.y + dy) });
+        }
+        await command({ cmd: 'move_footprints', moves }, 'Moved ' + moves.length + ' footprints');
+      } else {
+        await moveFootprintTo(d.fp.reference, nx, ny);
+      }
     } else draw();
   } else if (d.kind === 'symbol') {
     drag = null; updateCanvasCursor();
@@ -3205,8 +3332,20 @@ async function checkDrc() {
       }
       renderDrcCheckView(res.drc);
       const passed = !!(res.drc && res.drc.ok);
-      setStatus(passed ? 'Native PCB DRC passed' : 'Native PCB DRC reported errors', passed ? 'ok' : 'err');
-      if (!passed) toast('DRC reported ' + ((res.drc && res.drc.errors) || 0) + ' failed check(s)', 'error');
+      drcRefs.clear();
+      const boardRefs = (state.board.footprints || []).map(f => f.reference);
+      for (const c of ((res.drc && res.drc.checks) || [])) {
+        if (c.ok) continue;
+        for (const item of (c.items || [])) {
+          for (const ref of boardRefs) {
+            if (mentionRef(item, ref)) drcRefs.add(ref);
+          }
+        }
+      }
+      draw();
+      const marked = drcRefs.size ? (' - ' + drcRefs.size + ' footprint(s) marked on canvas') : '';
+      setStatus((passed ? 'Native PCB DRC passed' : 'Native PCB DRC reported errors') + marked, passed ? 'ok' : 'err');
+      if (!passed) toast('DRC reported ' + ((res.drc && res.drc.errors) || 0) + ' failed check(s)' + marked, 'error');
       updateInfo();
     } catch (e) {
       setStatus('DRC request failed: ' + e, 'err');
@@ -3349,6 +3488,7 @@ function openShortcuts() {
   h += scRow('Label tool', ['L']);
   h += scRow('Junction tool', ['J']);
   h += scRow('No-connect tool', ['N']);
+  h += scRow('Schematic delete tool', ['D']);
   h += scRow('Finish wire', ['Enter']);
   h += '</div>';
   openModal({ title: 'Keyboard shortcuts', html: h, wide: true, okLabel: 'Close', hideCancel: true });
@@ -3406,6 +3546,7 @@ window.addEventListener('keydown', (e) => {
   else if (tab === 'sch' && key === 'l') setSchTool('label');
   else if (tab === 'sch' && key === 'j') setSchTool('junction');
   else if (tab === 'sch' && key === 'n') setSchTool('nc');
+  else if (tab === 'sch' && key === 'd') setSchTool('delete');
 });
 window.addEventListener('keyup', (e) => {
   if (e.key === ' ') { spaceDown = false; updateCanvasCursor(); }
