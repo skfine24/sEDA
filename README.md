@@ -39,10 +39,11 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   `out/cpl.csv` automatically.
 - **Manufacturing package — `seda package [--out DIR] [--zone-step MM]`**: one command builds
   Gerbers/Excellon (zone-filled), BOM (csv/xlsx/jlc), CPL (detailed + JLC SMT), A4 schematic and
-  placement PDFs, 2D/3D PNGs and a `manifest.json` (`seda-package/1`) with file sizes and
-  SHA-256 checksums.
+  placement PDFs, 2D/3D PNGs, a `manifest.json` (`seda-package/1`) with file sizes and SHA-256
+  checksums, plus two upload-ready archives: `gerbers.zip` (flat Gerber/Excellon files for the
+  fab) and `package.zip` (every listed file + manifest, for archiving/hand-off).
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.15`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.16`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -153,7 +154,7 @@ blinky/
 | PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board rules [--min-track-width M] [--min-clearance M] [--min-via-diameter M] [--min-via-drill M] [--hole-clearance M] [--copper-edge-clearance M] [--min-annular-ring M] [--hole-to-board-edge M]` (show/update DRC rules), `board waiver list \| add --check C --contains S [--reason R] \| remove ID` (audited DRC waivers), `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board set REF [--value V] [--mpn M]` (value mirrors to the schematic symbol), `board remove-footprint REF` (locked footprints must be unlocked), `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf` |
 | Skills | `skill list`, `skill show <id>`, `skill add <file>`, `skill apply <id>`, `skill disable <id>`, `skill remove <id>`, `skill check` |
 | Routing | `route [--optimize] [--place] [--grid] [--passes] [--attempts] [--seed] [--via-cost] [--via-costs] [--net-weight NET=W] [--neck-down-width] [--auto-neck-down] [--objective] [--neck-caps] [--spcb PATH] [--drc]` |
-| Export | `gerber [--out DIR] [--zone-step MM]` (Gerber + Excellon, copper zone fill), `package [--out DIR] [--zone-step MM]` (complete manufacturing package + manifest.json), `sch render`, `board render` (SVG) |
+| Export | `gerber [--out DIR] [--zone-step MM]` (Gerber + Excellon, copper zone fill), `package [--out DIR] [--zone-step MM]` (complete manufacturing package: gerbers, BOM/CPL, PDFs, PNGs, `manifest.json`, `gerbers.zip`, `package.zip`), `sch render`, `board render` (SVG) |
 | AI assistant | `ai status`, `ai setup --base-url URL --model NAME [--path P] [--api-key K\|--clear-api-key] [--temperature T] [--max-tokens N] [--timeout-secs N] [--system-prompt S\|--clear-system-prompt] [--reset]`, `ai ask [--text] [PROMPT...]` (stdin if no prompt; exit 2 + `{ok:false,error}` on failure), `ai chat` (stdin REPL; `/clear`, `/status`, `/exit`), `ai models` (`GET <root>/models`; exit 2 + `{ok:false,error}` on failure), `ai prompt` |
 | Interfaces | `serve [--host 127.0.0.1] [--port 8765] [--no-open]`, `mcp` |
 
@@ -354,6 +355,31 @@ are exported as NPTH drills and are checked as NPTH holes. Zones are written to
 native DRC audits the **native** scanline pour (same fill as native Gerber, solid connection,
 no thermal relief, 0.25 mm grid), not a KiCad-refilled pour. A zone whose cell count exceeds
 the fill engine's 4M sample limit or that cannot be filled is reported as a `zone_fill` issue.
+
+## Manufacturing package (`seda package`)
+
+`seda --project <dir> package [--out DIR] [--zone-step MM]` builds into `<project>/out/package`
+by default:
+
+- `gerbers/` — native Gerber RS-274X + Excellon drills (see next section).
+- `bom.csv`, `bom.xlsx`, `bom_jlc.csv` (JLCPCB-style `Comment,Designator,Footprint,LCSC Part #`).
+- `cpl.csv` (detailed pick-and-place), `cpl_jlc.csv` (JLCPCB 5-column CPL, SMD + non-DNP).
+- `schematic.pdf`, `placement.pdf` (A4 landscape), `board_2d.png`, `board_3d.png` (1200×900).
+- `gerbers.zip` (build 16+) — stored-entry ZIP with the flat Gerber/Excellon file names
+  (`F_Cu.gtl`, `B_Cu.gbl`, `Edge_Cuts.gm1`, `PTH.drl`, `NPTH.drl`, …) for direct fab upload.
+- `manifest.json` (`seda-package/1`) — tool version, project/revision, board counts, BOM/gerber
+  summaries, `archives: {gerbers, package}` and `files: [{path, bytes, sha256}]` for every
+  listed artifact including `gerbers.zip`.
+- `package.zip` (build 16+) — stored-entry ZIP containing every file from `manifest.files`
+  (under relative paths such as `gerbers/F_Cu.gtl`, `bom.xlsx`, `board_3d.png`, `gerbers.zip`)
+  plus `manifest.json`. `package.zip` is intentionally not listed inside `manifest.json` (no
+  self-hash); the command output reports `gerbers_zip`/`package_zip` paths, entry counts and
+  byte sizes. Archives are uncompressed stored ZIP (32-bit, UTF-8 names, deterministic fixed
+  timestamp 2026-01-01), so file sizes are close to the sum of their contents and archives are
+  not ZIP64 (fine for normal boards; ZIP extraction tools and Python `zipfile` read them).
+
+The `seda_package` MCP tool runs the same command and returns the CLI JSON (including the new
+archive fields).
 
 ## Gerber / Excellon export
 
@@ -579,12 +605,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.15, build 15)
-cargo test --workspace       # 58 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.16, build 16)
+cargo test --workspace       # 59 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 15 = `0.1.15`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 16 = `0.1.16`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -619,6 +645,15 @@ cargo test --workspace       # 58 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.16 (build 16) package archives validation:** `cargo test` 59 tests pass. New
+  `seda-export` unit test verifies deterministic stored ZIP output, local/central/EOCD
+  signatures and entry names. CLI flow `package` test checks `gerbers.zip` and `package.zip`
+  exist with `PK\x03\x04` signatures, `gerbers.zip` contains `F_Cu.gtl` + `Edge_Cuts.gm1`,
+  `package.zip` contains `manifest.json`, `bom.xlsx`, `schematic.pdf`, `board_3d.png`,
+  `gerbers.zip`, `gerbers/F_Cu.gtl`, `gerbers/Edge_Cuts.gm1`; manifest `archives` fields,
+  `gerbers.zip` entry hash matches `sha256` on disk, `package.zip` is not self-listed, and
+  `package_zip_entries == manifest files + 1`. Validated generated archives with Python
+  `zipfile` (testzip + namelist) on a copy of `examples/blinky`.
 - **v0.1.15 (build 15) audited DRC waivers validation:** `cargo test` 58 tests pass.
   `seda-cad` test extends the dangling-track stub case: with a waiver
   (`check: dangling_tracks`, `contains: "is dangling"`, reason) the dangling check passes, items
@@ -802,8 +837,9 @@ cargo test --workspace       # 58 tests
   3D preview is an approximate z-buffer render: board substrate uses the triangulated outline
   polygon (cutouts shown as dark overlays rather than true holes), procedural bodies are
   simplified, silkscreen text is not rendered, and external models support STL/OBJ (not STEP)
-  in footprint-local mm coordinates. PNG/XLSX output uses uncompressed stored blocks for zero
-  dependencies (larger file size).
+  in footprint-local mm coordinates. PNG/XLSX/ZIP output uses uncompressed stored blocks for
+  zero dependencies (larger file size); `gerbers.zip`/`package.zip` are 32-bit stored ZIPs
+  without ZIP64, and `package.zip` is not listed inside `manifest.json` to avoid a self-hash.
 - Built-in `STM32F103C8T6` and `USB_C_16P` footprints are simplified library placeholders
   (pin/pad mapping, courtyard and basic geometry); verify the exact land pattern against the
   manufacturer datasheet before manufacturing.

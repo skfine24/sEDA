@@ -664,3 +664,37 @@
   waivers only suppress item-driven failures; no Web UI waiver editor yet; blanket waivers
   (`check: "*"`, broad contains/empty contains) are possible via JSON/MCP and should be
   reviewed.
+
+## 2026-12-27 — Build 16 (v0.1.16): manufacturing package archives (gerbers.zip, package.zip), shared stored ZIP writer
+
+- **Version:** `0.1.16` (build 16).
+- **Summary:**
+  - `seda-export`: extracted the stored-entry ZIP writer (`crc32`, `stored_zip`) from `xlsx.rs`
+    into new `zip.rs` (`pub fn stored_zip`, re-exported at crate root; XLSX now uses the shared
+    writer; deterministic fixed DOS timestamp 2026-01-01, UTF-8 names, 32-bit, no ZIP64).
+    Added unit test for deterministic output and local/central/EOCD signatures.
+  - `seda package`: writes `gerbers.zip` (flat Gerber/Excellon file names sorted, direct fab
+    upload) and includes it in `manifest.json` (`archives: {gerbers, package}`; hash/bytes
+    entry). After manifest is written, builds `package.zip` containing every listed file under
+    its relative path (e.g. `gerbers/F_Cu.gtl`) plus `manifest.json`; `package.zip` is not
+    listed in the manifest (no self-hash). Command output adds `gerbers_zip`,
+    `gerbers_zip_entries`, `gerbers_zip_bytes`, `package_zip`, `package_zip_entries`,
+    `package_zip_bytes` (MCP `seda_package` passes the CLI JSON through).
+  - README/log updated; version 0.1.16; tests 59.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-export/src/zip.rs` (new), `crates/seda-export/src/xlsx.rs`,
+  `crates/seda-export/src/lib.rs`, `crates/seda-cli/src/main.rs`,
+  `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 59 tests pass (export unit zip test + export 7; CLI flow 8 incl.
+    package archive assertions; cad 12 + cad unit 1; ai unit 7; bom 3; core 5; gerber 3;
+    kicad 2; library 3; schematic 4; skills 3).
+  - CLI package test verifies both archives exist with PK signatures, expected entries
+    (flat gerbers in gerbers.zip; manifest + files + nested gerbers.zip in package.zip),
+    manifest `archives` fields, `gerbers.zip` SHA-256 matches disk, package zip not self-listed
+    and `package_zip_entries == manifest.files + 1`.
+  - Python `zipfile` validation on a copy of `examples/blinky`: `testzip()` returns None and
+    namelist matches expected Gerber/BOM/PDF/PNG files (see README validation note).
+- **Known limitations:** archives are uncompressed stored ZIP (larger files), 32-bit sizes only
+  (no ZIP64), single-level utility; `package.zip` is not itself hashed in `manifest.json` (its
+  path/bytes are in command output).

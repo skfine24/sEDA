@@ -24,6 +24,7 @@ use seda_cad::{
 use seda_core::{PartDef, Project};
 use seda_export::{
     board_png_2d, board_png_3d_with_base, bom_to_xlsx, placement_pdf, pos_to_csv, schematic_pdf,
+    stored_zip,
 };
 use seda_gerber::{export_gerber_with_options, GerberOptions};
 use seda_kicad::{write_kicad_pcb, write_kicad_pro};
@@ -2284,7 +2285,30 @@ fn cmd_package(project_path: &Path, args: PackageArgs) -> Result<i32, String> {
     )?;
     files.extend([png2, png3]);
 
-    // 6. Manifest with SHA-256 checksums
+    // 6. Gerber archive for direct fab upload (stored ZIP, flat file names).
+    let mut gerber_paths: Vec<PathBuf> = gerber_report
+        .files
+        .values()
+        .map(PathBuf::from)
+        .collect();
+    gerber_paths.sort();
+    let mut gz_entries: Vec<(String, Vec<u8>)> = Vec::new();
+    for p in &gerber_paths {
+        let name = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_string();
+        let bytes = std::fs::read(p).map_err(|e| format!("cannot read {}: {e}", p.display()))?;
+        gz_entries.push((name, bytes));
+    }
+    let gerbers_zip = out.join("gerbers.zip");
+    let gz_bytes = stored_zip(&gz_entries);
+    write_bytes_file(&gerbers_zip, &gz_bytes)?;
+    files.push(gerbers_zip.clone());
+    let gz_count = gz_entries.len();
+
+    // 7. Manifest with SHA-256 checksums
     let mut entries: Vec<Value> = Vec::new();
     for path in &files {
         let rel = path
@@ -2304,6 +2328,10 @@ fn cmd_package(project_path: &Path, args: PackageArgs) -> Result<i32, String> {
         "generated_unix": seda_core::now_unix(),
         "project": ctx.project.name,
         "revision": ctx.project.revision,
+        "archives": {
+            "gerbers": "gerbers.zip",
+            "package": "package.zip",
+        },
         "board": {
             "layers": ctx.project.board.copper_count(),
             "footprints": ctx.project.board.footprints.len(),
@@ -2326,15 +2354,40 @@ fn cmd_package(project_path: &Path, args: PackageArgs) -> Result<i32, String> {
         "files": entries,
     });
     let manifest_path = out.join("manifest.json");
-    write_bytes_file(&manifest_path, &{
+    let manifest_bytes = {
         let mut s = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
         s.push('\n');
         s.into_bytes()
-    })?;
+    };
+    write_bytes_file(&manifest_path, &manifest_bytes)?;
+
+    // 8. Complete archive (`package.zip`): every listed file (incl. gerbers.zip) + manifest.
+    //    package.zip itself is intentionally not listed inside manifest.json (no self-hash).
+    let mut pkg_entries: Vec<(String, Vec<u8>)> = Vec::new();
+    for path in &files {
+        let rel = path
+            .strip_prefix(&out)
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_else(|_| path.to_string_lossy().to_string());
+        let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        pkg_entries.push((rel, bytes));
+    }
+    pkg_entries.push(("manifest.json".to_string(), manifest_bytes));
+    let package_zip = out.join("package.zip");
+    let pkg_bytes = stored_zip(&pkg_entries);
+    write_bytes_file(&package_zip, &pkg_bytes)?;
+    let pkg_count = pkg_entries.len();
+
     print_json(&json!({
         "ok": true,
         "out": out,
         "manifest": manifest_path,
+        "gerbers_zip": gerbers_zip,
+        "gerbers_zip_entries": gz_count,
+        "gerbers_zip_bytes": gz_bytes.len(),
+        "package_zip": package_zip,
+        "package_zip_entries": pkg_count,
+        "package_zip_bytes": pkg_bytes.len(),
         "file_count": entries.len() + 1,
         "bom_rows": bom.rows.len(),
         "bom_warnings": bom.warnings,

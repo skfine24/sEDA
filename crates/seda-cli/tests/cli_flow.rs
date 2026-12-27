@@ -553,14 +553,47 @@ fn full_headless_workflow_from_schematic_to_gerber() {
         "board_3d.png",
         "gerbers/F_Cu.gtl",
         "gerbers/Edge_Cuts.gm1",
+        "gerbers.zip",
+        "package.zip",
     ] {
         assert!(pkg.join(f).is_file(), "package missing {f}");
     }
     let manifest: Value = serde_json::from_str(&std::fs::read_to_string(pkg.join("manifest.json")).unwrap()).unwrap();
     assert_eq!(manifest["schema"], "seda-package/1");
+    assert_eq!(manifest["archives"]["gerbers"], "gerbers.zip");
+    assert_eq!(manifest["archives"]["package"], "package.zip");
     let pkg_files = manifest["files"].as_array().unwrap();
     assert!(pkg_files.len() >= 15, "package manifest files: {}", pkg_files.len());
     assert!(pkg_files.iter().all(|f| f["sha256"].as_str().unwrap().len() == 64));
+    assert!(pkg_files.iter().any(|f| f["path"] == "gerbers.zip"));
+    assert!(!pkg_files.iter().any(|f| f["path"] == "package.zip"), "package.zip must not self-hash in manifest");
+    assert!(pj["gerbers_zip"].as_str().unwrap().ends_with("gerbers.zip"));
+    assert!(pj["package_zip"].as_str().unwrap().ends_with("package.zip"));
+    assert!(pj["gerbers_zip_entries"].as_u64().unwrap() >= 10);
+    assert_eq!(pj["package_zip_entries"].as_u64().unwrap() as usize, pkg_files.len() + 1);
+    // Gerber upload archive: stored ZIP with flat gerber/drill file names.
+    let gz = std::fs::read(pkg.join("gerbers.zip")).unwrap();
+    assert!(gz.starts_with(b"PK\x03\x04"), "gerbers.zip signature");
+    let gz_text = String::from_utf8_lossy(&gz);
+    assert!(gz_text.contains("F_Cu.gtl") && gz_text.contains("Edge_Cuts.gm1"), "gerbers.zip entries");
+    // Complete archive: all listed files + manifest.json (no nested package.zip).
+    let pz = std::fs::read(pkg.join("package.zip")).unwrap();
+    assert!(pz.starts_with(b"PK\x03\x04"), "package.zip signature");
+    let pz_text = String::from_utf8_lossy(&pz);
+    for name in [
+        "manifest.json",
+        "bom.xlsx",
+        "schematic.pdf",
+        "board_3d.png",
+        "gerbers.zip",
+        "gerbers/F_Cu.gtl",
+        "gerbers/Edge_Cuts.gm1",
+    ] {
+        assert!(pz_text.contains(name), "package.zip missing {name}");
+    }
+    // Manifest hash for gerbers.zip matches the archive on disk.
+    let gz_entry = pkg_files.iter().find(|f| f["path"] == "gerbers.zip").unwrap();
+    assert_eq!(gz_entry["sha256"], seda_core::sha256_hex(&gz));
 
     // Design skill: applying blinky-basics should fail its check (missing parts) but apply itself works.
     let (code, sk, _) = run(Some(&project), &["skill", "apply", "blinky-basics"]);
