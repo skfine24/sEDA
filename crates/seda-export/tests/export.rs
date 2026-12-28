@@ -1,8 +1,8 @@
 use seda_cad::{add_track, add_via, move_footprint, set_outline_rect, sync_board};
 use seda_core::{LabelKind, NetLabel, Point2, Project, SchSymbol};
 use seda_export::{
-    board_png_2d, board_png_3d, board_png_3d_with_base, board_step, bom_to_xlsx, parse_step_mesh,
-    placement_pdf, pos_to_csv, schematic_pdf,
+    board_png_2d, board_png_3d, board_png_3d_with_base, board_step, board_step_with_options,
+    bom_to_xlsx, parse_step_mesh, placement_pdf, pos_to_csv, schematic_pdf, StepOptions,
 };
 use seda_library::Library;
 use seda_bom::{build_bom, BomOptions};
@@ -819,6 +819,87 @@ fn step_assembly_occurrence_transform_applies_rotation() {
     assert!((bb[1] - 9.175).abs() < 0.02, "world y min {}", bb[1]);
     assert!((bb[4] - 10.825).abs() < 0.02, "world y max {}", bb[4]);
     assert!(bb[2] > -0.01 && (bb[5] - 0.45).abs() < 0.02, "z {:?}", &bb[2..6.min(5)]);
+}
+
+fn mesh_volume(mesh: &seda_export::StepMesh) -> f64 {
+    let mut v6 = 0.0;
+    for t in &mesh.triangles {
+        let a = [t[0][0] as f64, t[0][1] as f64, t[0][2] as f64];
+        let b = [t[1][0] as f64, t[1][1] as f64, t[1][2] as f64];
+        let c = [t[2][0] as f64, t[2][1] as f64, t[2][2] as f64];
+        v6 += a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0]);
+    }
+    v6 / 6.0
+}
+
+#[test]
+fn step_fuse_shapes_merges_chip_subparts_into_single_solid() {
+    let (lib, mut project) = fixture();
+    // Default: PCB + R1 chip (body + 2 caps) + C1 chip (body + 2 caps) = 7 solids.
+    let plain = board_step(&project, &lib, None, false);
+    assert_eq!(plain.solids, 7);
+    let plain_mesh = parse_step_mesh(&plain.step).expect("parse plain");
+    let plain_vol = mesh_volume(&plain_mesh);
+
+    let opts = StepOptions {
+        fuse_shapes: true,
+        ..Default::default()
+    };
+    let fused = board_step_with_options(&project, &lib, None, &opts);
+    assert!(fused.warnings.is_empty(), "{:?}", fused.warnings);
+    assert_eq!(fused.solids, 3, "PCB + fused R1 + fused C1");
+    assert_eq!(fused.components, 2);
+    let (_, solids, missing) = validate_step(&fused.step);
+    assert!(missing.is_empty());
+    assert_eq!(solids.len(), 3);
+    for s in &solids {
+        assert_eq!(s.bad_edges, 0, "fused solid {} not closed", s.name);
+    }
+    let r1 = solids.iter().find(|s| s.name == "R1").expect("fused R1");
+    assert!(r1.faces > 12, "fused solid has more faces than one box: {}", r1.faces);
+    // Footprint-local extents of the fused chip (caps: x +/-0.825, y +/-0.416, z 0..0.45;
+    // tiny CSG separation offsets <= 0.01 mm).
+    assert!((r1.bbox[0] + 0.825).abs() < 0.02, "x {:?}", r1.bbox);
+    assert!((r1.bbox[3] - 0.825).abs() < 0.02, "x {:?}", r1.bbox);
+    assert!((r1.bbox[1] + 0.416).abs() < 0.02, "y {:?}", r1.bbox);
+    assert!((r1.bbox[4] - 0.416).abs() < 0.02, "y {:?}", r1.bbox);
+    assert!(r1.bbox[2].abs() < 0.02 && (r1.bbox[5] - 0.45).abs() < 0.02, "z {:?}", r1.bbox);
+
+    // Volume (board 60x40x1.6 = 3840):
+    //   R1 (0.45 mm body): 0.576 + 2*(0.10769 - 0.09510) = 0.6012
+    //   C1 (0.80 mm body): 1.024 + 2*(0.19144 - 0.16905) = 1.0688
+    //   fused total ~= 3841.670; unfused sums ~= 3842.198 (double-counted overlap 0.5283).
+    let fused_mesh = parse_step_mesh(&fused.step).expect("parse fused");
+    assert_eq!(fused_mesh.solids, 3);
+    assert_eq!(fused_mesh.skipped_faces, 0);
+    let fused_vol = mesh_volume(&fused_mesh);
+    assert!((fused_vol - 3841.670).abs() < 0.1, "fused volume {fused_vol}");
+    assert!((plain_vol - 3842.198).abs() < 0.1, "plain volume {plain_vol}");
+    let removed = plain_vol - fused_vol;
+    assert!((removed - 0.528).abs() < 0.03, "double-counted overlap volume {removed}");
+
+    // Rotated footprint: fusion stays closed and the occurrence transform places it correctly.
+    project.board.footprints[0].rotation = 90.0;
+    let rot = board_step_with_options(&project, &lib, None, &opts);
+    assert!(rot.warnings.is_empty(), "{:?}", rot.warnings);
+    assert_eq!(rot.solids, 3);
+    let (_, rsolids, _) = validate_step(&rot.step);
+    assert!(rsolids.iter().all(|s| s.bad_edges == 0));
+    let rot_mesh = parse_step_mesh(&rot.step).expect("parse rotated fused");
+    assert!((mesh_volume(&rot_mesh) - 3841.670).abs() < 0.1);
+}
+
+#[test]
+fn step_timestamp_option_is_fixed_in_header() {
+    let (lib, project) = fixture();
+    let opts = StepOptions {
+        timestamp: Some("2026-01-02T03:04:05".into()),
+        ..Default::default()
+    };
+    let out = board_step_with_options(&project, &lib, None, &opts);
+    assert!(out.step.contains("FILE_NAME('exportfix.step','2026-01-02T03:04:05',"), "{}", &out.step[..260]);
+    let plain = board_step(&project, &lib, None, false);
+    assert!(!plain.step.contains("'2026-01-02T03:04:05'"));
 }
 
 #[test]

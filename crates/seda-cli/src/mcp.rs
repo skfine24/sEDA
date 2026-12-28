@@ -20,8 +20,8 @@ use seda_cad::{
 };
 use seda_core::Project;
 use seda_export::{
-    board_png_2d, board_png_3d_with_base, board_step, bom_to_xlsx, load_step_mesh,
-    mesh_to_ascii_stl, mesh_to_obj, placement_pdf, pos_to_csv, schematic_pdf,
+    board_png_2d, board_png_3d_with_base, board_step_with_options, bom_to_xlsx, load_step_mesh,
+    mesh_to_ascii_stl, mesh_to_obj, placement_pdf, pos_to_csv, schematic_pdf, StepOptions,
 };
 use seda_gerber::{export_gerber_with_options, GerberOptions};
 use seda_library::Library;
@@ -440,7 +440,10 @@ fn tools() -> Value {
                 "width": {"type": "integer", "description": "PNG width for pcb_2d/pcb_3d (default 1200)"},
                 "height": {"type": "integer", "description": "PNG height for pcb_2d/pcb_3d (default 900)"},
                 "format": {"type": "string", "enum": ["detailed", "jlc"], "description": "POS CSV format for pos_csv target (default detailed)"},
-                "smd_only": {"type": "boolean", "description": "POS CSV: only footprints with SMD pads"}
+                "smd_only": {"type": "boolean", "description": "POS CSV: only footprints with SMD pads"},
+                "board_only": {"type": "boolean", "description": "STEP: only the board substrate (skip components)"},
+                "fuse_shapes": {"type": "boolean", "description": "STEP: fuse overlapping component sub-parts with CSG boolean union"},
+                "timestamp": {"type": "string", "description": "STEP: fixed header timestamp (e.g. 2026-01-02T03:04:05); default current UTC"}
             }), &[])
         },
         {
@@ -1244,9 +1247,16 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                     let smd_only = bool_arg(args, "smd_only").unwrap_or(false);
                     pos_to_csv(&ctx.project, &lib, jlc, smd_only).into_bytes()
                 }
-                "step" => board_step(&ctx.project, &lib, Some(ctx.dir.as_path()), false)
-                    .step
-                    .into_bytes(),
+                "step" => {
+                    let opts = StepOptions {
+                        board_only: bool_arg(args, "board_only").unwrap_or(false),
+                        fuse_shapes: bool_arg(args, "fuse_shapes").unwrap_or(false),
+                        timestamp: str_arg(args, "timestamp"),
+                    };
+                    board_step_with_options(&ctx.project, &lib, Some(ctx.dir.as_path()), &opts)
+                        .step
+                        .into_bytes()
+                }
                 other => {
                     return Err(format!(
                         "unknown render target '{other}' (pcb, schematic, pcb_2d, pcb_3d, schematic_pdf, placement_pdf, pos_csv, step)"

@@ -569,6 +569,27 @@ fn full_headless_workflow_from_schematic_to_gerber() {
     assert_eq!(imp2["mesh"]["format"], "obj");
     let obj = std::fs::read_to_string(&obj_out).unwrap();
     assert!(obj.starts_with("v ") && obj.contains("\nf "));
+    // Fused component sub-parts (CSG boolean union) + fixed header timestamp.
+    let step_fused = project.join("out").join("board_fused.step");
+    let (code, r, _) = run(
+        Some(&project),
+        &[
+            "board", "step", "--fuse-shapes", "--timestamp", "2026-01-02T03:04:05",
+            "--out", step_fused.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(code, 0, "{r}");
+    assert_eq!(r["fuse_shapes"], true);
+    let fused_solids = r["solids"].as_u64().unwrap();
+    assert!(fused_solids < solids_n, "fused {fused_solids} should be fewer than unfused {solids_n}");
+    assert_eq!(r["warnings"].as_array().unwrap().len(), 0, "{r}");
+    let fused_text = std::fs::read_to_string(&step_fused).unwrap();
+    assert!(fused_text.contains("'2026-01-02T03:04:05'"));
+    assert_eq!(fused_text.matches("MANIFOLD_SOLID_BREP(").count() as u64, fused_solids);
+    let (code, imp3, _) = run(None, &["step-import", step_fused.to_str().unwrap()]);
+    assert_eq!(code, 0, "{imp3}");
+    assert_eq!(imp3["solids"].as_u64().unwrap(), fused_solids);
+    assert_eq!(imp3["skipped_faces"], 0);
 
     // 2D and 3D PCB PNG images
     for view in ["2d", "3d"] {
@@ -747,6 +768,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         json!({"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"seda_board_netclass","arguments":{"project": project_s, "action": "remove", "name": "POWER"}}}),
         json!({"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"name":"seda_render","arguments":{"project": project_s, "target": "step"}}}),
         json!({"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"seda_step_import","arguments":{"file": project.join("out").join("step.step").to_string_lossy().to_string(), "out": dir.join("mcp_mesh.stl").to_string_lossy().to_string()}}}),
+        json!({"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"seda_render","arguments":{"project": project_s, "target": "step", "fuse_shapes": true, "timestamp": "2026-01-02T03:04:05", "out": dir.join("mcp_step_ts.step").to_string_lossy().to_string()}}}),
     ];
     for req in &requests {
         writeln!(stdin, "{req}").unwrap();
@@ -762,7 +784,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     }
     let status = child.wait().unwrap();
     assert!(status.success());
-    assert_eq!(responses.len(), 24, "notification must not get a response");
+    assert_eq!(responses.len(), 25, "notification must not get a response");
     assert_eq!(responses[0]["result"]["serverInfo"]["name"], "seda");
     let tools = responses[1]["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
@@ -919,6 +941,11 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     let stl = std::fs::read_to_string(mesh_path).unwrap();
     assert!(stl.starts_with("solid "));
     assert!(stl.contains("facet normal") && stl.contains("endsolid"));
+    // STEP render options: fixed timestamp honored via MCP.
+    assert_eq!(responses[24]["result"]["isError"], false, "{:?}", responses[24]);
+    let ts_path = responses[24]["result"]["structuredContent"]["output"]["out"].as_str().unwrap();
+    let ts_text = std::fs::read_to_string(ts_path).unwrap();
+    assert!(ts_text.contains("'2026-01-02T03:04:05'"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -31,8 +31,9 @@ use seda_cad::{
 };
 use seda_core::{PartDef, Project};
 use seda_export::{
-    board_png_2d, board_png_3d_with_base, board_step, bom_to_xlsx, deflated_zip, load_step_mesh,
-    mesh_to_ascii_stl, mesh_to_obj, placement_pdf, pos_to_csv, schematic_pdf,
+    board_png_2d, board_png_3d_with_base, board_step_with_options, bom_to_xlsx, deflated_zip,
+    load_step_mesh, mesh_to_ascii_stl, mesh_to_obj, placement_pdf, pos_to_csv, schematic_pdf,
+    StepOptions,
 };
 use seda_gerber::{export_gerber_with_options, GerberOptions};
 use seda_kicad::{write_kicad_pcb, write_kicad_pro};
@@ -527,6 +528,12 @@ enum BoardCmd {
         /// Export only the board substrate (skip component bodies).
         #[arg(long)]
         board_only: bool,
+        /// Fuse overlapping component sub-parts into single solids (CSG boolean union).
+        #[arg(long)]
+        fuse_shapes: bool,
+        /// Fixed STEP header timestamp (e.g. 2026-01-02T03:04:05) for reproducible output.
+        #[arg(long)]
+        timestamp: Option<String>,
     },
 }
 
@@ -2115,8 +2122,18 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             print_json(&json!({"ok": true, "out": out, "paper": "A4 landscape", "bytes": bytes.len()}))?;
             return Ok(0);
         }
-        BoardCmd::Step { out, board_only } => {
-            let report = board_step(&ctx.project, &library, Some(ctx.dir.as_path()), board_only);
+        BoardCmd::Step {
+            out,
+            board_only,
+            fuse_shapes,
+            timestamp,
+        } => {
+            let opts = StepOptions {
+                board_only,
+                fuse_shapes,
+                timestamp: timestamp.clone(),
+            };
+            let report = board_step_with_options(&ctx.project, &library, Some(ctx.dir.as_path()), &opts);
             write_bytes_file(&out, report.step.as_bytes())?;
             print_json(&json!({
                 "ok": true,
@@ -2125,6 +2142,7 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
                 "bytes": report.step.len(),
                 "solids": report.solids,
                 "components": report.components,
+                "fuse_shapes": fuse_shapes,
                 "warnings": report.warnings,
             }))?;
             return Ok(0);

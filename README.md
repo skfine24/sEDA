@@ -197,7 +197,12 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   footprint (`NEXT_ASSEMBLY_USAGE_OCCURRENCE`, `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION`,
   `ITEM_DEFINED_TRANSFORMATION` from the local origin to the footprint origin/rotation); each
   component's solids are written in footprint-local coordinates so MCAD tools can move/rotate
-  parts independently.
+  parts independently. `--fuse-shapes` runs a BSP-tree CSG boolean union over the overlapping
+  sub-parts of each procedural component body (chip body + metal end caps, LED body + lens,
+  header plastic + pins, IC body + lead blocks) and emits one fused closed solid per
+  footprint (4-10 micron deterministic separation offsets break exact coplanar contacts;
+  results are validated and fall back to separate solids with a warning if not watertight),
+  and `--timestamp TS` writes a fixed STEP header timestamp for reproducible output.
 - **STEP 3D import (build 46+)**: `seda step-import file.step [--out mesh.stl|obj]` and MCP
   `seda_step_import` tessellate STEP files (`PLANE` faces with `LINE`/`CIRCLE` edges, hole
   loops with bridge insertion + ear clipping, `CYLINDRICAL_SURFACE` walls, `SURFACE_CURVE` /
@@ -206,7 +211,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   External footprint models may now be `.step`/`.stp` as well: the 3D PNG preview and STEP
   export read them through the same importer.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.47`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.48`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -317,7 +322,7 @@ blinky/
 | Library | `lib list [--query]`, `lib search <q>`, `lib show <id>`, `lib lint [--part id]`, `lib add <part.json>`, `lib verify --file records.json \| --part ID --distributor D --sku S [--mpn M --stock N --price P --currency USD --url U --note T]` (supplier sourcing verification; MPN mismatch/unsafe URL/negative price rejected; writes `library/sourcing_verified.json`) |
 | Schematic | `sch describe`, `sch pins [--ref R]`, `sch add-part`, `sch connect --from A.1 --to B.2`, `sch wire --points "x,y;..."`, `sch add-label --name N --at x,y \| --at-pin R.1 --kind local\|global\|power`, `sch add-junction`, `sch add-nc`, `sch move`, `sch set`, `sch render --out file.svg`, `sch pdf --out file.pdf` (A4 landscape) |
 | Checks/derived | `erc`, `netlist`, `bom [--format json\|csv\|md\|xlsx\|jlc] [--out file] [--require-verified]` (xlsx defaults to `out/bom.xlsx`; jlc to `out/bom_jlc.csv` in MCP), `pos [--out file] [--format detailed\|jlc] [--smd-only]` (omitting `--out` prints CSV) |
-| PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board rules [--min-track-width M] [--min-clearance M] [--min-via-diameter M] [--min-via-drill M] [--hole-clearance M] [--copper-edge-clearance M] [--min-annular-ring M] [--hole-to-board-edge M]` (show/update DRC rules), `board waiver list \| add --check C --contains S [--reason R] \| remove ID` (audited DRC waivers), `board netclass list \| set NAME [--width --clearance --via-diameter --via-drill --nets "A,B" --patterns "USB_*,CC[12]" --max-length MM --max-skew MM --impedance-ohm OHM --impedance-tolerance-pct PCT] \| remove NAME` (netclass management; nets are assigned exclusively, wildcard patterns are matched in class order after explicit nets, optional max-length/skew limits are DRC-enforced, and Default cannot be removed), `board stats` (design-quality metrics, net lengths, layer usage, DRC summary), `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board set REF [--value V] [--mpn M]` (value mirrors to the schematic symbol), `board remove-footprint REF` (locked footprints must be unlocked), `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf`, `board step --out file.step [--board-only]` (AP214 3D assembly STEP) |
+| PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board rules [--min-track-width M] [--min-clearance M] [--min-via-diameter M] [--min-via-drill M] [--hole-clearance M] [--copper-edge-clearance M] [--min-annular-ring M] [--hole-to-board-edge M]` (show/update DRC rules), `board waiver list \| add --check C --contains S [--reason R] \| remove ID` (audited DRC waivers), `board netclass list \| set NAME [--width --clearance --via-diameter --via-drill --nets "A,B" --patterns "USB_*,CC[12]" --max-length MM --max-skew MM --impedance-ohm OHM --impedance-tolerance-pct PCT] \| remove NAME` (netclass management; nets are assigned exclusively, wildcard patterns are matched in class order after explicit nets, optional max-length/skew limits are DRC-enforced, and Default cannot be removed), `board stats` (design-quality metrics, net lengths, layer usage, DRC summary), `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board set REF [--value V] [--mpn M]` (value mirrors to the schematic symbol), `board remove-footprint REF` (locked footprints must be unlocked), `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf`, `board step --out file.step [--board-only] [--fuse-shapes] [--timestamp TS]` (AP214 3D assembly STEP) |
 | Skills | `skill list`, `skill show <id>`, `skill add <file>`, `skill apply <id>`, `skill disable <id>`, `skill remove <id>`, `skill check` |
 | Routing | `route [--optimize] [--place] [--joint] [--place-candidates N] [--refine N] [--place-iterations N] [--incremental --nets "A,B" | --footprint REF] [--grid] [--passes] [--attempts] [--seed] [--via-cost] [--via-costs] [--net-weight NET=W] [--neck-down-width] [--auto-neck-down] [--objective] [--neck-caps] [--spcb PATH] [--drc]` |
 | Export | `gerber [--out DIR] [--zone-step MM]` (Gerber + Excellon, copper zone fill), `package [--out DIR] [--zone-step MM]` (complete manufacturing package: gerbers, BOM/CPL, PDFs, PNGs, `manifest.json`, `gerbers.zip`, `package.zip`), `sch render`, `board render` (SVG), `step-import <file.step> [--out mesh.stl\|obj]` (STEP B-rep tessellation summary + optional STL/OBJ) |
@@ -735,8 +740,14 @@ and are cross-platform.
   shared within each solid (closed and consistently oriented). Component geometry comes from
   an external STL/OBJ/STEP model (closed manifold meshes only), the library procedural body,
   or a pad-extent fallback box - the same shapes as the 3D PNG preview. Non-ASCII names use
-  `\X2\...\X0\` Part 21 escapes. `--board-only` skips components. `--out` is required
-  (`seda save` does not write `out/board.step`).
+  `\X2\...\X0\` Part 21 escapes. `--board-only` skips components; `--fuse-shapes` unions
+  the overlapping box sub-parts of each procedural body with a BSP-tree CSG boolean union
+  (each connected sub-mesh is translated by a deterministic 4-10 micron offset to break exact
+  coplanar contacts, polygons are clipped, T-junction vertices inserted into split edges and
+  ear-clipped; the fused mesh is validated as a closed manifold and the export falls back to
+  separate solids with a warning on failure; analytic cylinders stay separate solids);
+  `--timestamp TS` sets a fixed `FILE_NAME` timestamp (default current UTC). `--out` is
+  required (`seda save` does not write `out/board.step`).
 - **STEP import - `seda step-import file.step [--out mesh.stl|obj]`**: parses the Part 21 DATA
   section (multi-line entities, complex entities, strings/escapes), reads `ADVANCED_FACE`
   bounds (`FACE_OUTER_BOUND`/`FACE_BOUND`), `EDGE_LOOP`/`ORIENTED_EDGE`/`EDGE_CURVE` with
@@ -991,7 +1002,7 @@ and are cross-platform.
   `width`/`height`), `schematic_pdf`, `placement_pdf`, `step` (AP214 3D board assembly STEP)
   and `pos_csv` (CPL CSV with optional `format`/`smd_only`); `seda_step_import` (`file`, optional
   `out`) tessellates a STEP file into a mesh summary and optional STL/OBJ without requiring a
-  project; `seda_bom` accepts `format: "xlsx"` (defaults to `out/bom.xlsx`) and
+  project; the `step` render target also accepts `board_only`, `fuse_shapes` and `timestamp`; `seda_bom` accepts `format: "xlsx"` (defaults to `out/bom.xlsx`) and
   `"jlc"` (defaults to `out/bom_jlc.csv`) when `out` is omitted.
 - `seda_package` MCP tool builds the complete manufacturing package (same as CLI `package`).
 - AI MCP tools: `seda_ai_status` (redacted config summary), `seda_ai_setup` (same fields as
@@ -1035,12 +1046,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.47, build 47)
-cargo test --workspace       # 100 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.48, build 48)
+cargo test --workspace       # 104 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 47 = `0.1.47`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 48 = `0.1.48`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -1075,6 +1086,21 @@ cargo test --workspace       # 100 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.48 (build 48) STEP shape fusion (CSG union) and fixed timestamp validation:**
+  `cargo test --workspace` 104 tests pass (2 new `seda-export` CSG unit tests:
+  `csg_union_merges_overlapping_boxes` - 2 mm cubes overlapping 1 mm -> single component,
+  volume 15.0 within 0.05, every undirected edge paired; `csg_union_disjoint_boxes_stays_two_components`
+  - volume 2.0, 2 components; 2 new export tests:
+  `step_fuse_shapes_merges_chip_subparts_into_single_solid` - R1/C1 chips export 7 solids
+  normally (volume 3842.198) and 3 solids with `--fuse-shapes` (PCB + 2 fused chips, 0 bad
+  edges, local chip bbox -0.825..0.825 / -0.416..0.416 / 0..0.45, fused volume 3841.670
+  within 0.1, double-counted overlap removed 0.528 within 0.03; rotated R1 90 deg still
+  closed with the same volume); `step_timestamp_option_is_fixed_in_header` -
+  `FILE_NAME('exportfix.step','2026-01-02T03:04:05',`). CLI/MCP tests extended: `board step
+  --fuse-shapes --timestamp ...` on the blinky workflow reduces solids with 0 warnings and
+  re-imports, and MCP `seda_render target=step` honors `timestamp` (25 MCP requests).
+  - Manual: LED_0603 (body + 2 caps + lens) 4 solids -> 1 fused solid, 276 faces, 0 warnings;
+    Conn_01x04 header (plastic + 4 pins) 5 solids -> 1 fused solid, 400 KB STEP, 0 warnings.
 - **v0.1.47 (build 47) STEP assembly hierarchy and import transforms validation:**
   `cargo test --workspace` 100 tests pass (new
   `step_assembly_occurrence_transform_applies_rotation`: R1 rotated 90 degrees exports as a
@@ -1674,12 +1700,15 @@ cargo test --workspace       # 100 tests
 - STEP export uses planar B-rep solids plus analytic `CYLINDRICAL_SURFACE` cylinders (the
   only curved shapes the procedural bodies need), arranged in a root assembly with one child
   product per board/component (two-level hierarchy; nested sub-assemblies are not created):
-  there are no cone/sphere/torus/B-spline surfaces, no boolean union of overlapping sub-parts
-  (e.g. chip end caps and IC lead blocks stay separate solids inside one product; MCAD tools
-  can fuse them), no copper tracks/pads/vias/zones, silkscreen, solder mask, 3D text or
-  keepout cutouts; external STL/OBJ/STEP models must be closed 2-manifold meshes (open shells
-  are skipped with a warning and the footprint contributes no solid), the header uses the
-  current UTC timestamp, and cutout walls are straight (no stepped or plated edges). STEP
+  there are no cone/sphere/torus/B-spline surfaces; overlapping sub-parts stay separate solids
+  unless `--fuse-shapes` is given, and that CSG union covers box-based procedural bodies only
+  (analytic cylinders and external STL/OBJ/STEP meshes are never fused; the fusion result has
+  more triangular faces, adds 4-10 micron separation offsets and is not a minimal-face
+  B-rep); no copper tracks/pads/vias/zones, silkscreen, solder mask, 3D text or keepout
+  cutouts; external STL/OBJ/STEP models must be closed 2-manifold meshes (open shells are
+  skipped with a warning and the footprint contributes no solid), the header timestamp is the
+  current UTC time unless `--timestamp` is given, and cutout walls are straight (no stepped
+  or plated edges). STEP
   import tessellates `PLANE` and `CYLINDRICAL_SURFACE` faces with `LINE`/`CIRCLE` edge curves
   and applies assembly occurrence transforms; faces on other surfaces (cones, spheres, tori,
   B-spline/NURBS) are skipped and reported (`skipped_faces`, `warnings`), hole triangulation

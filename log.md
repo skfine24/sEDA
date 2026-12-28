@@ -1828,3 +1828,37 @@
   no copper/silkscreen/soldermask/text/keepout geometry; open external shells still skipped;
   straight cutout walls; current UTC timestamp; STEP import still PLANE/CYLINDRICAL_SURFACE
   only and mesh-only output.
+
+
+## 2026-12-28 ? Build 48 (v0.1.48): STEP shape fusion (`--fuse-shapes`) + fixed `--timestamp`
+
+- **Version:** `0.1.48` (build 48).
+- **Summary:**
+  - New `seda-export/src/csg.rs`: BSP-tree CSG union (csg.js style planes/polygons, split,
+    clip, invert, build), connected-component split, deterministic 4-10 micron per-component
+    offsets to break exact coplanar contacts, T-junction vertex insertion along polygon edges,
+    ear-clipping triangulation of convex polygons with collinear vertices (avoids zero-area
+    fans that broke edge pairing). `fuse_triangle_meshes` returns `None` for single-component
+    inputs.
+  - `StepOptions { board_only, fuse_shapes, timestamp }` + `board_step_with_options`;
+    `board_step(project, library, base_dir, board_only)` kept as a wrapper with defaults.
+  - `board_step_with_options` fuses `PartCollector` triangles of procedural bodies when
+    `fuse_shapes` is set; validates the fused triangles via `triangle_solids` (closed
+    manifold) and falls back to separate solids with a warning when validation fails; analytic
+    cylinders stay separate solids.
+  - `finish_step` takes an optional timestamp (`FILE_NAME` quoting safe).
+  - CLI `board step --fuse-shapes --timestamp TS`; MCP `seda_render` target `step` accepts
+    `board_only`, `fuse_shapes`, `timestamp`; JSON reports `fuse_shapes`.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-export/src/csg.rs` (new), `crates/seda-export/src/step.rs`,
+  `crates/seda-export/src/lib.rs`, `crates/seda-export/tests/export.rs`,
+  `crates/seda-cli/src/main.rs`, `crates/seda-cli/src/mcp.rs`,
+  `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 104 tests pass (2 CSG unit tests, 2 new export tests, updated
+    CLI/MCP tests).
+  - Manual: R1 chip 3 solids -> 1 fused (2 board+component solids total); LED_0603 4 solids
+    -> 1 fused (276 faces, 0 warnings); Conn_01x04 header 5 solids -> 1 fused (0 warnings).
+- **Known limitations:** fusion only for box-based procedural bodies (not cylinders / external
+  meshes); fused output has many triangulated faces and 4-10 micron component separation
+  offsets; not a minimal-face B-rep; CSG is optional (`--fuse-shapes`, default off).

@@ -832,17 +832,20 @@ fn utc_timestamp() -> String {
     format!("{y:04}-{mth:02}-{d:02}T{hh:02}:{mm:02}:{ss:02}")
 }
 
-fn finish_step(project_name: &str, w: StepWriter) -> String {
+fn finish_step(project_name: &str, w: StepWriter, timestamp: Option<&str>) -> String {
     let file_name = step_string(&format!("{project_name}.step"));
     let title = step_string(&format!("{project_name} board assembly"));
+    let ts = match timestamp {
+        Some(t) if !t.trim().is_empty() => t.trim().to_string(),
+        _ => utc_timestamp(),
+    };
     let mut out = String::new();
     let _ = writeln!(out, "ISO-10303-21;");
     let _ = writeln!(out, "HEADER;");
     let _ = writeln!(out, "FILE_DESCRIPTION(('{title}'),'2;1');");
     let _ = writeln!(
         out,
-        "FILE_NAME('{file_name}','{}',('sEDA'),(''),'sEDA {}','sEDA','');",
-        utc_timestamp(),
+        "FILE_NAME('{file_name}','{ts}',('sEDA'),(''),'sEDA {}','sEDA','');",
         env!("CARGO_PKG_VERSION")
     );
     let _ = writeln!(out, "FILE_SCHEMA(('AUTOMOTIVE_DESIGN {{ 1 0 10303 214 1 1 1 1 }}'));");
@@ -899,11 +902,41 @@ fn solid_to_local(solid: &mut BrepSolid, ox: f64, oy: f64, rot_deg: f64) {
 /// footprint (`fp.model`), the library footprint's procedural 3D body, or a
 /// pad-extent fallback box - matching the 3D PNG preview. `board_only` skips
 /// all component solids.
+/// Options for [`board_step_with_options`].
+#[derive(Debug, Clone, Default)]
+pub struct StepOptions {
+    /// Export only the board substrate (skip component bodies).
+    pub board_only: bool,
+    /// Fuse overlapping component sub-parts with CSG boolean union.
+    pub fuse_shapes: bool,
+    /// Fixed STEP header timestamp (defaults to the current UTC time).
+    pub timestamp: Option<String>,
+}
+
 pub fn board_step(
     project: &Project,
     library: &Library,
     base_dir: Option<&Path>,
     board_only: bool,
+) -> StepExport {
+    board_step_with_options(
+        project,
+        library,
+        base_dir,
+        &StepOptions {
+            board_only,
+            ..Default::default()
+        },
+    )
+}
+
+/// Export the board assembly with explicit options (board-only, CSG shape
+/// fusion, fixed header timestamp).
+pub fn board_step_with_options(
+    project: &Project,
+    library: &Library,
+    base_dir: Option<&Path>,
+    opts: &StepOptions,
 ) -> StepExport {
     let mut groups: Vec<ProductGroup> = vec![ProductGroup {
         name: "PCB".into(),
@@ -914,7 +947,7 @@ pub fn board_step(
     let mut components = 0usize;
     let mut used_names: BTreeSet<String> = BTreeSet::new();
     used_names.insert("PCB".into());
-    if !board_only {
+    if !opts.board_only {
         for fp in &project.board.footprints {
             if fp.board_only {
                 continue;
@@ -961,7 +994,26 @@ pub fn board_step(
                         };
                         fp_solids.push(cyl_solid(cname, cyl));
                     }
-                    fp_solids.extend(triangle_solids(&fp.reference, &collector.tris, &mut warnings));
+                    let mut fused = false;
+                    if opts.fuse_shapes {
+                        if let Some(fused_tris) = crate::csg::fuse_triangle_meshes(&collector.tris) {
+                            let mut trial_warn = Vec::new();
+                            let trial = triangle_solids(&fp.reference, &fused_tris, &mut trial_warn);
+                            if trial_warn.is_empty() && !trial.is_empty() {
+                                fp_solids.extend(trial);
+                                fused = true;
+                            } else {
+                                let _ = &trial_warn;
+                                warnings.push(format!(
+                                    "{}: shape fusion failed validation; kept separate solids",
+                                    fp.reference
+                                ));
+                            }
+                        }
+                    }
+                    if !fused {
+                        fp_solids.extend(triangle_solids(&fp.reference, &collector.tris, &mut warnings));
+                    }
                 } else if let Some((x0, y0, x1, y1, h)) = fallback_body_box(fp) {
                     let top = if fp.side == Side::Top {
                         [92u8, 98, 110]
@@ -1094,7 +1146,7 @@ pub fn board_step(
         ));
     }
 
-    let step = finish_step(&project.name, w);
+    let step = finish_step(&project.name, w, opts.timestamp.as_deref());
     StepExport {
         step,
         solids: total_solids,
