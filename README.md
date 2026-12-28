@@ -130,8 +130,18 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   records (ZIP64 EOCD/locator + ZIP64 extra fields) automatically beyond 32-bit limits, and
   `read_zip`/`read_stored_zip` read method 0/8 entries and ZIP64 extra fields with CRC32,
   decompressed-size and 256 MiB/1000-entry safety bounds.
+- **Marquee box select + multi-footprint live routing/reroute (build 39+)**: PCB rail adds
+  a **Box select** tool (`B`, `tool-box`): drag a rectangle to select every footprint whose
+  origin or courtyard point lies inside; selected footprints get the purple multi-select
+  highlight. Dragging any selected footprint now shows a group ghost and debounces a
+  multi-footprint `preview_move_reroute` (`moves: [{reference,x,y}]`) which applies all moves
+  on an in-memory copy, unions the routed nets of the moved footprints, incrementally reroutes
+  them in preview dirs and returns preview tracks/vias WITHOUT saving. On drop, group moves
+  use `move_and_reroute` with `moves` when Auto-route is ON and tracks exist (rollback on
+  failure, DRC report), otherwise `move_footprints` plain batch. `move_and_reroute` and
+  `preview_move_reroute` remain backwards-compatible with single `reference/x/y` requests.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.38`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.39`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -717,7 +727,7 @@ and are cross-platform.
   `remove_netclass` (`name`; Default cannot be removed), `update_rules` (any of the 8 rule fields, finite >= 0),
   `add_waiver` (`check`,`contains`, optional `reason`), `remove_waiver` (`id`). Build 36 adds `remove_wire` (`id`), `remove_label` (`id`),
   `update_label` (`id`,`name`), `remove_junction`/`remove_nc` (`x`,`y`), `remove_symbol`
-  (`reference`), `remove_zone` (`id`), `move_footprints` (`moves`: [{reference,x?,y?,rotation?}])
+  (`reference`), `remove_zone` (`id`), `move_footprints` (`moves`: [{reference,x?,y?,rotation?}]); `move_and_reroute`/`preview_move_reroute` also accept `moves` arrays in build 39
   and `add_zone` honors `keepout: true` with an optional/empty net. Application
   routes (all explicit, all use the same executor): Web UI proposal card
   **Apply** (confirm dialog, posts `/api/command` `apply_actions`, adds an assistant note,
@@ -903,12 +913,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.38, build 38)
+cargo build --release        # target/release/seda(.exe) (v0.1.39, build 39)
 cargo test --workspace       # 85 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 38 = `0.1.38`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 39 = `0.1.39`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -943,6 +953,16 @@ cargo test --workspace       # 85 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.39 (build 39) marquee box select + multi-footprint live preview/reroute validation:**
+  `cargo test --workspace` 85 tests pass (serve HTTP test extended: multi `preview_move_reroute`
+  with two moves returns `preview:true, routed:false, moves:2` on a trackless board and leaves
+  state unchanged; multi `move_and_reroute` with two moves applies both (`moved:2,
+  routed:false`) when no rotated nets exist; editor markers add `tool-box`, `applyMoves`,
+  `kind: 'box'`, multi-preview payload marker; `node --check` passes).
+  - Manual serve test on a joint-routed blinky copy: multi preview moving D1/R1 returned
+    `routed:false` with `incremental routing incomplete (1 unrouted net(s): VCC); existing
+    copper kept` and `blinky.seda.json` SHA-256 was unchanged (safe failure path); a second
+    attempt moving C1/C2 likewise reported 2 unrouted nets with no file change.
 - **v0.1.38 (build 38) deflated ZIP + ZIP64 packaging validation:**
   `cargo test --workspace` 85 tests pass (new `seda-export` unit tests:
   `deflated_zip_compresses_roundtrips_and_rejects_corruption` verifies deflate method 8,
@@ -1384,9 +1404,10 @@ cargo test --workspace       # 85 tests
   `localStorage`. Advanced schematic editing (wire vertex/shape editing, reference rename,
   symbol property edits beyond the inspector), interactive push-and-shove routing, Web-UI
   KiCad import (available via CLI/MCP only) and 3D WebGL preview remain future work. Live
-  drag preview covers single-footprint drags only and relies on sPCB incremental routing
-  (unavailable previews are silently skipped; pads of the dragged footprint stay drawn at
-  the original position until drop). Removing a synced footprint does not remove its schematic symbol; Sync
+  drag preview now covers single- and multi-footprint (Shift+click / box select) drags and
+  relies on sPCB incremental routing (unavailable/failed previews are silently skipped and
+  group reroute never leaves an incomplete route committed; pads of dragged footprints stay
+  drawn at the original position until drop). Removing a synced footprint does not remove its schematic symbol; Sync
   Board re-adds it.
 - Built-in AI assistant can call nine **read-only** project tools and `seda_propose_edit`, which
   validates a proposed edit batch on a project copy and returns it as a proposal. The assistant

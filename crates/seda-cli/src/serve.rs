@@ -134,47 +134,127 @@ fn run_route_subprocess(project_dir: &Path, optimize: bool, joint: bool, drc: bo
     }
 }
 
-/// Live preview during footprint drag: apply the move on an in-memory project copy,
-/// incrementally reroute affected nets in a preview work dir, and return the resulting
-/// tracks/vias WITHOUT saving the project.
-fn preview_move_reroute(project_dir: &Path, req: &Value) -> Result<Value, String> {
-    let mut ctx = load_project(project_dir)?;
-    let lib = load_library(&ctx)?;
-    let reference = req
-        .get("reference")
-        .and_then(|v| v.as_str())
-        .ok_or("missing reference")?;
-    let side = match req.get("side").and_then(|v| v.as_str()) {
+#[derive(Debug, Clone)]
+struct MoveSpec {
+    reference: String,
+    x: Option<f64>,
+    y: Option<f64>,
+    rotation: Option<f64>,
+    side: Option<seda_core::Side>,
+}
+
+fn parse_side(req: &Value) -> Option<seda_core::Side> {
+    match req.get("side").and_then(|v| v.as_str()) {
         Some("bottom") => Some(seda_core::Side::Bottom),
         Some("top") => Some(seda_core::Side::Top),
         _ => None,
-    };
-    seda_cad::move_footprint(
-        &mut ctx.project,
+    }
+}
+
+fn parse_move_specs(req: &Value) -> Result<Vec<MoveSpec>, String> {
+    if let Some(arr) = req.get("moves").and_then(|v| v.as_array()) {
+        if arr.is_empty() {
+            return Err("moves must not be empty".into());
+        }
+        let mut out = Vec::with_capacity(arr.len());
+        for mv in arr {
+            let reference = mv
+                .get("reference")
+                .and_then(|v| v.as_str())
+                .ok_or("move entry missing reference")?
+                .to_string();
+            out.push(MoveSpec {
+                reference,
+                x: mv.get("x").and_then(|v| v.as_f64()),
+                y: mv.get("y").and_then(|v| v.as_f64()),
+                rotation: mv.get("rotation").and_then(|v| v.as_f64()),
+                side: parse_side(mv),
+            });
+        }
+        return Ok(out);
+    }
+    let reference = req
+        .get("reference")
+        .and_then(|v| v.as_str())
+        .ok_or("missing reference (or moves array)")?
+        .to_string();
+    Ok(vec![MoveSpec {
         reference,
-        req.get("x").and_then(|v| v.as_f64()),
-        req.get("y").and_then(|v| v.as_f64()),
-        req.get("rotation").and_then(|v| v.as_f64()),
-        side,
-        None,
-    )?;
-    let moved = ctx
-        .project
-        .board
-        .footprints
+        x: req.get("x").and_then(|v| v.as_f64()),
+        y: req.get("y").and_then(|v| v.as_f64()),
+        rotation: req.get("rotation").and_then(|v| v.as_f64()),
+        side: parse_side(req),
+    }])
+}
+
+fn apply_move_specs(
+    project: &mut seda_core::Project,
+    specs: &[MoveSpec],
+) -> Result<Vec<(String, f64, f64)>, String> {
+    for spec in specs {
+        seda_cad::move_footprint(
+            project,
+            &spec.reference,
+            spec.x,
+            spec.y,
+            spec.rotation,
+            spec.side,
+            None,
+        )?;
+    }
+    let mut moved = Vec::with_capacity(specs.len());
+    for spec in specs {
+        if let Some(fp) = project
+            .board
+            .footprints
+            .iter()
+            .find(|f| f.reference == spec.reference)
+        {
+            moved.push((spec.reference.clone(), fp.x, fp.y));
+        }
+    }
+    Ok(moved)
+}
+
+fn moved_net_names(
+    project: &seda_core::Project,
+    lib: &seda_library::Library,
+    references: &[String],
+) -> Vec<String> {
+    let mut nets: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for r in references {
+        for n in crate::incremental::routed_footprint_nets(project, lib, r) {
+            nets.insert(n);
+        }
+    }
+    nets.into_iter().collect()
+}
+
+/// Live preview during footprint drag (single or multi-select): apply the move(s) on an
+/// in-memory project copy, incrementally reroute affected nets in a preview work dir, and
+/// return the resulting tracks/vias WITHOUT saving the project.
+fn preview_move_reroute(project_dir: &Path, req: &Value) -> Result<Value, String> {
+    let mut ctx = load_project(project_dir)?;
+    let lib = load_library(&ctx)?;
+    let specs = parse_move_specs(req)?;
+    let moved = apply_move_specs(&mut ctx.project, &specs)?;
+    let refs: Vec<String> = moved.iter().map(|(r, _, _)| r.clone()).collect();
+    let moves_json: Vec<Value> = moved
         .iter()
-        .find(|f| f.reference == reference)
-        .map(|f| (f.x, f.y))
-        .unwrap_or((0.0, 0.0));
+        .map(|(r, x, y)| json!({"reference": r, "x": x, "y": y}))
+        .collect();
+    let first_ref = refs.first().cloned().unwrap_or_default();
+    let first_xy = moved.first().map(|(_, x, y)| (*x, *y)).unwrap_or((0.0, 0.0));
     let nets: Vec<String> = match req.get("nets").and_then(|v| v.as_str()) {
         Some(s) => crate::incremental::parse_net_list(Some(s)),
-        None => crate::incremental::routed_footprint_nets(&ctx.project, &lib, reference),
+        None => moved_net_names(&ctx.project, &lib, &refs),
     };
     if nets.is_empty() {
         return Ok(json!({
             "ok": true, "preview": true, "routed": false,
             "skipped": "no routed nets on footprint",
-            "reference": reference, "x": moved.0, "y": moved.1
+            "reference": first_ref, "x": first_xy.0, "y": first_xy.1,
+            "moves": moves_json
         }));
     }
     let Some(mut cfg) = incremental_config_for(&ctx, req) else {
@@ -190,9 +270,10 @@ fn preview_move_reroute(project_dir: &Path, req: &Value) -> Result<Value, String
             "ok": true,
             "preview": true,
             "routed": true,
-            "reference": reference,
-            "x": moved.0,
-            "y": moved.1,
+            "reference": first_ref,
+            "x": first_xy.0,
+            "y": first_xy.1,
+            "moves": moves_json,
             "nets": nets,
             "tracks": ctx.project.board.tracks,
             "vias": ctx.project.board.vias,
@@ -200,7 +281,8 @@ fn preview_move_reroute(project_dir: &Path, req: &Value) -> Result<Value, String
         })),
         Err(e) => Ok(json!({
             "ok": false, "preview": true, "routed": false,
-            "reference": reference, "x": moved.0, "y": moved.1,
+            "reference": first_ref, "x": first_xy.0, "y": first_xy.1,
+            "moves": moves_json,
             "nets": nets, "error": e
         })),
     }
@@ -291,22 +373,15 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
                 json!({"ok": true, "reference": reference})
             }
             "move_and_reroute" => {
-                let reference = req.get("reference").and_then(|v| v.as_str()).ok_or("missing reference")?;
+                let specs = parse_move_specs(req)?;
                 let before = ctx.project.clone();
-                let side = match req.get("side").and_then(|v| v.as_str()) {
-                    Some("bottom") => Some(seda_core::Side::Bottom),
-                    Some("top") => Some(seda_core::Side::Top),
-                    _ => None,
-                };
-                seda_cad::move_footprint(
-                    &mut ctx.project,
-                    reference,
-                    req.get("x").and_then(|v| v.as_f64()),
-                    req.get("y").and_then(|v| v.as_f64()),
-                    req.get("rotation").and_then(|v| v.as_f64()),
-                    side,
-                    None,
-                )?;
+                let moved = apply_move_specs(&mut ctx.project, &specs)?;
+                let refs: Vec<String> = moved.iter().map(|(r, _, _)| r.clone()).collect();
+                let moves_json: Vec<Value> = moved
+                    .iter()
+                    .map(|(r, x, y)| json!({"reference": r, "x": x, "y": y}))
+                    .collect();
+                let first_ref = refs.first().cloned().unwrap_or_default();
                 let want_route = req.get("route").and_then(|v| v.as_bool()).unwrap_or(true);
                 let mut routed = false;
                 let mut route_val = json!({"ok": true, "skipped": "route disabled"});
@@ -314,7 +389,7 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
                 if want_route {
                     let nets: Vec<String> = match req.get("nets").and_then(|v| v.as_str()) {
                         Some(s) => crate::incremental::parse_net_list(Some(s)),
-                        None => crate::incremental::routed_footprint_nets(&ctx.project, &lib, reference),
+                        None => moved_net_names(&ctx.project, &lib, &refs),
                     };
                     if nets.is_empty() {
                         route_val = json!({"ok": true, "skipped": "no routed nets on footprint"});
@@ -336,8 +411,8 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
                 }
                 let drc = seda_cad::run_drc(&ctx.project, &lib);
                 json!({
-                    "ok": true, "reference": reference, "routed": routed,
-                    "route": route_val, "warning": warning,
+                    "ok": true, "reference": first_ref, "moved": moves_json,
+                    "routed": routed, "route": route_val, "warning": warning,
                     "drc": {"ok": drc.ok, "errors": drc.errors}
                 })
             }

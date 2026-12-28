@@ -419,6 +419,7 @@
     <nav id="rail" aria-label="Tools">
       <div class="rail-group" id="rail-pcb">
         <button class="rail-btn active" id="tool-select" onclick="setTool('select')" title="Select / Move (S)"><svg class="ico"><use href="#i-cursor"/></svg></button>
+        <button class="rail-btn" id="tool-box" onclick="setTool('box')" title="Marquee box select (B)"><svg class="ico"><use href="#i-inspect"/></svg></button>
         <button class="rail-btn" id="tool-track" onclick="setTool('track')" title="Route track (T)"><svg class="ico"><use href="#i-track"/></svg></button>
         <button class="rail-btn" id="tool-via" onclick="setTool('via')" title="Place via (V)"><svg class="ico"><use href="#i-via"/></svg></button>
         <button class="rail-btn" id="tool-zone" onclick="setTool('zone')" title="Add zone (Z)"><svg class="ico"><use href="#i-zone"/></svg></button>
@@ -930,7 +931,8 @@ function cycleGrid() {
 }
 const TOOL_HINTS = {
   pcb: {
-    select: 'Click a footprint to select it; drag to move. Shift+drag or middle-drag pans; the wheel zooms.',
+    select: 'Click a footprint to select it; Shift+click multi-selects; drag to move. Shift+drag or middle-drag pans; the wheel zooms.',
+    box: 'Drag a rectangle to select multiple footprints (drag any selected part to move them together).',
     track: 'Click to add track vertices on the active layer. Double-click, right-click or Enter finishes; Esc cancels.',
     via: 'Click to place a via on the selected net at the snapped cursor.',
     zone: 'Click two opposite corners to create a rectangular copper zone (or keepout zone) for the selected layer.',
@@ -955,13 +957,13 @@ function updateCanvasCursor() {
   let c = 'default';
   if (drag && drag.kind === 'pan') c = 'grabbing';
   else if (spaceDown) c = 'grab';
-  else if (tab === 'pcb' && (tool === 'track' || tool === 'via' || tool === 'zone')) c = 'crosshair';
+  else if (tab === 'pcb' && (tool === 'track' || tool === 'via' || tool === 'zone' || tool === 'box')) c = 'crosshair';
   else if (tab === 'sch' && (schTool === 'wire' || schTool === 'label' || schTool === 'junction' || schTool === 'nc')) c = 'crosshair';
   canvas.style.cursor = c;
 }
 function setTool(t) {
   tool = t; pendingTrack = []; zoneStart = null; hover = null; hideTooltip();
-  for (const id of ['select', 'track', 'via', 'zone', 'delete']) {
+  for (const id of ['select', 'box', 'track', 'via', 'zone', 'delete']) {
     const b = $('tool-' + id);
     if (b) b.classList.toggle('active', id === t);
   }
@@ -1261,28 +1263,92 @@ function toggleLiveRoute() {
 }
 syncLiveRouteButton();
 async function requestDragPreview(d) {
-  if (!d || drag !== d || !d.fp || d.multi) return;
+  if (!d || drag !== d || !d.fp) return;
   const target = snapPoint({ x: d.fp.x + d.dx, y: d.fp.y + d.dy });
-  const nx = round3(target.x), ny = round3(target.y);
-  if (d.lastPreviewX === nx && d.lastPreviewY === ny) return;
+  const dxW = target.x - d.fp.x, dyW = target.y - d.fp.y;
+  let payload, key;
+  if (d.multi && d.multi.length > 1) {
+    const moves = [];
+    for (const ref of d.multi) {
+      const o = d.origs && d.origs[ref];
+      if (o) moves.push({ reference: ref, x: round3(o.x + dxW), y: round3(o.y + dyW) });
+    }
+    if (!moves.length) return;
+    key = 'm:' + moves.map(m => m.reference + ':' + m.x + ',' + m.y).join('|');
+    payload = { cmd: 'preview_move_reroute', moves };
+  } else {
+    const nx = round3(target.x), ny = round3(target.y);
+    key = 's:' + nx + ',' + ny;
+    payload = { cmd: 'preview_move_reroute', reference: d.fp.reference, x: nx, y: ny };
+  }
+  if (d.lastPreviewKey === key) return;
   const seq = ++previewSeq;
   let res;
   try {
     res = await api('/api/command', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ cmd: 'preview_move_reroute', reference: d.fp.reference, x: nx, y: ny })
+      body: JSON.stringify(payload)
     });
   } catch (e) { return; }
   if (drag !== d || seq !== previewSeq) return;
-  if (d.lastPreviewX === nx && d.lastPreviewY === ny) return;
-  d.lastPreviewX = nx; d.lastPreviewY = ny;
+  if (d.lastPreviewKey === key) return;
+  d.lastPreviewKey = key;
   if (res && res.routed && Array.isArray(res.tracks)) {
-    d.preview = { tracks: res.tracks, vias: res.vias || [], nets: res.nets || [], x: nx, y: ny };
+    d.preview = { tracks: res.tracks, vias: res.vias || [], nets: res.nets || [], x: target.x, y: target.y };
     setStatus('Live route preview: ' + (d.preview.nets.join(', ') || 'nets') + ' (' + d.preview.tracks.length + ' tracks, ' + d.preview.vias.length + ' vias)');
   } else {
     d.preview = null;
   }
   draw();
+}
+async function applyMoves(moves, what) {
+  const hasRouting = !!(state && state.board && (state.board.tracks || []).length);
+  const label = what || (moves.length + ' footprints');
+  if (autoRouteOnMove && hasRouting) {
+    setSaveState('Routing...', 'busy');
+    setLoading(true, 'Moving ' + label + ' and rerouting affected nets...');
+    setStatus('Moving ' + label + ' and rerouting affected nets...');
+    try {
+      const res = await api('/api/command', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cmd: 'move_and_reroute', moves })
+      });
+      if (!res.ok) {
+        const err = res.error || 'move failed';
+        setStatus('Move failed: ' + err, 'err');
+        toast('Move failed: ' + err, 'error');
+        setSaveState('Unsaved', 'dirty');
+        return;
+      }
+      await refresh();
+      const rr = res.route || {};
+      if (res.routed) {
+        const nets = (rr.nets || []).join(', ');
+        const tr = rr.tracks != null ? rr.tracks : 0;
+        const vi = rr.vias != null ? rr.vias : 0;
+        let msg = 'Moved ' + label + '; rerouted ' + nets + ' (' + tr + ' tracks, ' + vi + ' vias)';
+        if (res.drc && res.drc.ok === false) {
+          msg += ' - DRC errors: ' + res.drc.errors;
+          setStatus(msg, 'warn');
+          toast('Routed, but DRC reports ' + res.drc.errors + ' error(s)', 'warn');
+        } else {
+          setStatus(msg, 'ok');
+          toast('Incremental route: ' + nets, 'ok');
+        }
+      } else {
+        const msg = res.warning || rr.error || 'footprints moved (no routed nets updated)';
+        setStatus('Moved ' + label + '; ' + msg, 'warn');
+        toast(msg, 'warn');
+      }
+    } catch (e) {
+      setStatus('Move failed: ' + e, 'err');
+      toast('Move failed: ' + e, 'error');
+    } finally {
+      setLoading(false);
+    }
+  } else {
+    await command({ cmd: 'move_footprints', moves }, 'Moved ' + moves.length + ' footprints');
+  }
 }
 async function moveFootprintTo(reference, nx, ny) {
   const hasRouting = !!(state && state.board && (state.board.tracks || []).length);
@@ -1643,6 +1709,16 @@ function drawPcb() {
     }
     const s = w2s(target);
     drawCanvasNote((ghostRefs.length > 1 ? ghostRefs.length + ' parts  ' : '') + 'X ' + target.x.toFixed(2) + '  Y ' + target.y.toFixed(2) + ' mm', s.x + 12, s.y + 24);
+  }
+  if (drag && drag.kind === 'box') {
+    const a = w2s(drag.startW), b = w2s(drag.curW);
+    const x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y);
+    const bw = Math.abs(b.x - a.x), bh = Math.abs(b.y - a.y);
+    ctx.save();
+    ctx.fillStyle = 'rgba(76,154,255,0.12)'; ctx.strokeStyle = '#7fb8ff'; ctx.lineWidth = 1.2; ctx.setLineDash([5, 4]);
+    ctx.fillRect(x0, y0, bw, bh); ctx.strokeRect(x0, y0, bw, bh);
+    ctx.restore();
+    drawCanvasNote(Math.abs(drag.curW.x - drag.startW.x).toFixed(1) + ' x ' + Math.abs(drag.curW.y - drag.startW.y).toFixed(1) + ' mm', b.x + 12, b.y + 24);
   }
   if (pendingTrack.length) {
     const pts = pendingTrack.concat([mouseWorld]);
@@ -2119,10 +2195,14 @@ canvas.addEventListener('mousemove', (e) => {
       drag.lastX = e.clientX; drag.lastY = e.clientY;
       hideTooltip(); draw(); return;
     }
+    if (drag.kind === 'box') {
+      drag.curW = { x: mouseWorld.x, y: mouseWorld.y };
+      hideTooltip(); draw(); return;
+    }
     const dx = mouseWorld.x - drag.startW.x, dy = mouseWorld.y - drag.startW.y;
     if (Math.abs(dx) + Math.abs(dy) > 0.15) drag.moved = true;
     drag.dx = dx; drag.dy = dy;
-    if (drag.kind === 'footprint' && drag.fp && drag.moved && !drag.multi && autoRouteOnMove) {
+    if (drag.kind === 'footprint' && drag.fp && drag.moved && autoRouteOnMove) {
       const d = drag;
       if (dragRouteTimer) clearTimeout(dragRouteTimer);
       dragRouteTimer = setTimeout(() => { dragRouteTimer = null; requestDragPreview(d); }, 280);
@@ -2153,7 +2233,10 @@ canvas.addEventListener('mousedown', (e) => {
   mouseScreen = p; mouseWorld = s2w(p.x, p.y); mouseInside = true;
   hideTooltip();
   if (tab === 'pcb') {
-    if (tool === 'select') {
+    if (tool === 'box') {
+      drag = { kind: 'box', startW: { x: mouseWorld.x, y: mouseWorld.y }, curW: { x: mouseWorld.x, y: mouseWorld.y } };
+      updateCanvasCursor(); hideTooltip();
+    } else if (tool === 'select') {
       const fp = hitFootprint(mouseWorld);
       if (fp) {
         if (e.shiftKey) {
@@ -2283,6 +2366,24 @@ window.addEventListener('mouseup', async () => {
   if (dragRouteTimer) { clearTimeout(dragRouteTimer); dragRouteTimer = null; }
   previewSeq++;
   const d = drag;
+  if (d.kind === 'box') {
+    drag = null; updateCanvasCursor();
+    const xmin = Math.min(d.startW.x, d.curW.x), xmax = Math.max(d.startW.x, d.curW.x);
+    const ymin = Math.min(d.startW.y, d.curW.y), ymax = Math.max(d.startW.y, d.curW.y);
+    if (xmax - xmin < 0.2 && ymax - ymin < 0.2) { draw(); return; }
+    const picked = [];
+    for (const fp of ((state && state.board.footprints) || [])) {
+      const cy = (fp.courtyard_world && fp.courtyard_world.length >= 3) ? fp.courtyard_world : [{ x: fp.x, y: fp.y }];
+      if (cy.some(p => p.x >= xmin && p.x <= xmax && p.y >= ymin && p.y <= ymax)) picked.push(fp.reference);
+    }
+    multiSel.clear();
+    for (const r of picked) multiSel.add(r);
+    selected = picked.length ? { kind: 'footprint', reference: picked[0] } : null;
+    if (picked.length) showDock('inspect');
+    renderInspector(); draw();
+    setStatus(picked.length ? picked.length + ' footprint(s) selected in box (drag any selected part to move all)' : 'No footprints in box', picked.length ? 'ok' : 'warn');
+    return;
+  }
   if (d.kind === 'footprint') {
     drag = null; updateCanvasCursor();
     if (d.moved) {
@@ -2295,7 +2396,7 @@ window.addEventListener('mouseup', async () => {
           const o = d.origs && d.origs[ref];
           if (o) moves.push({ reference: ref, x: round3(o.x + dx), y: round3(o.y + dy) });
         }
-        await command({ cmd: 'move_footprints', moves }, 'Moved ' + moves.length + ' footprints');
+        await applyMoves(moves);
       } else {
         await moveFootprintTo(d.fp.reference, nx, ny);
       }
@@ -3521,6 +3622,7 @@ function openShortcuts() {
   h += scRow('Track tool', ['T']);
   h += scRow('Via tool', ['V']);
   h += scRow('Zone tool', ['Z']);
+  h += scRow('Box select', ['B']);
   h += scRow('Delete tool', ['D']);
   h += scRow('Finish track', ['Enter']);
   h += scRow('Pan canvas', ['Shift+Drag', 'Middle-drag']);
@@ -3581,6 +3683,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === 'Escape') { cancelDraw(); hideTooltip(); setStatus('Cancelled'); }
   else if (e.key === 'Enter') { if (tab === 'pcb') finishTrack(); else finishWire(); }
   else if (key === 's') { if (tab === 'pcb') setTool('select'); else setSchTool('select'); }
+  else if (tab === 'pcb' && key === 'b') setTool('box');
   else if (tab === 'pcb' && key === 't') setTool('track');
   else if (tab === 'pcb' && key === 'v') setTool('via');
   else if (tab === 'pcb' && key === 'z') setTool('zone');

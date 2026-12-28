@@ -1502,3 +1502,38 @@
   encrypted (integrity via manifest SHA-256); deflate compression level fixed at 6 (no
   tunable level); PNG writer still uses its own stored zlib blocks; ZIP64 reading covers
   sequential local headers (central-directory-only ZIP64 archives still not used).
+
+
+## 2026-12-28 ? Build 39 (v0.1.39): marquee box select + multi-footprint live preview/move-and-reroute
+
+- **Version:** `0.1.39` (build 39).
+- **Summary:**
+  - `serve.rs`: `parse_move_specs`/`apply_move_specs`/`moved_net_names` helpers so
+    `preview_move_reroute` and `move_and_reroute` accept either the legacy single
+    `reference/x/y` or a `moves: [{reference,x?,y?,rotation?,side?}]` array. Multi requests
+    apply every move on the in-memory copy, union the routed nets of all moved footprints,
+    run one incremental reroute pass in preview dirs (no save) or commit dirs (rollback all
+    moves on failure), return `moves` list plus single-compatible `reference/x/y` fields;
+    DRC summary still returned by `move_and_reroute`.
+  - Web editor: PCB rail adds **Box select** tool (`tool-box`, shortcut `B`, crosshair,
+    rubber-band overlay with size note). Mouseup selects footprints whose origin or any
+    courtyard point is inside the box, populates `multiSel`/inspector/status. Multi-footprint
+    drag now schedules the same 280 ms debounced live preview as single drags, sending a
+    `moves` array; group drop uses `applyMoves` (calls `move_and_reroute` with `moves` when
+    Auto-route is ON and routed tracks exist, showing rerouted nets/DRC and rollback errors;
+    otherwise plain `move_footprints`). Cursor/hints/shortcuts modal updated.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cli/src/serve.rs`, `crates/seda-cli/assets/editor.html`,
+  `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 85 tests pass (serve HTTP test covers multi preview no-save,
+    multi move_and_reroute, existing single preview; editor markers extended); `node --check`
+    on extracted editor script passes.
+  - Manual serve test on joint-routed blinky: multi preview D1/R1 and C1/C2 returned
+    `routed:false` with incremental routing incomplete errors and left `blinky.seda.json`
+    unchanged (safe failure path). Multi-on-trackless success path covered by HTTP test.
+- **Known limitations:** box select checks whether footprint origin/courtyard vertices fall
+  inside the rectangle (not full polygon intersection); multi-footprint incremental routing
+  may fail with unrouted nets on congested boards (then preview is skipped and group commit
+  reverts); dragged footprints' pads remain drawn at old positions until drop; no rotation
+  in box/group drag yet.

@@ -1397,6 +1397,11 @@ fn serve_http_editing_commands_and_library_search() {
         "requestDragPreview",
         "dragRouteTimer",
         "dragPv",
+        // Build 39: marquee box select + multi-footprint preview/reroute.
+        "tool-box",
+        "applyMoves",
+        "kind: 'box'",
+        "preview_move_reroute', moves",
     ] {
         assert!(html.contains(marker), "editor HTML missing {marker}");
     }
@@ -2556,6 +2561,25 @@ fn serve_http_schematic_delete_keepout_zone_and_multimove() {
     let r1 = st["board"]["footprints"].as_array().unwrap().iter().find(|f| f["reference"] == "R1").unwrap();
     assert_eq!(r1["x"], 25.0);
     assert_eq!(r1["y"], 35.0);
+    // Multi-footprint preview (no save) and multi move_and_reroute (no routed nets -> plain move).
+    let pv2 = post(json!({"cmd":"preview_move_reroute","moves":[{"reference":"R1","x":28,"y":38},{"reference":"R2","x":48,"y":38}]}));
+    assert_eq!(pv2["preview"], true);
+    assert_eq!(pv2["routed"], false);
+    assert_eq!(pv2["moves"].as_array().unwrap().len(), 2);
+    let st = state();
+    let r1 = st["board"]["footprints"].as_array().unwrap().iter().find(|f| f["reference"] == "R1").unwrap();
+    assert_eq!(r1["x"], 25.0);
+    let mr = post(json!({"cmd":"move_and_reroute","moves":[{"reference":"R1","x":26,"y":36},{"reference":"R2","x":46,"y":36}]}));
+    assert_eq!(mr["ok"], true);
+    assert_eq!(mr["moved"].as_array().unwrap().len(), 2);
+    assert_eq!(mr["routed"], false);
+    let st = state();
+    let fps = st["board"]["footprints"].as_array().unwrap();
+    let r1 = fps.iter().find(|f| f["reference"] == "R1").unwrap();
+    let r2 = fps.iter().find(|f| f["reference"] == "R2").unwrap();
+    assert_eq!(r1["x"], 26.0);
+    assert_eq!(r1["y"], 36.0);
+    assert_eq!(r2["x"], 46.0);
     // Symbol delete command.
     let rs = post(json!({"cmd":"remove_symbol","reference":"R2"}));
     assert_eq!(rs["ok"], true);
