@@ -1976,3 +1976,29 @@
 - **Known limitations:** zones, solder mask and keepout still not exported; THT barrels
   between layers not modeled (rings only; vias are full tubes); one solid per pad/track
   segment/via/layer -> large files on big boards.
+
+
+## 2026-12-28 ? Build 53 (v0.1.53): THT plated barrels + conical surface STEP import
+
+- **Version:** `0.1.53` (build 53).
+- **Summary:**
+  - `copper_solids`: plated THT pads now get an annular ring around a 0.025 mm plating wall
+    (`hole_r = drill_r + 0.025`) on every layer plus a plated barrel tube
+    (`via_tube_solid`, outer `hole_r`, inner `drill_r`, z from bottom outer copper bottom to
+    top outer copper top) connecting the rings; NPTH pads still contribute no copper.
+  - STEP import `CONICAL_SURFACE`: `face_loop_points` + `angular_span` helpers; axial span
+    from loop vertices, radius `r(t) = radius + t*tan(semi_angle)`, 15-degree angular steps,
+    triangle orientation by the cone gradient (radial - tan(semi)*axis, negated when
+    `same_sense` is false), degenerate apex triangles skipped; `StepMesh.cones` counter
+    exposed in CLI/MCP JSON (`cones`).
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-export/src/step.rs`, `crates/seda-export/tests/export.rs`,
+  `crates/seda-cli/src/main.rs`, `crates/seda-cli/src/mcp.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 109 tests pass (new conical surface import test; extended THT
+    barrel assertions).
+  - Manual: AF1400X `--copper` -> 2,942 solids, 73.0 MB, 3.1 s, 0 warnings; import 56,064
+    faces / 187,092 triangles / 0 skipped.
+- **Known limitations:** spheres, tori and B-spline/NURBS surfaces still skipped on import;
+  zones, solder mask, keepout not exported; copper solids per pad/track segment/via/layer
+  (large files on big boards); barrels/rings are separate touching solids.

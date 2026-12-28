@@ -1303,6 +1303,7 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                 "solids": mesh.solids,
                 "faces": mesh.faces,
                 "cylinders": mesh.cylinders,
+                "cones": mesh.cones,
                 "skipped_faces": mesh.skipped_faces,
                 "triangles": mesh.triangles.len(),
                 "names": mesh.names,

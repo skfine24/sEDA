@@ -2792,6 +2792,7 @@ fn cmd_step_import(args: StepImportArgs) -> Result<i32, String> {
         "solids": mesh.solids,
         "faces": mesh.faces,
         "cylinders": mesh.cylinders,
+        "cones": mesh.cones,
         "skipped_faces": mesh.skipped_faces,
         "triangles": mesh.triangles.len(),
         "names": mesh.names,

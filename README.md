@@ -215,7 +215,9 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   and tracks positioned from the dielectric/copper stackup, track segments as capsule prisms
   (6-segment arcs per end) and vias as 16-gon plated annular tubes with drill holes. Plated
   THT pads keep their drill hole on every layer (circular pads as annular tubes, polygonal
-  pads as prisms with a 16-gon hole); NPTH pads contribute no copper. Top copper sits at
+  pads as prisms with a 16-gon hole) around a plated barrel tube (0.025 mm plating wall
+  between the drill radius and the ring inner radius, spanning the outer copper surfaces);
+  NPTH pads contribute no copper. Top copper sits at
   z = 0..t_top, bottom copper at z = -board_thickness - t_bot..-board_thickness and inner
   layers inside the substrate at `-(sum of preceding copper + dielectric gaps)`.
   `--silkscreen` adds flat silkscreen geometry as a `Silkscreen` open-surface child product:
@@ -231,7 +233,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   External footprint models may now be `.step`/`.stp` as well: the 3D PNG preview and STEP
   export read them through the same importer.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.52`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.53`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -773,9 +775,10 @@ and are cross-platform.
   `--timestamp TS` sets a fixed `FILE_NAME` timestamp (default current UTC). `--copper` adds
   copper solids on every layer in a `Copper` product: pads on each layer of their `layers`
   list (planar prism or analytic cylinder; plated THT pads become annular rings with their
-  drill hole - 16-gon tube for circles, prism with 16-gon hole for polygons), track segments
-  as capsule prisms on outer and inner layers, and vias as plated annular tubes (outer/inner
-  16-gon walls + annular rings with the drill hole). Layer Z spans come from
+  drill hole - 16-gon tube for circles, prism with 16-gon hole for polygons - plus a plated
+  barrel tube with 0.025 mm wall spanning the outer surfaces), track segments as capsule
+  prisms on outer and inner layers, and vias as plated annular tubes (outer/inner 16-gon
+  walls + annular rings with the drill hole). Layer Z spans come from
   `CopperLayer.thickness_mm` and dielectric gap thicknesses (even share of the remaining
   board thickness when no dielectrics are defined). `--silkscreen` adds a `Silkscreen`
   open-surface product with flat quads
@@ -795,7 +798,12 @@ and are cross-platform.
   angular span of loop vertices). Prints `{ok, file, solids, faces, cylinders, skipped_faces,
   triangles, names, bbox, warnings, mesh}`; `--out` writes ASCII STL or Wavefront OBJ (`.obj`).
   Unsupported surface types (cones, spheres, tori, B-spline/NURBS) are skipped, counted and
-  listed in `warnings`. Assembly transforms are applied: `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION`
+  listed in `warnings`. `CONICAL_SURFACE` faces are tessellated too: axial span from the loop
+  vertices, radius `r(t) = radius + t * tan(semi_angle)`, angular span from closed circle
+  edges or the largest loop-vertex gap at 15-degree steps, triangles oriented outward using
+  the cone gradient (degenerate apex triangles skipped); the summary reports `cones`.
+  Remaining unsupported surfaces (spheres, tori, B-spline/NURBS) are skipped and reported.
+  Assembly transforms are applied: `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION`
   -> complex `REPRESENTATION_RELATIONSHIP` + `REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION`
   -> `ITEM_DEFINED_TRANSFORMATION(local_axis, world_axis)` chains are resolved up to the root
   representation and every face is transformed to world coordinates (flat files without
@@ -1082,12 +1090,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.52, build 52)
-cargo test --workspace       # 108 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.53, build 53)
+cargo test --workspace       # 109 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 52 = `0.1.52`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 53 = `0.1.53`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -1122,6 +1130,17 @@ cargo test --workspace       # 108 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.53 (build 53) THT plated barrels and conical STEP import validation:**
+  `cargo test --workspace` 109 tests pass.
+  - `step_copper_export_includes_inner_layers_and_tht_pad_holes` extended: four plated THT
+    pad barrels (34 faces / 64 verts, z -1.015..0.035) near J1, pin-1 barrel bbox
+    29.475..30.525 / 3.665..4.715 (drill r 0.5 + 0.025 mm plating); all shells 0 bad edges.
+  - New `step_import_tessellates_conical_surface`: synthetic `CONICAL_SURFACE` frustum
+    (r0 1.0, semi-angle 0.5 rad, height 2.0, r1 2.0926) -> `cones: 1`, 1 face, 48 triangles
+    (24 angular segments), lateral area matches pi*(r0+r1)*slant within 1.2, bbox x
+    -2.09..2.09 / z 0..2, >= 40/48 triangles outward oriented, ASCII STL export works.
+  - Manual: AF1400X `--copper` -> 2,942 solids (21 plated THT barrels added), 73.0 MB in
+    3.1 s, 0 warnings; `step-import` -> 56,064 faces / 187,092 triangles / 0 skipped.
 - **v0.1.52 (build 52) STEP inner-layer copper and THT pad drill holes validation:**
   `cargo test --workspace` 108 tests pass (new
   `step_copper_export_includes_inner_layers_and_tht_pad_holes`: 4-layer 0.98 mm board with
@@ -1787,10 +1806,11 @@ cargo test --workspace       # 108 tests
   more triangular faces, adds 4-10 micron separation offsets and is not a minimal-face
   B-rep); outer-layer copper (pads, track segments, via barrels) is exported only with
   `--copper` (zones, solder mask and keepout cutouts are not exported; NPTH pads contribute
-  no copper; plated THT pad rings have drill holes and inner layers use the stackup-derived
-  Z positions, but the plated barrel walls connecting layers are modeled only for vias, and
-  copper creates one solid per pad/track segment/via/layer so large boards produce large
-  files - AF1400X: 2,921 solids, 72.0 MB). Silkscreen (`--silkscreen`) and board texts are flat zero-thickness
+  no copper; plated THT pads have drill holes, stackup-positioned inner rings and a 0.025 mm
+  plated barrel tube, but pad barrels overlap the rings only by sharing the barrel outer
+  surface and are not fused; copper creates one solid per pad/track segment/via/layer plus
+  one per plated THT pad so large boards produce large files - AF1400X: 2,942 solids, 73.0
+  MB). Silkscreen (`--silkscreen`) and board texts are flat zero-thickness
   open-surface quads from the 5x7 bitmap font (run-merged pixels, no stroke widths, non-ASCII
   characters skipped; footprint labels are always horizontal and placed at `(fp.x, fp.y -
   0.3)`, not KiCad footprint-text positions); external STL/OBJ/STEP models with
@@ -1800,8 +1820,9 @@ cargo test --workspace       # 108 tests
   same model remain solids), the header timestamp is the current UTC time unless
   `--timestamp` is given, and cutout walls are straight (no stepped or plated edges). STEP
   import tessellates `PLANE` and `CYLINDRICAL_SURFACE` faces with `LINE`/`CIRCLE` edge curves
-  and applies assembly occurrence transforms; faces on other surfaces (cones, spheres, tori,
-  B-spline/NURBS) are skipped and reported (`skipped_faces`, `warnings`), hole triangulation
+  and applies assembly occurrence transforms; `PLANE`, `CYLINDRICAL_SURFACE` and
+  `CONICAL_SURFACE` faces are meshable, while faces on spheres, tori and B-spline/NURBS
+  surfaces are skipped and reported (`skipped_faces`, `warnings`), hole triangulation
   assumes simple non-overlapping planar loops, circle/cylinder tessellation is fixed-angle
   (10-15 degrees, no chord tolerance control), `TRIMMED_CURVE` bounds come from the edge
   vertices, and imported STEP geometry is converted to a triangle mesh only (B-rep topology

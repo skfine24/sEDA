@@ -110,6 +110,9 @@ impl MeshSink for PartCollector {
 // Small vector helpers
 // ---------------------------------------------------------------------------
 
+fn mul3(a: [f64; 3], k: f64) -> [f64; 3] {
+    [a[0] * k, a[1] * k, a[2] * k]
+}
 fn sub3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
@@ -1552,7 +1555,9 @@ fn copper_solids(project: &Project, library: &Library) -> Vec<BrepSolid> {
     let cname = |len: usize| format!("CU_{:04}", len + 1);
 
     // Pads on every copper layer in their `layers` list (SMD outer pads and plated
-    // THT pads on all layers); pads with a drill become annular rings.
+    // THT pads on all layers); pads with a drill become annular rings around a
+    // plated barrel (barrel wall = 0.025 mm plating, inner radius = drill).
+    const PLATING_T: f64 = 0.025;
     for pad in collect_pads(project, library) {
         let mut layers: Vec<usize> = pad.layers.iter().copied().filter(|k| *k < n).collect();
         layers.sort_unstable();
@@ -1565,19 +1570,20 @@ fn copper_solids(project: &Project, library: &Library) -> Vec<BrepSolid> {
         } else {
             0.0
         };
-        for k in layers {
-            let (z0, z1) = spans[k];
+        let hole_r = if drill_r > 1e-4 { drill_r + PLATING_T } else { 0.0 };
+        for k in &layers {
+            let (z0, z1) = spans[*k];
             if z1 - z0 <= 1e-6 {
                 continue;
             }
             if pad.is_circle && pad.radius > 1e-4 {
-                if drill_r > 1e-4 && pad.radius > drill_r + 1e-4 {
+                if hole_r > 1e-4 && pad.radius > hole_r + 1e-4 {
                     if let Some(s) = via_tube_solid(
                         cname(out.len()),
                         pad.center.x,
                         pad.center.y,
                         pad.radius,
-                        drill_r,
+                        hole_r,
                         z0,
                         z1,
                         color,
@@ -1599,13 +1605,13 @@ fn copper_solids(project: &Project, library: &Library) -> Vec<BrepSolid> {
                     });
                 }
             } else if pad.polygon.len() >= 3 {
-                if drill_r > 1e-4 {
+                if hole_r > 1e-4 {
                     if let Some(s) = prism_solid_with_hole(
                         cname(out.len()),
                         &pad.polygon,
                         pad.center.x,
                         pad.center.y,
-                        drill_r,
+                        hole_r,
                         z0,
                         z1,
                         color,
@@ -1615,6 +1621,23 @@ fn copper_solids(project: &Project, library: &Library) -> Vec<BrepSolid> {
                 } else if let Some(s) = prism_solid(cname(out.len()), &pad.polygon, z0, z1, color) {
                     out.push(s);
                 }
+            }
+        }
+        // Plated barrel wall connecting the pad rings through the board.
+        if drill_r > 1e-4 && pad.plated {
+            let (z0, z1) = (spans[n - 1].0, spans[0].1);
+            if let Some(s) = via_tube_solid(
+                cname(out.len()),
+                pad.center.x,
+                pad.center.y,
+                hole_r,
+                drill_r,
+                z0,
+                z1,
+                color,
+                16,
+            ) {
+                out.push(s);
             }
         }
     }
@@ -2609,6 +2632,8 @@ pub struct StepMesh {
     pub skipped_faces: usize,
     /// Cylindrical faces tessellated.
     pub cylinders: usize,
+    /// Conical faces tessellated.
+    pub cones: usize,
     /// Decoded `MANIFOLD_SOLID_BREP` names.
     pub names: Vec<String>,
     /// Triangle bounding box `[minx, miny, minz, maxx, maxy, maxz]`.
@@ -2677,6 +2702,69 @@ impl Xform {
             }
         }
         Xform { m, t }
+    }
+}
+
+/// Loop polylines of a face's bounds plus whether any loop contains a full
+/// circle edge (closed edge with start vertex == end vertex).
+fn face_loop_points(ents: &EntMap, bounds: &[Val], full: &mut bool) -> Vec<Vec<[f64; 3]>> {
+    let mut loops_pts = Vec::new();
+    for b in bounds {
+        let Some(bid) = vref(b) else { continue };
+        let Some((_, ba)) = ents.get(&bid) else { continue };
+        let Some(loop_id) = ba.get(1).and_then(vref) else { continue };
+        if loop_has_full_circle(ents, loop_id) {
+            *full = true;
+        }
+        if let Ok(pts) = loop_polyline(ents, loop_id) {
+            loops_pts.push(pts);
+        }
+    }
+    loops_pts
+}
+
+/// Angular span `(start, span)` around an axis: full circle when `full` or when
+/// the loop vertices cover the circle without a gap; otherwise the arc after
+/// the largest angular gap.
+fn angular_span(angles: &mut [f64], full: bool) -> (f64, f64) {
+    let tau = std::f64::consts::TAU;
+    if full || angles.is_empty() {
+        return (0.0, tau);
+    }
+    angles.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let mut best_gap = 0.0;
+    let mut start = 0.0;
+    for i in 0..angles.len() {
+        let a = angles[i];
+        let b = if i + 1 < angles.len() {
+            angles[i + 1]
+        } else {
+            angles[0] + tau
+        };
+        let g = b - a;
+        if g > best_gap {
+            best_gap = g;
+            start = b.rem_euclid(tau);
+        }
+    }
+    if best_gap < 1e-3 {
+        (0.0, tau)
+    } else {
+        (start, tau - best_gap)
+    }
+}
+
+/// Orient a triangle so its normal points along `dir` (flip winding otherwise);
+/// returns false for degenerate triangles.
+fn orient_tri_to(tri: [[f64; 3]; 3], dir: [f64; 3]) -> Option<[[f64; 3]; 3]> {
+    let n = cross3(sub3(tri[1], tri[0]), sub3(tri[2], tri[0]));
+    if norm3(n) < 1e-12 {
+        return None;
+    }
+    if dot3(n, dir) < 0.0 {
+        Some([tri[0], tri[2], tri[1]])
+    } else {
+        Some(tri)
     }
 }
 
@@ -3040,6 +3128,91 @@ pub fn parse_step_mesh(text: &str) -> Result<StepMesh, String> {
                 }
                 mesh.faces += 1;
                 mesh.cylinders += 1;
+            }
+            "CONICAL_SURFACE" => {
+                let Some(ax) = ga
+                    .get(1)
+                    .and_then(vref)
+                    .and_then(|id| step_axis(&ents, id))
+                else {
+                    skipped_invalid += 1;
+                    continue;
+                };
+                let (Some(r0), Some(semi)) = (ga.get(2).and_then(vnum), ga.get(3).and_then(vnum))
+                else {
+                    skipped_invalid += 1;
+                    continue;
+                };
+                let tan_a = semi.tan();
+                if !tan_a.is_finite() || r0 < 0.0 {
+                    skipped_invalid += 1;
+                    continue;
+                }
+                let mut full = false;
+                let loops_pts = face_loop_points(&ents, bounds, &mut full);
+                if loops_pts.is_empty() {
+                    skipped_invalid += 1;
+                    continue;
+                }
+                let n = ax.axis;
+                let x = ax.x;
+                let y = cross3(n, x);
+                let mut tmin = f64::INFINITY;
+                let mut tmax = f64::NEG_INFINITY;
+                let mut angles: Vec<f64> = Vec::new();
+                for lp in &loops_pts {
+                    for p in lp {
+                        let d = sub3(*p, ax.origin);
+                        tmin = tmin.min(dot3(d, n));
+                        tmax = tmax.max(dot3(d, n));
+                        angles.push(dot3(d, y).atan2(dot3(d, x)));
+                    }
+                }
+                if !(tmax - tmin > 1e-6) {
+                    skipped_invalid += 1;
+                    continue;
+                }
+                let r_at = |t: f64| -> f64 { r0 + t * tan_a };
+                if r_at(tmin) <= 1e-6 && r_at(tmax) <= 1e-6 {
+                    skipped_invalid += 1;
+                    continue;
+                }
+                let (a_start, span) = angular_span(&mut angles, full);
+                let segs = ((span / (std::f64::consts::PI / 12.0)).ceil() as usize).clamp(4, 72);
+                let pt = |a: f64, t: f64| -> [f64; 3] {
+                    let rr = r_at(t).max(0.0);
+                    let (ca, sa) = (a.cos(), a.sin());
+                    [
+                        ax.origin[0] + n[0] * t + rr * (x[0] * ca + y[0] * sa),
+                        ax.origin[1] + n[1] * t + rr * (x[1] * ca + y[1] * sa),
+                        ax.origin[2] + n[2] * t + rr * (x[2] * ca + y[2] * sa),
+                    ]
+                };
+                for i in 0..segs {
+                    let a0 = a_start + span * i as f64 / segs as f64;
+                    let a1 = a_start + span * (i + 1) as f64 / segs as f64;
+                    let p00 = pt(a0, tmin);
+                    let p01 = pt(a1, tmin);
+                    let p10 = pt(a0, tmax);
+                    let p11 = pt(a1, tmax);
+                    for tri in [[p00, p01, p11], [p00, p11, p10]] {
+                        let mid = [
+                            (tri[0][0] + tri[1][0] + tri[2][0]) / 3.0,
+                            (tri[0][1] + tri[1][1] + tri[2][1]) / 3.0,
+                            (tri[0][2] + tri[1][2] + tri[2][2]) / 3.0,
+                        ];
+                        let d = sub3(mid, ax.origin);
+                        let radial = sub3(d, mul3(n, dot3(d, n)));
+                        // Cone outward gradient: radial direction minus tan(semi) along the axis.
+                        let grad = sub3(radial, mul3(n, tan_a));
+                        let dir = if same_sense { grad } else { [-grad[0], -grad[1], -grad[2]] };
+                        if let Some(t) = orient_tri_to(tri, dir) {
+                            push_tri_xf(&mut mesh, t, false, &face_xf);
+                        }
+                    }
+                }
+                mesh.faces += 1;
+                mesh.cones += 1;
             }
             other => {
                 *skipped_types.entry(other.to_string()).or_insert(0) += 1;

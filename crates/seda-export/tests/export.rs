@@ -2,7 +2,8 @@ use seda_cad::{add_board_text, add_track, add_via, move_footprint, set_outline_r
 use seda_core::{LabelKind, NetLabel, Point2, Project, SchSymbol};
 use seda_export::{
     board_png_2d, board_png_3d, board_png_3d_with_base, board_step, board_step_with_options,
-    bom_to_xlsx, parse_step_mesh, placement_pdf, pos_to_csv, schematic_pdf, StepOptions,
+    bom_to_xlsx, mesh_to_ascii_stl, parse_step_mesh, placement_pdf, pos_to_csv, schematic_pdf,
+    StepOptions,
 };
 use seda_library::Library;
 use seda_bom::{build_bom, BomOptions};
@@ -1181,6 +1182,25 @@ fn step_copper_export_includes_inner_layers_and_tht_pad_holes() {
         assert_eq!(rect_rings, 1, "rect THT ring on layer {k}");
         assert_eq!(circ_rings, 3, "circle THT rings on layer {k}");
     }
+    // Plated barrels connect the rings through the board: 4 THT pads (drill r 0.5,
+    // 0.025 mm plating -> barrel outer r 0.525) spanning z -1.015..0.035 near J1.
+    let barrels: Vec<_> = solids
+        .iter()
+        .filter(|s| {
+            s.faces == 34
+                && s.verts == 64
+                && (s.bbox[2] + 1.015).abs() < 0.005
+                && (s.bbox[5] - 0.035).abs() < 0.005
+                && s.bbox[0] > 28.0
+        })
+        .collect();
+    assert_eq!(barrels.len(), 4, "THT pad barrels");
+    let pin1 = barrels
+        .iter()
+        .find(|s| (s.bbox[0] - 29.475).abs() < 0.01)
+        .expect("pin1 barrel");
+    assert!((pin1.bbox[3] - 30.525).abs() < 0.01, "{:?}", pin1.bbox);
+    assert!((pin1.bbox[1] - 3.665).abs() < 0.01 && (pin1.bbox[4] - 4.715).abs() < 0.01, "{:?}", pin1.bbox);
     let rect = solids
         .iter()
         .find(|s| s.faces == 22 && s.bbox[2].abs() < 0.003)
@@ -1193,4 +1213,92 @@ fn step_copper_export_includes_inner_layers_and_tht_pad_holes() {
     assert_eq!(mesh.skipped_faces, 0, "warnings: {:?}", mesh.warnings);
     let bb = mesh.bbox.unwrap();
     assert!((bb[2] + 1.015).abs() < 0.005, "min z {}", bb[2]);
+}
+
+
+fn cone_step_text() -> String {
+    let r0 = 1.0f64;
+    let semi = 0.5f64;
+    let h = 2.0f64;
+    let r1 = r0 + h * semi.tan();
+    let seam = ((r1 - r0).powi(2) + h * h).sqrt();
+    let dx = (r1 - r0) / seam;
+    let dz = h / seam;
+    format!(
+        r#"ISO-10303-21;
+HEADER;
+ENDSEC;
+DATA;
+#1 = CARTESIAN_POINT('',(0.0,0.0,0.0));
+#2 = DIRECTION('',(0.0,0.0,1.0));
+#3 = DIRECTION('',(1.0,0.0,0.0));
+#4 = AXIS2_PLACEMENT_3D('',#1,#2,#3);
+#5 = CONICAL_SURFACE('',#4,{r0:.9},{semi:.9});
+#10 = CARTESIAN_POINT('',({r0:.9},0.0,0.0));
+#11 = VERTEX_POINT('',#10);
+#12 = AXIS2_PLACEMENT_3D('',#10,#2,#3);
+#13 = CIRCLE('',#12,{r0:.9});
+#14 = EDGE_CURVE('',#11,#11,#13,.T.);
+#20 = CARTESIAN_POINT('',(0.0,0.0,{h:.9}));
+#21 = AXIS2_PLACEMENT_3D('',#20,#2,#3);
+#22 = CIRCLE('',#21,{r1:.9});
+#23 = CARTESIAN_POINT('',({r1:.9},0.0,{h:.9}));
+#24 = VERTEX_POINT('',#23);
+#25 = EDGE_CURVE('',#24,#24,#22,.T.);
+#30 = DIRECTION('',({dx:.9},0.0,{dz:.9}));
+#31 = VECTOR('',#30,1.0);
+#32 = LINE('',#10,#31);
+#33 = EDGE_CURVE('',#11,#24,#32,.T.);
+#40 = ORIENTED_EDGE('',*,*,#14,.T.);
+#41 = ORIENTED_EDGE('',*,*,#33,.T.);
+#42 = ORIENTED_EDGE('',*,*,#25,.F.);
+#43 = ORIENTED_EDGE('',*,*,#33,.F.);
+#44 = EDGE_LOOP('',(#40,#41,#42,#43));
+#45 = FACE_OUTER_BOUND('',#44,.T.);
+#46 = ADVANCED_FACE('',(#45),#5,.T.);
+ENDSEC;
+END-ISO-10303-21;
+"#
+    )
+}
+
+#[test]
+fn step_import_tessellates_conical_surface() {
+    let text = cone_step_text();
+    let mesh = parse_step_mesh(&text).expect("parse cone STEP");
+    assert_eq!(mesh.cones, 1);
+    assert_eq!(mesh.cylinders, 0);
+    assert_eq!(mesh.faces, 1);
+    assert_eq!(mesh.skipped_faces, 0, "warnings: {:?}", mesh.warnings);
+    assert!(mesh.warnings.is_empty());
+    assert_eq!(mesh.triangles.len(), 48, "24 angular segments x 2");
+    let area = mesh_surface_area(&mesh);
+    // Frustum lateral area: pi * (r0 + r1) * slant height.
+    let r1 = 1.0 + 2.0 * 0.5f64.tan();
+    let slant = ((r1 - 1.0).powi(2) + 4.0f64).sqrt();
+    let expected = std::f64::consts::PI * (1.0 + r1) * slant;
+    assert!((area - expected).abs() < 1.2, "cone lateral area {area} vs {expected}");
+    let bb = mesh.bbox.unwrap();
+    assert!((bb[0] + r1).abs() < 0.06 && (bb[3] - r1).abs() < 0.01, "x {:?}", &bb[0..4]);
+    assert!(bb[2].abs() < 1e-4 && (bb[5] - 2.0).abs() < 1e-4, "z {:?}", &bb[2..6]);
+    // Normals must point outward: radial component of each triangle normal is positive.
+    let mut outward = 0usize;
+    for t in &mesh.triangles {
+        let a = [t[0][0] as f64, t[0][1] as f64, t[0][2] as f64];
+        let b = [t[1][0] as f64, t[1][1] as f64, t[1][2] as f64];
+        let c = [t[2][0] as f64, t[2][1] as f64, t[2][2] as f64];
+        let n = [
+            (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]),
+            (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]),
+            (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]),
+        ];
+        let cx = (a[0] + b[0] + c[0]) / 3.0;
+        let cy = (a[1] + b[1] + c[1]) / 3.0;
+        if n[0] * cx + n[1] * cy > 0.0 {
+            outward += 1;
+        }
+    }
+    assert!(outward >= 40, "outward oriented triangles {outward}/48");
+    let stl = mesh_to_ascii_stl(&mesh.triangles, "cone");
+    assert!(stl.contains("facet normal") && stl.contains("endsolid cone"));
 }
