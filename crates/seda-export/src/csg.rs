@@ -304,14 +304,13 @@ fn union_polys(a: Vec<Poly>, b: Vec<Poly>) -> Vec<Poly> {
     na.all_polygons()
 }
 
-/// Deterministic tiny translation for component `k` (golden-ratio spaced,
-/// within +/-0.01 mm); component 0 stays unshifted.
-fn tiny_shift(k: usize) -> [f64; 3] {
+/// Deterministic tiny translation for component `k` (golden-ratio spaced on
+/// each axis, magnitude 0.004..0.010 mm = 4-10 microns: well above the 1 micron
+/// vertex weld and far below mechanical significance); component 0 stays fixed.
+fn tiny_shift(k: usize, _centroid: [f64; 3]) -> [f64; 3] {
     if k == 0 {
         return [0.0, 0.0, 0.0];
     }
-    // Each axis offset has magnitude 0.004..0.010 mm (4-10 microns): well above
-    // the 1 micron vertex weld and far below mechanical significance.
     let f = |seed: f64| -> f64 {
         let x = (k as f64 + 1.0) * seed;
         let frac = x - x.floor();
@@ -450,7 +449,23 @@ pub(crate) fn fuse_triangle_meshes(tris: &[Tri]) -> Option<Vec<Tri>> {
         // offset; BSP union of partially overlapping coplanar faces otherwise
         // drops the shared region. Offsets stay far above the 1 micron weld
         // tolerance and far below mechanical significance (< 0.01 mm).
-        let sh = tiny_shift(k);
+        let mut cmin = [f64::INFINITY; 3];
+        let mut cmax = [f64::NEG_INFINITY; 3];
+        for (t, _) in comp {
+            for p in t {
+                for a in 0..3 {
+                    let v = p[a] as f64;
+                    cmin[a] = cmin[a].min(v);
+                    cmax[a] = cmax[a].max(v);
+                }
+            }
+        }
+        let centroid = [
+            (cmin[0] + cmax[0]) / 2.0,
+            (cmin[1] + cmax[1]) / 2.0,
+            (cmin[2] + cmax[2]) / 2.0,
+        ];
+        let sh = tiny_shift(k, centroid);
         let shifted: Vec<Tri> = if k == 0 {
             comp.clone()
         } else {

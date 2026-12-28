@@ -32,6 +32,8 @@ pub struct StepExport {
     pub step: String,
     /// Total `MANIFOLD_SOLID_BREP` solids (board + component solids).
     pub solids: usize,
+    /// Open `SHELL_BASED_SURFACE_MODEL` surface models (e.g. open external meshes).
+    pub surfaces: usize,
     /// Component solids (everything except the board substrate).
     pub components: usize,
     /// Non-fatal notes (skipped non-closed meshes, unreadable external models, ...).
@@ -300,10 +302,16 @@ fn find_root(parent: &mut [usize], mut x: usize) -> usize {
     x
 }
 
-/// Split a colored triangle soup into connected components. Each closed,
-/// consistently oriented component becomes one `BrepSolid`; open/non-manifold
-/// or non-orientable components are skipped with a warning.
-fn triangle_solids(name: &str, tris: &[TriColor], warnings: &mut Vec<String>) -> Vec<BrepSolid> {
+struct MeshParts {
+    solids: Vec<BrepSolid>,
+    /// Welded faces of open / non-manifold / non-orientable components.
+    surfaces: Vec<Face>,
+}
+
+/// Split a colored triangle soup into connected components. Closed orientable
+/// components become `BrepSolid`s; open, non-manifold or non-orientable
+/// components are returned as planar triangle faces for an open surface model.
+fn triangle_solids_and_surfaces(name: &str, tris: &[TriColor]) -> MeshParts {
     // 1. Weld shared vertices and drop degenerate triangles.
     let mut vmap: BTreeMap<(i64, i64, i64), usize> = BTreeMap::new();
     let mut verts: Vec<[f64; 3]> = Vec::new();
@@ -333,8 +341,12 @@ fn triangle_solids(name: &str, tris: &[TriColor], warnings: &mut Vec<String>) ->
         }
         faces.push((ids, *color));
     }
+    let mut result = MeshParts {
+        solids: Vec::new(),
+        surfaces: Vec::new(),
+    };
     if faces.is_empty() {
-        return Vec::new();
+        return result;
     }
 
     // 2. Face adjacency via undirected edges + connected components.
@@ -363,9 +375,8 @@ fn triangle_solids(name: &str, tris: &[TriColor], warnings: &mut Vec<String>) ->
         comps.entry(r).or_default().push(fi);
     }
 
-    // 3. Validate, orient (outward), and emit one solid per closed component.
-    let mut out: Vec<BrepSolid> = Vec::new();
-    for (ci, (_, flist)) in comps.into_iter().enumerate() {
+    // 3. Closed components -> solids; everything else -> open surface faces.
+    for (_, flist) in comps.into_iter() {
         let mut emap: BTreeMap<(usize, usize), Vec<(usize, i8)>> = BTreeMap::new();
         for (li, &fi) in flist.iter().enumerate() {
             let ids = faces[fi].0;
@@ -376,84 +387,101 @@ fn triangle_solids(name: &str, tris: &[TriColor], warnings: &mut Vec<String>) ->
                 emap.entry((lo, hi)).or_default().push((li, dir));
             }
         }
-        if emap.values().any(|v| v.len() != 2) {
-            warnings.push(format!(
-                "{name}: skipped non-closed mesh component ({} triangle(s))",
-                flist.len()
-            ));
-            continue;
-        }
-        // BFS orientation: across a shared edge the two traversals must be opposite.
-        let n = flist.len();
-        let mut adj: Vec<Vec<(usize, bool)>> = vec![Vec::new(); n];
-        for v in emap.values() {
-            let (f1, d1) = v[0];
-            let (f2, d2) = v[1];
-            let need_flip = d1 == d2;
-            adj[f1].push((f2, need_flip));
-            adj[f2].push((f1, need_flip));
-        }
-        let mut flip: Vec<Option<bool>> = vec![None; n];
-        let mut queue: VecDeque<usize> = VecDeque::new();
-        flip[0] = Some(false);
-        queue.push_back(0);
-        let mut orientable = true;
-        while let Some(f) = queue.pop_front() {
-            let sf = flip[f].unwrap();
-            for &(g, need_flip) in &adj[f] {
-                let want = sf ^ need_flip;
-                match flip[g] {
-                    None => {
-                        flip[g] = Some(want);
-                        queue.push_back(g);
+        let mut closed_ok = false;
+        let mut tris_o: Vec<[usize; 3]> = Vec::with_capacity(flist.len());
+        if emap.values().all(|v| v.len() == 2) {
+            // BFS orientation: across a shared edge the two traversals must be opposite.
+            let n = flist.len();
+            let mut adj: Vec<Vec<(usize, bool)>> = vec![Vec::new(); n];
+            for v in emap.values() {
+                let (f1, d1) = v[0];
+                let (f2, d2) = v[1];
+                let need_flip = d1 == d2;
+                adj[f1].push((f2, need_flip));
+                adj[f2].push((f1, need_flip));
+            }
+            let mut flip: Vec<Option<bool>> = vec![None; n];
+            let mut queue: VecDeque<usize> = VecDeque::new();
+            flip[0] = Some(false);
+            queue.push_back(0);
+            let mut orientable = true;
+            while let Some(f) = queue.pop_front() {
+                let sf = flip[f].unwrap();
+                for &(g, need_flip) in &adj[f] {
+                    let want = sf ^ need_flip;
+                    match flip[g] {
+                        None => {
+                            flip[g] = Some(want);
+                            queue.push_back(g);
+                        }
+                        Some(sg) if sg != want => orientable = false,
+                        _ => {}
                     }
-                    Some(sg) if sg != want => orientable = false,
-                    _ => {}
                 }
             }
-        }
-        if !orientable || flip.iter().any(|x| x.is_none()) {
-            warnings.push(format!("{name}: skipped non-orientable mesh component"));
-            continue;
-        }
-        let mut tris_o: Vec<[usize; 3]> = Vec::with_capacity(n);
-        for (li, &fi) in flist.iter().enumerate() {
-            let mut ids = faces[fi].0;
-            if flip[li].unwrap() {
-                ids.swap(1, 2);
-            }
-            tris_o.push(ids);
-        }
-        // Closed consistently oriented shell: signed volume < 0 means inward normals.
-        let mut vol6 = 0.0f64;
-        for ids in &tris_o {
-            vol6 += dot3(verts[ids[0]], cross3(verts[ids[1]], verts[ids[2]]));
-        }
-        if vol6 < 0.0 {
-            for ids in &mut tris_o {
-                ids.swap(1, 2);
+            if orientable && flip.iter().all(|x| x.is_some()) {
+                for (li, &fi) in flist.iter().enumerate() {
+                    let mut ids = faces[fi].0;
+                    if flip[li].unwrap() {
+                        ids.swap(1, 2);
+                    }
+                    tris_o.push(ids);
+                }
+                // Closed consistently oriented shell: signed volume < 0 means inward normals.
+                let mut vol6 = 0.0f64;
+                for ids in &tris_o {
+                    vol6 += dot3(verts[ids[0]], cross3(verts[ids[1]], verts[ids[2]]));
+                }
+                if vol6 < 0.0 {
+                    for ids in &mut tris_o {
+                        ids.swap(1, 2);
+                    }
+                }
+                closed_ok = true;
             }
         }
-        let color = faces[flist[0]].1;
-        let solid_name = if ci == 0 {
-            name.to_string()
+        if closed_ok {
+            let color = faces[flist[0]].1;
+            let solid_name = if result.solids.is_empty() {
+                name.to_string()
+            } else {
+                format!("{name}_{}", result.solids.len() + 1)
+            };
+            let faces_out = tris_o
+                .iter()
+                .map(|ids| Face {
+                    outer: vec![verts[ids[0]], verts[ids[1]], verts[ids[2]]],
+                    holes: Vec::new(),
+                })
+                .collect();
+            result.solids.push(BrepSolid {
+                name: solid_name,
+                color,
+                kind: SolidKind::Faces(faces_out),
+            });
         } else {
-            format!("{name}_{}", ci + 1)
-        };
-        let faces_out = tris_o
-            .iter()
-            .map(|ids| Face {
-                outer: vec![verts[ids[0]], verts[ids[1]], verts[ids[2]]],
-                holes: Vec::new(),
-            })
-            .collect();
-        out.push(BrepSolid {
-            name: solid_name,
-            color,
-            kind: SolidKind::Faces(faces_out),
-        });
+            // Open / non-manifold / non-orientable component: keep triangles as surface faces.
+            for &fi in &flist {
+                let ids = faces[fi].0;
+                result.surfaces.push(Face {
+                    outer: vec![verts[ids[0]], verts[ids[1]], verts[ids[2]]],
+                    holes: Vec::new(),
+                });
+            }
+        }
     }
-    out
+    result
+}
+
+fn triangle_solids(name: &str, tris: &[TriColor], warnings: &mut Vec<String>) -> Vec<BrepSolid> {
+    let parts = triangle_solids_and_surfaces(name, tris);
+    if !parts.surfaces.is_empty() {
+        warnings.push(format!(
+            "{name}: {} open surface triangle(s) skipped",
+            parts.surfaces.len()
+        ));
+    }
+    parts.solids
 }
 
 fn cyl_solid(name: String, c: &CylinderPrim) -> BrepSolid {
@@ -679,7 +707,9 @@ fn edge_for(
     Some((ec, forward))
 }
 
-fn write_planar_solid(w: &mut StepWriter, name: &str, faces: &[Face]) -> usize {
+/// Emit PLANE `ADVANCED_FACE`s (vertices/edges shared within the call) and
+/// return their entity ids.
+fn emit_planar_faces(w: &mut StepWriter, faces: &[Face]) -> Vec<usize> {
     let mut ctx = SolidCtx {
         vertices: BTreeMap::new(),
         edges: BTreeMap::new(),
@@ -742,6 +772,11 @@ fn write_planar_solid(w: &mut StepWriter, name: &str, faces: &[Face]) -> usize {
         let bounds = bound_ids.iter().map(|id| format!("#{id}")).collect::<Vec<_>>().join(",");
         face_ids.push(w.add(format!("ADVANCED_FACE('',({bounds}),#{plane},.T.)")));
     }
+    face_ids
+}
+
+fn write_planar_solid(w: &mut StepWriter, name: &str, faces: &[Face]) -> usize {
+    let face_ids = emit_planar_faces(w, faces);
     let list = face_ids.iter().map(|id| format!("#{id}")).collect::<Vec<_>>().join(",");
     let shell = w.add(format!("CLOSED_SHELL('',({list}))"));
     w.add(format!("MANIFOLD_SOLID_BREP('{}',#{shell})", step_string(name)))
@@ -863,29 +898,51 @@ fn finish_step(project_name: &str, w: StepWriter, timestamp: Option<&str>) -> St
 // Public export entry point
 // ---------------------------------------------------------------------------
 
+fn unique_name(used: &mut BTreeSet<String>, base: &str) -> String {
+    if used.insert(base.to_string()) {
+        return base.to_string();
+    }
+    let mut k = 2usize;
+    loop {
+        let cand = format!("{base}_{k}");
+        if used.insert(cand.clone()) {
+            return cand;
+        }
+        k += 1;
+    }
+}
+
+enum GroupKind {
+    Solids(Vec<BrepSolid>),
+    /// Open triangles exported as a `SHELL_BASED_SURFACE_MODEL` (non-closed meshes).
+    Surface(Vec<Face>),
+}
+
 struct ProductGroup {
     name: String,
     /// Footprint origin and rotation (None for the board substrate in world coordinates).
     placement: Option<(f64, f64, f64)>,
-    solids: Vec<BrepSolid>,
+    kind: GroupKind,
 }
 
 /// Move a component solid from board coordinates into footprint-local
 /// coordinates so the STEP assembly can place it with an occurrence transform.
-fn solid_to_local(solid: &mut BrepSolid, ox: f64, oy: f64, rot_deg: f64) {
+fn faces_to_local(faces: &mut [Face], ox: f64, oy: f64, rot_deg: f64) {
     let inv = |p: [f64; 3]| -> [f64; 3] {
         let r = rotate_ccw(Point2::new(p[0] - ox, p[1] - oy), -rot_deg);
         [r.x, r.y, p[2]]
     };
-    match &mut solid.kind {
-        SolidKind::Faces(faces) => {
-            for f in faces {
-                f.outer = f.outer.iter().map(|p| inv(*p)).collect();
-                for h in &mut f.holes {
-                    *h = h.iter().map(|p| inv(*p)).collect();
-                }
-            }
+    for f in faces {
+        f.outer = f.outer.iter().map(|p| inv(*p)).collect();
+        for h in &mut f.holes {
+            *h = h.iter().map(|p| inv(*p)).collect();
         }
+    }
+}
+
+fn solid_to_local(solid: &mut BrepSolid, ox: f64, oy: f64, rot_deg: f64) {
+    match &mut solid.kind {
+        SolidKind::Faces(faces) => faces_to_local(faces, ox, oy, rot_deg),
         SolidKind::Cylinder { cx, cy, .. } => {
             let r = rotate_ccw(Point2::new(*cx - ox, *cy - oy), -rot_deg);
             *cx = r.x;
@@ -941,10 +998,11 @@ pub fn board_step_with_options(
     let mut groups: Vec<ProductGroup> = vec![ProductGroup {
         name: "PCB".into(),
         placement: None,
-        solids: vec![board_solid(&project.board)],
+        kind: GroupKind::Solids(vec![board_solid(&project.board)]),
     }];
     let mut warnings: Vec<String> = Vec::new();
     let mut components = 0usize;
+    let mut surface_models = 0usize;
     let mut used_names: BTreeSet<String> = BTreeSet::new();
     used_names.insert("PCB".into());
     if !opts.board_only {
@@ -953,6 +1011,7 @@ pub fn board_step_with_options(
                 continue;
             }
             let mut fp_solids: Vec<BrepSolid> = Vec::new();
+            let mut fp_already_local = false;
             let mut used_external = false;
             if let Some(model) = &fp.model {
                 if let Some(path) = resolve_model_path(model, base_dir, library, &fp.part_id) {
@@ -973,7 +1032,18 @@ pub fn board_step_with_options(
                                     ([xf(&t[0]), xf(&t[1]), xf(&t[2])], [140u8, 150, 164])
                                 })
                                 .collect();
-                            fp_solids.extend(triangle_solids(&fp.reference, &tf, &mut warnings));
+                            let parts = triangle_solids_and_surfaces(&fp.reference, &tf);
+                            fp_solids.extend(parts.solids);
+                            if !parts.surfaces.is_empty() {
+                                let base = format!("{}_surf", fp.reference);
+                                let sname = unique_name(&mut used_names, &base);
+                                groups.push(ProductGroup {
+                                    name: sname,
+                                    placement: Some((fp.x, fp.y, fp.rotation)),
+                                    kind: GroupKind::Surface(parts.surfaces),
+                                });
+                                surface_models += 1;
+                            }
                         }
                         Err(e) => warnings.push(format!("{}: {e}", fp.reference)),
                     }
@@ -986,24 +1056,48 @@ pub fn board_step_with_options(
                 if let Some(body) = fp_def.and_then(|f| f.body.as_ref()) {
                     let mut collector = PartCollector::default();
                     render_component_body(&mut collector, fp, body);
-                    for (ci, cyl) in collector.cylinders.iter().enumerate() {
-                        let cname = if collector.cylinders.len() == 1 && collector.tris.is_empty() {
-                            fp.reference.clone()
-                        } else {
-                            format!("{}_cyl{}", fp.reference, ci + 1)
-                        };
-                        fp_solids.push(cyl_solid(cname, cyl));
-                    }
                     let mut fused = false;
                     if opts.fuse_shapes {
-                        if let Some(fused_tris) = crate::csg::fuse_triangle_meshes(&collector.tris) {
+                        // Fuse in footprint-local coordinates: better f32 precision and
+                        // predictable directional separation offsets around the origin.
+                        // Tessellate analytic cylinders (24 sides) so CSG can merge them
+                        // with the box sub-parts too; fused output is a planar solid.
+                        let to_local = |p: [f32; 3]| -> [f32; 3] {
+                            let r = rotate_ccw(
+                                Point2::new(p[0] as f64 - fp.x, p[1] as f64 - fp.y),
+                                -fp.rotation,
+                            );
+                            [r.x as f32, r.y as f32, p[2]]
+                        };
+                        // Tessellated cylinders go first (component 0, unshifted) so a
+                        // box stacked on top of a cylinder is shifted downward into it.
+                        let mut all_tris: Vec<TriColor> = Vec::new();
+                        for c in &collector.cylinders {
+                            let mut tmp = PartCollector::default();
+                            crate::image::mesh_cylinder(
+                                &mut tmp, c.cx, c.cy, c.radius, c.z0, c.z1, c.color, 24,
+                            );
+                            all_tris.extend(tmp.tris.iter().map(|(t, col)| {
+                                (
+                                    [to_local(t[0]), to_local(t[1]), to_local(t[2])],
+                                    *col,
+                                )
+                            }));
+                        }
+                        all_tris.extend(collector.tris.iter().map(|(t, c)| {
+                            (
+                                [to_local(t[0]), to_local(t[1]), to_local(t[2])],
+                                *c,
+                            )
+                        }));
+                        if let Some(fused_tris) = crate::csg::fuse_triangle_meshes(&all_tris) {
                             let mut trial_warn = Vec::new();
                             let trial = triangle_solids(&fp.reference, &fused_tris, &mut trial_warn);
                             if trial_warn.is_empty() && !trial.is_empty() {
                                 fp_solids.extend(trial);
                                 fused = true;
+                                fp_already_local = true;
                             } else {
-                                let _ = &trial_warn;
                                 warnings.push(format!(
                                     "{}: shape fusion failed validation; kept separate solids",
                                     fp.reference
@@ -1012,6 +1106,14 @@ pub fn board_step_with_options(
                         }
                     }
                     if !fused {
+                        for (ci, cyl) in collector.cylinders.iter().enumerate() {
+                            let cname = if collector.cylinders.len() == 1 && collector.tris.is_empty() {
+                                fp.reference.clone()
+                            } else {
+                                format!("{}_cyl{}", fp.reference, ci + 1)
+                            };
+                            fp_solids.push(cyl_solid(cname, cyl));
+                        }
                         fp_solids.extend(triangle_solids(&fp.reference, &collector.tris, &mut warnings));
                     }
                 } else if let Some((x0, y0, x1, y1, h)) = fallback_body_box(fp) {
@@ -1028,26 +1130,26 @@ pub fn board_step_with_options(
                 continue;
             }
             components += fp_solids.len();
-            for s in &mut fp_solids {
-                solid_to_local(s, fp.x, fp.y, fp.rotation);
-            }
-            let mut gname = fp.reference.clone();
-            if !used_names.insert(gname.clone()) {
-                let mut k = 2usize;
-                loop {
-                    let cand = format!("{}_{}", fp.reference, k);
-                    if used_names.insert(cand.clone()) {
-                        gname = cand;
-                        break;
-                    }
-                    k += 1;
+            if !fp_already_local {
+                for s in &mut fp_solids {
+                    solid_to_local(s, fp.x, fp.y, fp.rotation);
                 }
             }
+            let gname = unique_name(&mut used_names, &fp.reference);
             groups.push(ProductGroup {
                 name: gname,
                 placement: Some((fp.x, fp.y, fp.rotation)),
-                solids: fp_solids,
+                kind: GroupKind::Solids(fp_solids),
             });
+        }
+    }
+    // Convert open surface groups to footprint-local coordinates and re-order
+    // them after the footprint products (group order is cosmetic).
+    for g in &mut groups {
+        if let GroupKind::Surface(faces) = &mut g.kind {
+            if let Some((ox, oy, rot)) = g.placement {
+                faces_to_local(faces, ox, oy, rot);
+            }
         }
     }
 
@@ -1083,6 +1185,7 @@ pub fn board_step_with_options(
 
     let mut styled: Vec<usize> = Vec::new();
     let mut total_solids = 0usize;
+    let mut total_surfaces = 0usize;
     for (gi, group) in groups.iter().enumerate() {
         let gname = step_string(&group.name);
         let product = w.add(format!("PRODUCT('{gname}','{gname}','',(#{prod_ctx}))"));
@@ -1090,12 +1193,32 @@ pub fn board_step_with_options(
         let pd = w.add(format!("PRODUCT_DEFINITION('design','',#{pdf},#{pd_ctx})"));
         let pds = w.add(format!("PRODUCT_DEFINITION_SHAPE('','',#{pd})"));
         let local_axis = w.axis2([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
-        let solid_ids: Vec<usize> = group.solids.iter().map(|s| write_solid(&mut w, s)).collect();
-        total_solids += solid_ids.len();
-        let mut rep_items = vec![local_axis];
-        rep_items.extend(solid_ids.iter().copied());
-        let items = rep_items.iter().map(|id| format!("#{id}")).collect::<Vec<_>>().join(",");
-        let part_rep = w.add(format!("ADVANCED_BREP_SHAPE_REPRESENTATION('',({items}),#{ctx})"));
+        let mut style_targets: Vec<(usize, [u8; 3])> = Vec::new();
+        let part_rep = match &group.kind {
+            GroupKind::Solids(solids) => {
+                let solid_ids: Vec<usize> = solids.iter().map(|s| write_solid(&mut w, s)).collect();
+                total_solids += solid_ids.len();
+                for (solid, sid) in solids.iter().zip(solid_ids.iter()) {
+                    style_targets.push((*sid, solid.color));
+                }
+                let mut rep_items = vec![local_axis];
+                rep_items.extend(solid_ids.iter().copied());
+                let items = rep_items.iter().map(|id| format!("#{id}")).collect::<Vec<_>>().join(",");
+                w.add(format!("ADVANCED_BREP_SHAPE_REPRESENTATION('',({items}),#{ctx})"))
+            }
+            GroupKind::Surface(faces) => {
+                total_surfaces += 1;
+                let face_ids = emit_planar_faces(&mut w, faces);
+                let list = face_ids.iter().map(|id| format!("#{id}")).collect::<Vec<_>>().join(",");
+                let open_shell = w.add(format!("OPEN_SHELL('',({list}))"));
+                let sbsm = w.add(format!(
+                    "SHELL_BASED_SURFACE_MODEL('{gname}',(#{open_shell}))"
+                ));
+                w.add(format!(
+                    "MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#{local_axis},#{sbsm}),#{ctx})"
+                ))
+            }
+        };
         let _sdr = w.add(format!("SHAPE_DEFINITION_REPRESENTATION(#{pds},#{part_rep})"));
         let world_axis = match group.placement {
             Some((tx, ty, rot)) => {
@@ -1123,12 +1246,12 @@ pub fn board_step_with_options(
             "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#{rrwt},#{pds_place})"
         ));
         let _prpc = w.add(format!("PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#{product}))"));
-        for (solid, sid) in group.solids.iter().zip(solid_ids.iter()) {
+        for (sid, color) in style_targets {
             let rgb = w.add(format!(
                 "COLOUR_RGB('',{},{},{})",
-                real(solid.color[0] as f64 / 255.0),
-                real(solid.color[1] as f64 / 255.0),
-                real(solid.color[2] as f64 / 255.0)
+                real(color[0] as f64 / 255.0),
+                real(color[1] as f64 / 255.0),
+                real(color[2] as f64 / 255.0)
             ));
             let fasc = w.add(format!("FILL_AREA_STYLE_COLOUR('',#{rgb})"));
             let fas = w.add(format!("FILL_AREA_STYLE('',(#{fasc}))"));
@@ -1150,6 +1273,7 @@ pub fn board_step_with_options(
     StepExport {
         step,
         solids: total_solids,
+        surfaces: surface_models.max(total_surfaces),
         components,
         warnings,
     }

@@ -1862,3 +1862,32 @@
 - **Known limitations:** fusion only for box-based procedural bodies (not cylinders / external
   meshes); fused output has many triangulated faces and 4-10 micron component separation
   offsets; not a minimal-face B-rep; CSG is optional (`--fuse-shapes`, default off).
+
+
+## 2026-12-28 ? Build 49 (v0.1.49): STEP open-surface models + CSG fusion of cylinders
+
+- **Version:** `0.1.49` (build 49).
+- **Summary:**
+  - `triangle_solids_and_surfaces` split out of `triangle_solids`: closed orientable
+    components become `BrepSolid`s; open / non-manifold / non-orientable components are
+    returned as planar triangle `Face`s instead of being skipped with a warning.
+  - `board_step_with_options` external-model branch exports open faces as a child product
+    `<ref>_surf` (`SHELL_BASED_SURFACE_MODEL` + `OPEN_SHELL` in
+    `MANIFOLD_SURFACE_SHAPE_REPRESENTATION`) with the same occurrence transform and
+    footprint-local coordinates; closed parts of the same model remain solids.
+  - `StepExport.surfaces` / CLI JSON `"surfaces"` counts open surface models.
+  - `--fuse-shapes` now tessellates analytic cylinders (24-gon via `image::mesh_cylinder`)
+    and places them first in the CSG set (component 0 unshifted) so a box stacked on a
+    cylinder shifts downward into it; fusion runs in footprint-local coordinates; fused
+    cylinders become planar solids (no `CYLINDRICAL_SURFACE`). Golden-ratio 4-10 micron
+    separation offsets restored (directional offsets produced sub-micron slivers).
+  - Writer loop refactored: `emit_planar_faces` shared by closed solids and open shells.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-export/src/step.rs`, `crates/seda-export/src/csg.rs`,
+  `crates/seda-export/tests/export.rs`, `crates/seda-cli/src/main.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 105 tests pass (open-STL surface model roundtrip test,
+    cylinder+pin-block fusion test, existing chip fusion/hierarchy/import tests).
+- **Known limitations:** open surface models are one-sided triangles without color/thickness;
+  fused cylinders become 24-gon planar prisms; external meshes still not fused; copper/
+  silkscreen/soldermask/text/keepout still not in STEP.

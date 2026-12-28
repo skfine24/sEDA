@@ -541,7 +541,7 @@ fn step_export_board_only_cutouts_and_concave_or_clockwise_outline() {
 }
 
 #[test]
-fn step_export_external_obj_solid_and_open_stl_warning() {
+fn step_export_open_stl_becomes_surface_model_and_roundtrips() {
     let (lib, mut project) = fixture();
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -555,7 +555,7 @@ fn step_export_external_obj_solid_and_open_stl_warning() {
         "v 0 0 0\nv 2 0 0\nv 0 2 0\nv 0 0 2\nf 1 2 3\nf 1 4 2\nf 2 4 3\nf 3 4 1\n",
     )
     .unwrap();
-    // Open STL surface (2 triangles) -> skipped with a warning.
+    // Open STL surface (2 triangles) -> exported as SHELL_BASED_SURFACE_MODEL.
     std::fs::write(
         dir.join("open.stl"),
         "solid open\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 2 0 0\nvertex 2 2 0\nendloop\nendfacet\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 2 2 0\nvertex 0 2 0\nendloop\nendfacet\nendsolid open\n",
@@ -566,10 +566,14 @@ fn step_export_external_obj_solid_and_open_stl_warning() {
     let out = board_step(&project, &lib, Some(&dir), false);
     let (_, solids, missing) = validate_step(&out.step);
     assert!(missing.is_empty());
-    // Board + tetrahedron (R1); C1's open STL is skipped (no procedural fallback).
-    assert_eq!(out.solids, 2, "warnings: {:?}", out.warnings);
+    // Board + tetrahedron (R1) as solids; C1's open STL as one surface model.
+    assert!(out.warnings.is_empty(), "warnings: {:?}", out.warnings);
+    assert_eq!(out.solids, 2);
     assert_eq!(out.components, 1);
-    assert!(out.warnings.iter().any(|w| w.contains("C1") && w.contains("non-closed")), "{:?}", out.warnings);
+    assert_eq!(out.surfaces, 1);
+    assert!(out.step.contains("SHELL_BASED_SURFACE_MODEL('C1_surf',"));
+    assert!(out.step.contains("OPEN_SHELL("));
+    assert!(out.step.contains("MANIFOLD_SURFACE_SHAPE_REPRESENTATION("));
     let tetra = solids.iter().find(|s| s.name == "R1").expect("R1 tetrahedron");
     assert_eq!(tetra.faces, 4);
     assert_eq!(tetra.edges, 6);
@@ -581,15 +585,24 @@ fn step_export_external_obj_solid_and_open_stl_warning() {
     assert!(approx(tetra.bbox[1], 0.0) && approx(tetra.bbox[4], 2.0));
     assert!(approx(tetra.bbox[2], 0.0) && approx(tetra.bbox[5], 2.0));
     let mesh = parse_step_mesh(&out.step).expect("parse external-model STEP");
-    let mut near = 0usize;
+    // 12 board triangles + 4 tetrahedron + 2 open surface triangles.
+    assert_eq!(mesh.triangles.len(), 18, "triangles {}", mesh.triangles.len());
+    assert_eq!(mesh.faces, 12, "6 board + 4 tetra + 2 surface faces");
+    assert_eq!(mesh.solids, 2);
+    let mut near_tetra = 0usize;
+    let mut near_surface = 0usize;
     for t in &mesh.triangles {
         let cx = (t[0][0] + t[1][0] + t[2][0]) as f64 / 3.0;
         let cy = (t[0][1] + t[1][1] + t[2][1]) as f64 / 3.0;
         if cx >= 9.99 && cx <= 12.01 && cy >= 9.99 && cy <= 12.01 {
-            near += 1;
+            near_tetra += 1;
+        }
+        if cx >= 24.99 && cx <= 27.01 && cy >= 9.99 && cy <= 12.01 {
+            near_surface += 1;
         }
     }
-    assert_eq!(near, 4, "tetrahedron triangles placed at R1 position: {near}");
+    assert_eq!(near_tetra, 4, "tetrahedron triangles placed at R1 position: {near_tetra}");
+    assert_eq!(near_surface, 2, "open STL triangles placed at C1 position: {near_surface}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -913,4 +926,63 @@ fn step_non_ascii_project_name_uses_part21_unicode_escape() {
     let mesh = parse_step_mesh(&out.step).expect("parse escaped STEP");
     assert_eq!(mesh.solids, 1);
     assert_eq!(mesh.names, vec!["PCB".to_string()]);
+}
+
+
+#[test]
+fn step_fuse_shapes_merges_cylinder_body_with_pin_block() {
+    let (mut lib, mut project) = fixture();
+    let mut part = lib.get("R_0603").unwrap().clone();
+    part.id = "CYL_TEST".into();
+    part.footprints[0].id = "CYL_FP".into();
+    part.footprints[0].body = Some(seda_core::Body3dDef {
+        kind: seda_core::BodyKind3d::Cylinder,
+        size_mm: [3.0, 3.0, 2.0],
+        offset_mm: [0.0, 0.0],
+        color: None,
+        pins: None,
+    });
+    lib.insert(part, "test".into());
+    let mut fp = project.board.footprints[0].clone();
+    fp.reference = "U1".into();
+    fp.part_id = "CYL_TEST".into();
+    fp.footprint_id = "CYL_FP".into();
+    fp.x = 30.0;
+    fp.y = 20.0;
+    fp.rotation = 0.0;
+    project.board.footprints.push(fp);
+    project.board.footprints.retain(|f| f.part_id == "CYL_TEST");
+
+    // Default: analytic cylinder solid + pin block solid (no fusion).
+    let plain = board_step(&project, &lib, None, false);
+    assert_eq!(plain.solids, 3, "PCB + cylinder + pin block");
+    assert_eq!(plain.surfaces, 0);
+    assert!(plain.step.contains("CYLINDRICAL_SURFACE("));
+
+    let opts = StepOptions {
+        fuse_shapes: true,
+        ..Default::default()
+    };
+    let fused = board_step_with_options(&project, &lib, None, &opts);
+    assert!(fused.warnings.is_empty(), "{:?}", fused.warnings);
+    assert_eq!(fused.solids, 2, "PCB + one fused cylinder/block solid");
+    assert_eq!(fused.components, 1);
+    assert_eq!(fused.surfaces, 0);
+    assert!(!fused.step.contains("CYLINDRICAL_SURFACE("), "fused cylinder becomes a planar polygonal solid");
+    let (_, solids, missing) = validate_step(&fused.step);
+    assert!(missing.is_empty());
+    let u1 = solids.iter().find(|s| s.name == "U1").expect("fused U1");
+    assert_eq!(u1.bad_edges, 0);
+    assert!(u1.faces > 24, "fused cylinder sides + caps + block: {}", u1.faces);
+
+    // Volume: board 60x40x1.6 = 3840 + 24-gon cylinder (0.5*24*1.5^2*sin(15 deg)*2 = 13.99)
+    // + pin block 1.05 x 0.84 x 0.05 = 0.0441 -> ~3854.03 (analytic pi*r^2*h would be 14.137).
+    let mesh = parse_step_mesh(&fused.step).expect("parse fused cylinder STEP");
+    assert_eq!(mesh.solids, 2);
+    assert_eq!(mesh.cylinders, 0, "planar polygonal cylinder after fusion");
+    let vol = mesh_volume(&mesh);
+    assert!((vol - 3854.03).abs() < 0.25, "fused cylinder volume {vol}");
+    let bb = mesh.bbox.unwrap();
+    assert!((bb[0] - 0.0).abs() < 0.01 && (bb[3] - 60.0).abs() < 0.01);
+    assert!((bb[5] - 2.05).abs() < 0.02, "top of pin block {}", bb[5]);
 }

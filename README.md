@@ -203,6 +203,14 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   footprint (4-10 micron deterministic separation offsets break exact coplanar contacts;
   results are validated and fall back to separate solids with a warning if not watertight),
   and `--timestamp TS` writes a fixed STEP header timestamp for reproducible output.
+  `--fuse-shapes` also tessellates analytic cylinders (24-gon) into the CSG set, so a
+  cylinder body + pin block fuse into one planar solid (the fused result has no
+  `CYLINDRICAL_SURFACE`; fusion runs in footprint-local coordinates). External models with
+  open, non-manifold or non-orientable components are no longer skipped: their faces are
+  exported as a child product `<ref>_surf` holding a `SHELL_BASED_SURFACE_MODEL`
+  (`OPEN_SHELL`) inside a `MANIFOLD_SURFACE_SHAPE_REPRESENTATION`, placed by the same
+  occurrence transform (closed components of the same model stay `MANIFOLD_SOLID_BREP`
+  solids).
 - **STEP 3D import (build 46+)**: `seda step-import file.step [--out mesh.stl|obj]` and MCP
   `seda_step_import` tessellate STEP files (`PLANE` faces with `LINE`/`CIRCLE` edges, hole
   loops with bridge insertion + ear clipping, `CYLINDRICAL_SURFACE` walls, `SURFACE_CURVE` /
@@ -211,7 +219,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   External footprint models may now be `.step`/`.stp` as well: the 3D PNG preview and STEP
   export read them through the same importer.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.48`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.49`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -739,15 +747,20 @@ and are cross-platform.
   z = 0, substrate spans z = -thickness..0, component bodies sit above it; vertices/edges are
   shared within each solid (closed and consistently oriented). Component geometry comes from
   an external STL/OBJ/STEP model (closed manifold meshes only), the library procedural body,
-  or a pad-extent fallback box - the same shapes as the 3D PNG preview. Non-ASCII names use
-  `\X2\...\X0\` Part 21 escapes. `--board-only` skips components; `--fuse-shapes` unions
-  the overlapping box sub-parts of each procedural body with a BSP-tree CSG boolean union
-  (each connected sub-mesh is translated by a deterministic 4-10 micron offset to break exact
-  coplanar contacts, polygons are clipped, T-junction vertices inserted into split edges and
-  ear-clipped; the fused mesh is validated as a closed manifold and the export falls back to
-  separate solids with a warning on failure; analytic cylinders stay separate solids);
-  `--timestamp TS` sets a fixed `FILE_NAME` timestamp (default current UTC). `--out` is
-  required (`seda save` does not write `out/board.step`).
+  or a pad-extent fallback box - the same shapes as the 3D PNG preview. Closed components of
+  external models become solids; open/non-manifold components are written as an open surface
+  product `<ref>_surf` (`OPEN_SHELL` + `SHELL_BASED_SURFACE_MODEL` in a
+  `MANIFOLD_SURFACE_SHAPE_REPRESENTATION`). Non-ASCII names use `\X2\...\X0\` Part 21
+  escapes. `--board-only` skips components; `--fuse-shapes` unions the sub-parts of each
+  procedural body with a BSP-tree CSG boolean union in footprint-local coordinates
+  (connected sub-meshes are translated by deterministic 4-10 micron offsets to break exact
+  coplanar contacts; analytic cylinders are tessellated as 24-gon prisms so cylinder bodies
+  fuse with their pin blocks; polygons are clipped, T-junction vertices inserted into split
+  edges and ear-clipped; the fused mesh is validated as a closed manifold and the export
+  falls back to separate solids with a warning on failure; external meshes are never fused);
+  `--timestamp TS` sets a fixed `FILE_NAME` timestamp (default current UTC). The JSON report
+  includes `solids`, `surfaces`, `components` and `warnings`. `--out` is required (`seda save`
+  does not write `out/board.step`).
 - **STEP import - `seda step-import file.step [--out mesh.stl|obj]`**: parses the Part 21 DATA
   section (multi-line entities, complex entities, strings/escapes), reads `ADVANCED_FACE`
   bounds (`FACE_OUTER_BOUND`/`FACE_BOUND`), `EDGE_LOOP`/`ORIENTED_EDGE`/`EDGE_CURVE` with
@@ -1046,12 +1059,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.48, build 48)
-cargo test --workspace       # 104 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.49, build 49)
+cargo test --workspace       # 105 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 48 = `0.1.48`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 49 = `0.1.49`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -1086,6 +1099,19 @@ cargo test --workspace       # 104 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.49 (build 49) STEP open-surface models and cylinder shape fusion validation:**
+  `cargo test --workspace` 105 tests pass.
+  - `step_export_open_stl_becomes_surface_model_and_roundtrips` (replaces the old
+    skip-with-warning test): closed OBJ tetrahedron -> R1 solid (4 faces, 0 bad edges);
+    open 2-triangle STL -> `SHELL_BASED_SURFACE_MODEL('C1_surf',...)` / `OPEN_SHELL(` /
+    `MANIFOLD_SURFACE_SHAPE_REPRESENTATION(` with 0 warnings, solids 2, surfaces 1,
+    components 1; re-import yields 18 triangles / 12 faces (12 board + 4 tetra + 2 open
+    surface), with tetra triangles at R1 (10, 10) and open-surface triangles at C1 (25, 10).
+  - `step_fuse_shapes_merges_cylinder_body_with_pin_block`: cylinder body (3 solids plain:
+    PCB + analytic `CYLINDRICAL_SURFACE` cylinder + pin block) -> 2 solids with
+    `--fuse-shapes` (PCB + fused U1), no `CYLINDRICAL_SURFACE`, 0 bad edges, 0 warnings;
+    re-import volume 3854.03 (board 3840 + 24-gon cylinder 13.99 + block 0.044) within 0.25.
+  - Existing chip fusion, hierarchy, import, surface, PDF, preview tests still pass.
 - **v0.1.48 (build 48) STEP shape fusion (CSG union) and fixed timestamp validation:**
   `cargo test --workspace` 104 tests pass (2 new `seda-export` CSG unit tests:
   `csg_union_merges_overlapping_boxes` - 2 mm cubes overlapping 1 mm -> single component,
@@ -1701,14 +1727,16 @@ cargo test --workspace       # 104 tests
   only curved shapes the procedural bodies need), arranged in a root assembly with one child
   product per board/component (two-level hierarchy; nested sub-assemblies are not created):
   there are no cone/sphere/torus/B-spline surfaces; overlapping sub-parts stay separate solids
-  unless `--fuse-shapes` is given, and that CSG union covers box-based procedural bodies only
-  (analytic cylinders and external STL/OBJ/STEP meshes are never fused; the fusion result has
+  unless `--fuse-shapes` is given, and that CSG union covers procedural bodies only (box
+  sub-parts plus 24-gon tessellated cylinders - fused cylinders lose their analytic
+  `CYLINDRICAL_SURFACE`; external STL/OBJ/STEP meshes are never fused; the fusion result has
   more triangular faces, adds 4-10 micron separation offsets and is not a minimal-face
   B-rep); no copper tracks/pads/vias/zones, silkscreen, solder mask, 3D text or keepout
-  cutouts; external STL/OBJ/STEP models must be closed 2-manifold meshes (open shells are
-  skipped with a warning and the footprint contributes no solid), the header timestamp is the
-  current UTC time unless `--timestamp` is given, and cutout walls are straight (no stepped
-  or plated edges). STEP
+  cutouts; external STL/OBJ/STEP models with open/non-manifold/non-orientable components
+  are exported as an uncolored one-sided `SHELL_BASED_SURFACE_MODEL` open shell (no
+  solidification/capping, no thickness, not a watertight solid; closed components of the
+  same model remain solids), the header timestamp is the current UTC time unless
+  `--timestamp` is given, and cutout walls are straight (no stepped or plated edges). STEP
   import tessellates `PLANE` and `CYLINDRICAL_SURFACE` faces with `LINE`/`CIRCLE` edge curves
   and applies assembly occurrence transforms; faces on other surfaces (cones, spheres, tori,
   B-spline/NURBS) are skipped and reported (`skipped_faces`, `warnings`), hole triangulation
