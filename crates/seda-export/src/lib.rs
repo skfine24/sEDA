@@ -6,11 +6,13 @@ pub mod image;
 pub mod font;
 pub mod pdf;
 pub mod pos;
+pub mod step;
 pub mod xlsx;
 pub mod zip;
 
 pub use image::{board_png_2d, board_png_3d, board_png_3d_with_base};
 pub use pdf::{placement_pdf, schematic_pdf};
 pub use pos::pos_to_csv;
+pub use step::{board_step, StepExport};
 pub use xlsx::bom_to_xlsx;
 pub use zip::{deflated_zip, read_stored_zip, read_zip, stored_zip};

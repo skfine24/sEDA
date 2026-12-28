@@ -178,8 +178,19 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   on the canvas (snapped, dashed rubber-band preview with point count), finish with Enter or
   double-click (min 3 points), Esc cancels; polygon copper zones and keepout zones are sent
   through `add_zone` with arbitrary points (rectangle two-corner mode remains the default).
+- **STEP 3D assembly export (build 45+)**: `seda board step --out board.step [--board-only]`
+  (and MCP `seda_render` target `step`) writes an ISO-10303-21 AP214 (`AUTOMOTIVE_DESIGN`)
+  file in millimetres. The board substrate is one closed `MANIFOLD_SOLID_BREP` extruded from
+  the outline (top/bottom polygonal faces, cutout inner bounds, side and cutout walls;
+  concave and clockwise outlines normalized) spanning z = -thickness..0 with the board top at
+  z = 0. Each non-board-only footprint becomes one or more closed planar B-rep solids: from an
+  attached STL/OBJ model when closed and manifold, else the library footprint's procedural 3D
+  body (chip body + metallic end caps, LED lens, IC body + gull-wing pad blocks + pin-1
+  dimple, header plastic + gold pins, USB-C shell + slot, cylinder + pin block, box), else a
+  pad-extent fallback box. Every solid carries a `COLOUR_RGB` presentation style;
+  `--board-only` emits just the PCB substrate, and warnings report skipped non-closed meshes.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.44`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.45`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -219,6 +230,7 @@ seda --project ./blinky sch pdf --out ./blinky/out/schematic.pdf          # A4 l
 seda --project ./blinky board placement-pdf --out ./blinky/out/placement.pdf
 seda --project ./blinky board image --view 2d --out ./blinky/out/board_2d.png
 seda --project ./blinky board image --view 3d --out ./blinky/out/board_3d.png
+seda --project ./blinky board step --out ./blinky/out/board.step          # 3D assembly STEP (AP214)
 seda --project ./blinky bom --format xlsx --out ./blinky/out/bom.xlsx
 #    (`seda save` also writes out/schematic.pdf, out/placement.pdf, out/bom.xlsx)
 
@@ -289,7 +301,7 @@ blinky/
 | Library | `lib list [--query]`, `lib search <q>`, `lib show <id>`, `lib lint [--part id]`, `lib add <part.json>`, `lib verify --file records.json \| --part ID --distributor D --sku S [--mpn M --stock N --price P --currency USD --url U --note T]` (supplier sourcing verification; MPN mismatch/unsafe URL/negative price rejected; writes `library/sourcing_verified.json`) |
 | Schematic | `sch describe`, `sch pins [--ref R]`, `sch add-part`, `sch connect --from A.1 --to B.2`, `sch wire --points "x,y;..."`, `sch add-label --name N --at x,y \| --at-pin R.1 --kind local\|global\|power`, `sch add-junction`, `sch add-nc`, `sch move`, `sch set`, `sch render --out file.svg`, `sch pdf --out file.pdf` (A4 landscape) |
 | Checks/derived | `erc`, `netlist`, `bom [--format json\|csv\|md\|xlsx\|jlc] [--out file] [--require-verified]` (xlsx defaults to `out/bom.xlsx`; jlc to `out/bom_jlc.csv` in MCP), `pos [--out file] [--format detailed\|jlc] [--smd-only]` (omitting `--out` prints CSV) |
-| PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board rules [--min-track-width M] [--min-clearance M] [--min-via-diameter M] [--min-via-drill M] [--hole-clearance M] [--copper-edge-clearance M] [--min-annular-ring M] [--hole-to-board-edge M]` (show/update DRC rules), `board waiver list \| add --check C --contains S [--reason R] \| remove ID` (audited DRC waivers), `board netclass list \| set NAME [--width --clearance --via-diameter --via-drill --nets "A,B" --patterns "USB_*,CC[12]" --max-length MM --max-skew MM --impedance-ohm OHM --impedance-tolerance-pct PCT] \| remove NAME` (netclass management; nets are assigned exclusively, wildcard patterns are matched in class order after explicit nets, optional max-length/skew limits are DRC-enforced, and Default cannot be removed), `board stats` (design-quality metrics, net lengths, layer usage, DRC summary), `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board set REF [--value V] [--mpn M]` (value mirrors to the schematic symbol), `board remove-footprint REF` (locked footprints must be unlocked), `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf` |
+| PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board rules [--min-track-width M] [--min-clearance M] [--min-via-diameter M] [--min-via-drill M] [--hole-clearance M] [--copper-edge-clearance M] [--min-annular-ring M] [--hole-to-board-edge M]` (show/update DRC rules), `board waiver list \| add --check C --contains S [--reason R] \| remove ID` (audited DRC waivers), `board netclass list \| set NAME [--width --clearance --via-diameter --via-drill --nets "A,B" --patterns "USB_*,CC[12]" --max-length MM --max-skew MM --impedance-ohm OHM --impedance-tolerance-pct PCT] \| remove NAME` (netclass management; nets are assigned exclusively, wildcard patterns are matched in class order after explicit nets, optional max-length/skew limits are DRC-enforced, and Default cannot be removed), `board stats` (design-quality metrics, net lengths, layer usage, DRC summary), `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board set REF [--value V] [--mpn M]` (value mirrors to the schematic symbol), `board remove-footprint REF` (locked footprints must be unlocked), `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf`, `board step --out file.step [--board-only]` (AP214 3D assembly STEP) |
 | Skills | `skill list`, `skill show <id>`, `skill add <file>`, `skill apply <id>`, `skill disable <id>`, `skill remove <id>`, `skill check` |
 | Routing | `route [--optimize] [--place] [--joint] [--place-candidates N] [--refine N] [--place-iterations N] [--incremental --nets "A,B" | --footprint REF] [--grid] [--passes] [--attempts] [--seed] [--via-cost] [--via-costs] [--net-weight NET=W] [--neck-down-width] [--auto-neck-down] [--objective] [--neck-caps] [--spcb PATH] [--drc]` |
 | Export | `gerber [--out DIR] [--zone-step MM]` (Gerber + Excellon, copper zone fill), `package [--out DIR] [--zone-step MM]` (complete manufacturing package: gerbers, BOM/CPL, PDFs, PNGs, `manifest.json`, `gerbers.zip`, `package.zip`), `sch render`, `board render` (SVG) |
@@ -692,6 +704,16 @@ and are cross-platform.
   the placement coordinate table (Reference, Value, Package, Side, X/Y mm, Rotation, Locked,
   MPN, schematic vs board-only) with 28 rows per page. Unicode text in values, net/board
   names or the project name uses the same embedded-font path as the schematic PDF.
+- **3D STEP assembly - `seda board step --out file.step [--board-only]`**: ISO-10303-21
+  AP214 ASCII STEP with `MANIFOLD_SOLID_BREP` solids built from planar `ADVANCED_FACE`s
+  (`PLANE` surfaces, `FACE_OUTER_BOUND` / `FACE_BOUND` loops of `EDGE_CURVE` + `LINE` edges),
+  `CLOSED_SHELL`s, an `ADVANCED_BREP_SHAPE_REPRESENTATION` in a 3D unit context
+  (`SI_UNIT(.MILLI.,.METRE.)`) and per-solid `COLOUR_RGB` presentation styles. Board top is
+  z = 0, substrate spans z = -thickness..0, component bodies sit above it; vertices/edges are
+  shared within each solid (closed and consistently oriented). Component geometry comes from
+  an external STL/OBJ model (closed manifold meshes only), the library procedural body, or a
+  pad-extent fallback box - the same shapes as the 3D PNG preview. `--board-only` skips
+  components. `--out` is required (`seda save` does not write `out/board.step`).
 - **2D PCB image — `seda board image --view 2d --out board_2d.png [--width 1200 --height 900]`**:
   top-down RGB PNG with board outline/cutouts, copper tracks (layer colours), pads (SMD/THT),
   vias, courtyard outlines, 5×7 bitmap reference designators and board texts.
@@ -925,8 +947,8 @@ and are cross-platform.
   confirmations, waiver reasons and shortcut help. Transient toasts show command successes and
   errors near the lower-right canvas corner; errors are also highlighted in the status bar.
 - `seda_render` supports targets `pcb`/`schematic` (SVG), `pcb_2d`/`pcb_3d` (PNG, optional
-  `width`/`height`), `schematic_pdf`, `placement_pdf` and `pos_csv` (CPL CSV with optional
-  `format`/`smd_only`); `seda_bom` accepts `format: "xlsx"` (defaults to `out/bom.xlsx`) and
+  `width`/`height`), `schematic_pdf`, `placement_pdf`, `step` (AP214 3D board assembly STEP)
+  and `pos_csv` (CPL CSV with optional `format`/`smd_only`); `seda_bom` accepts `format: "xlsx"` (defaults to `out/bom.xlsx`) and
   `"jlc"` (defaults to `out/bom_jlc.csv`) when `out` is omitted.
 - `seda_package` MCP tool builds the complete manufacturing package (same as CLI `package`).
 - AI MCP tools: `seda_ai_status` (redacted config summary), `seda_ai_setup` (same fields as
@@ -970,12 +992,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.44, build 44)
-cargo test --workspace       # 91 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.45, build 45)
+cargo test --workspace       # 94 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 44 = `0.1.44`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 45 = `0.1.45`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -1010,6 +1032,24 @@ cargo test --workspace       # 91 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.45 (build 45) STEP 3D assembly export validation:**
+  `cargo test --workspace` 94 tests pass (3 new `seda-export/tests/export.rs` tests with an
+  independent STEP DATA parser/validator that resolves every `#id` reference and checks each
+  `CLOSED_SHELL` uses every undirected edge exactly twice in opposite directions:
+  `step_export_board_and_components_is_closed_brep_with_colors` - 60x40 mm fixture board
+  spans z -1.6..0 with 6 faces/12 edges/8 vertices, R1/C1 chip bodies at their moved positions
+  (7 solids, 7 `STYLED_ITEM`/`COLOUR_RGB`, 0 missing refs, 0 bad edges);
+  `step_export_board_only_cutouts_and_concave_or_clockwise_outline` - a cutout adds 2
+  `FACE_BOUND` inner loops and 10 faces, a concave L outline given CCW or CW yields 8 faces /
+  12 vertices with 0 bad edges; `step_export_external_obj_solid_and_open_stl_warning` - a
+  closed OBJ tetrahedron becomes a 4-face solid at the footprint position while an open STL
+  is skipped with a warning). CLI/MCP tests extended: `board step` report + file
+  (`--board-only` gives 1 solid, 0 components) and `seda_render` target `step`.
+  - Manual: AF1400X P3 1.0.2 merged import (139 footprints, 135 matched) -> `board step`:
+    136 solids (1 PCB + 135 fallback component boxes), 31,217 STEP entities, 1,626 faces,
+    1,313,287 bytes in 0.13 s, all references resolved and 0 bad edges across all 136 closed
+    shells (independent Python validator); entity structure follows the `kicad-cli pcb export
+    step` (OCCT 7.9) output.
 - **v0.1.44 (build 44) Unicode PDF font embedding validation:**
   `cargo test --workspace` 91 tests pass (new `unicode_pdf_embeds_truetype_font_and_maps_text`
   in `seda-export/tests/export.rs`: with a Korean project name and `10k?` value the schematic
@@ -1556,6 +1596,16 @@ cargo test --workspace       # 91 tests
   unencrypted (manifest hashes provide integrity, not secrecy) and cannot merge into an
   existing non-empty directory; symlinks, `out/`, `.seda/history` and `.seda/ai.json` are
   excluded from exports.
+- STEP export writes planar B-rep solids only: no curved surfaces (cylinders are polygonal
+  prisms, e.g. 18-sided), no assembly/product hierarchy (one product with a flat list of
+  solids; solid names carry the reference designator), no boolean union of overlapping
+  sub-parts (e.g. IC lead blocks inside the molded body stay separate solids), no copper
+  tracks/pads/vias/zones, silkscreen, solder mask, 3D text or keepout cutouts; external
+  STL/OBJ models must be closed 2-manifold meshes (open shells are skipped with a warning and
+  the footprint contributes no solid), non-ASCII characters are dropped from STEP identifiers,
+  the header uses the current UTC timestamp, and cutout walls are straight (no stepped or
+  plated edges). STEP import (reading `.step` component models / mesh conversion) is not
+  implemented yet; external 3D models in the preview still accept STL/OBJ only.
 - Built-in `STM32F103C8T6` and `USB_C_16P` footprints are simplified library placeholders
   (pin/pad mapping, courtyard and basic geometry); verify the exact land pattern against the
   manufacturer datasheet before manufacturing.

@@ -1706,3 +1706,44 @@
   Gothic); `.ttf` outlines only (no OTF/CFF, `.ttc`, variable-font instancing); single font
   for all non-ASCII text (no bold/italic synthesis for embedded runs); glyphs missing from
   the chosen font fall back to ASCII `?`; no shaping/ligatures (adequate for Korean/Latin).
+
+
+## 2026-12-28 ? Build 45 (v0.1.45): STEP (AP214) 3D board assembly export
+
+- **Version:** `0.1.45` (build 45).
+- **Summary:**
+  - New `seda-export/src/step.rs`: ISO-10303-21 AP214 (`AUTOMOTIVE_DESIGN`) writer emitting
+    closed planar B-rep solids (`MANIFOLD_SOLID_BREP` -> `CLOSED_SHELL` -> `ADVANCED_FACE`
+    with `PLANE` surface, `FACE_OUTER_BOUND`/`FACE_BOUND`, `EDGE_LOOP`, `ORIENTED_EDGE`,
+    `EDGE_CURVE` + `LINE` + `VECTOR` + `VERTEX_POINT`) in mm (`SI_UNIT(.MILLI.,.METRE.)`).
+    Board top at z = 0, substrate z = -thickness..0; product structure, shape representation,
+    per-solid `COLOUR_RGB` styles via `MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION`
+    / `STYLED_ITEM`. Deterministic entity order; header timestamp current UTC.
+  - `image.rs` refactor: shared `MeshSink` trait + `mesh_oriented_box` / `mesh_cylinder` +
+    generic `render_component_body` so the 3D PNG preview and STEP export use identical
+    procedural component geometry; `load_mesh_triangles`, `resolve_model_path`,
+    `fallback_body_box` exposed crate-internally.
+  - Board solid: outline polygon (fallback bounding box when absent/degenerate, CW normalized),
+    top/bottom faces with cutout inner loops, straight side and cutout walls.
+  - Components: external STL/OBJ models (triangles welded at 1 micron, split into connected
+    components, edge-manifold + orientability check, BFS orientation fix, signed-volume
+    outward flip; open/non-manifold components skipped with a warning), library procedural
+    bodies (same as preview), or pad-extent fallback boxes; `board_only` skips components.
+  - CLI `board step --out FILE.step [--board-only]`; MCP `seda_render` target `step`.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-export/src/step.rs` (new), `crates/seda-export/src/image.rs`,
+  `crates/seda-export/src/lib.rs`, `crates/seda-export/tests/export.rs`,
+  `crates/seda-cli/src/main.rs`, `crates/seda-cli/src/mcp.rs`,
+  `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 94 tests pass (3 new STEP export tests with an independent STEP
+    parser validating every reference and closed-shell edge pairing; CLI and MCP `step`
+    target assertions).
+  - Manual: AF1400X merged import board -> 136 solids (1 PCB + 135 boxes), 31,217 entities,
+    1,626 faces, 1.3 MB, 0 bad edges, 0 missing refs; small blinky-like project -> PCB + R1
+    chip (body + 2 caps) with 0 bad edges.
+- **Known limitations:** planar B-rep only (no curved surfaces; cylinders are 12-20 sided
+  prisms); no assembly hierarchy (flat list of solids in one product); no boolean union of
+  overlapping sub-parts; no copper tracks/pads/vias/zones, silkscreen, solder mask, 3D text
+  or keepout cutouts; external STL/OBJ must be closed 2-manifold; non-ASCII dropped from STEP
+  names; straight cutout walls; STEP import not implemented in this build.

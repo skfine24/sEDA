@@ -525,6 +525,27 @@ fn full_headless_workflow_from_schematic_to_gerber() {
     let (code, r, _) = run(Some(&project), &["board", "placement-pdf", "--out", project.join("out").join("pl.pdf").to_str().unwrap()]);
     assert_eq!(code, 0, "{r}");
 
+    // STEP 3D assembly export (AP214 planar B-rep solids) + board-only variant.
+    let step_out = project.join("out").join("board.step");
+    let (code, r, _) = run(Some(&project), &["board", "step", "--out", step_out.to_str().unwrap()]);
+    assert_eq!(code, 0, "{r}");
+    assert_eq!(r["ok"], true);
+    let solids_n = r["solids"].as_u64().unwrap();
+    assert!(solids_n >= 2, "expected board + component solids: {r}");
+    assert_eq!(r["components"].as_u64().unwrap(), solids_n - 1);
+    let step_text = std::fs::read_to_string(&step_out).unwrap();
+    assert!(step_text.starts_with("ISO-10303-21;"));
+    assert!(step_text.contains("FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));"));
+    assert_eq!(step_text.matches("MANIFOLD_SOLID_BREP(").count() as u64, solids_n);
+    assert!(step_text.trim_end().ends_with("END-ISO-10303-21;"));
+    let step_only = project.join("out").join("board_only.step");
+    let (code, r, _) = run(Some(&project), &["board", "step", "--board-only", "--out", step_only.to_str().unwrap()]);
+    assert_eq!(code, 0, "{r}");
+    assert_eq!(r["solids"], 1);
+    assert_eq!(r["components"], 0);
+    let only_text = std::fs::read_to_string(&step_only).unwrap();
+    assert_eq!(only_text.matches("MANIFOLD_SOLID_BREP(").count(), 1);
+
     // 2D and 3D PCB PNG images
     for view in ["2d", "3d"] {
         let out = project.join("out").join(format!("board_{view}.png"));
@@ -700,6 +721,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         json!({"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"seda_board_netclass","arguments":{"project": project_s}}}),
         json!({"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"seda_board_netclass","arguments":{"project": project_s, "action": "set", "name": "POWER", "width": 0.5, "clearance": 0.3, "nets": "VCC, GND"}}}),
         json!({"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"seda_board_netclass","arguments":{"project": project_s, "action": "remove", "name": "POWER"}}}),
+        json!({"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"name":"seda_render","arguments":{"project": project_s, "target": "step"}}}),
     ];
     for req in &requests {
         writeln!(stdin, "{req}").unwrap();
@@ -715,7 +737,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     }
     let status = child.wait().unwrap();
     assert!(status.success());
-    assert_eq!(responses.len(), 22, "notification must not get a response");
+    assert_eq!(responses.len(), 23, "notification must not get a response");
     assert_eq!(responses[0]["result"]["serverInfo"]["name"], "seda");
     let tools = responses[1]["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
@@ -848,6 +870,17 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     assert!(set_out["saved"].as_str().is_some());
     assert_eq!(responses[21]["result"]["isError"], false, "{:?}", responses[21]);
     assert_eq!(responses[21]["result"]["structuredContent"]["output"]["removed"], "POWER");
+    // STEP render target via MCP (default out path <project>/out/step.step).
+    assert_eq!(responses[22]["result"]["isError"], false, "{:?}", responses[22]);
+    let step_out = &responses[22]["result"]["structuredContent"]["output"];
+    assert_eq!(step_out["target"], "step");
+    assert!(step_out["bytes"].as_u64().unwrap() > 1000);
+    let step_path = step_out["out"].as_str().unwrap();
+    assert!(step_path.ends_with("step.step"), "{step_path}");
+    let step_text = std::fs::read_to_string(step_path).unwrap();
+    assert!(step_text.starts_with("ISO-10303-21;"));
+    assert!(step_text.contains("MANIFOLD_SOLID_BREP("));
+    assert!(step_text.contains("END-ISO-10303-21;"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

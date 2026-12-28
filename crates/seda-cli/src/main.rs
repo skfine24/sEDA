@@ -31,8 +31,8 @@ use seda_cad::{
 };
 use seda_core::{PartDef, Project};
 use seda_export::{
-    board_png_2d, board_png_3d_with_base, bom_to_xlsx, placement_pdf, pos_to_csv, schematic_pdf,
-    deflated_zip,
+    board_png_2d, board_png_3d_with_base, board_step, bom_to_xlsx, deflated_zip, placement_pdf,
+    pos_to_csv, schematic_pdf,
 };
 use seda_gerber::{export_gerber_with_options, GerberOptions};
 use seda_kicad::{write_kicad_pcb, write_kicad_pro};
@@ -508,6 +508,14 @@ enum BoardCmd {
     PlacementPdf {
         #[arg(long)]
         out: PathBuf,
+    },
+    /// Export the 3D board assembly (board substrate + component bodies) as STEP (AP214).
+    Step {
+        #[arg(long)]
+        out: PathBuf,
+        /// Export only the board substrate (skip component bodies).
+        #[arg(long)]
+        board_only: bool,
     },
 }
 
@@ -2093,6 +2101,20 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             let bytes = placement_pdf(&ctx.project, &library)?;
             write_bytes_file(&out, &bytes)?;
             print_json(&json!({"ok": true, "out": out, "paper": "A4 landscape", "bytes": bytes.len()}))?;
+            return Ok(0);
+        }
+        BoardCmd::Step { out, board_only } => {
+            let report = board_step(&ctx.project, &library, Some(ctx.dir.as_path()), board_only);
+            write_bytes_file(&out, report.step.as_bytes())?;
+            print_json(&json!({
+                "ok": true,
+                "out": out,
+                "format": "STEP AP214 (ISO-10303-21)",
+                "bytes": report.step.len(),
+                "solids": report.solids,
+                "components": report.components,
+                "warnings": report.warnings,
+            }))?;
             return Ok(0);
         }
     }

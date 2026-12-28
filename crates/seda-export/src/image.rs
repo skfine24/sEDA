@@ -409,10 +409,10 @@ fn fb_center_x(b: &[f64; 4]) -> f64 {
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy)]
-struct Vec3 {
-    x: f32,
-    y: f32,
-    z: f32,
+pub(crate) struct Vec3 {
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) z: f32,
 }
 
 fn sub(a: Vec3, b: Vec3) -> Vec3 {
@@ -466,7 +466,7 @@ fn parse_hex_color(s: &str, default: [u8; 3]) -> [u8; 3] {
 }
 
 /// Load an ASCII/binary STL or OBJ mesh (units mm, footprint-local coordinates).
-fn load_mesh_triangles(path: &Path) -> Result<Vec<[Vec3; 3]>, String> {
+pub(crate) fn load_mesh_triangles(path: &Path) -> Result<Vec<[Vec3; 3]>, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("cannot read model {}: {e}", path.display()))?;
     let is_stl_binary = if bytes.len() >= 84 {
         let count = u32::from_le_bytes(bytes[80..84].try_into().unwrap()) as usize;
@@ -573,6 +573,99 @@ fn load_mesh_triangles(path: &Path) -> Result<Vec<[Vec3; 3]>, String> {
     Ok(tris)
 }
 
+/// Color-carrying triangle sink shared by the 3D preview renderer (`Scene`, which
+/// flat-shades triangles) and the STEP exporter (which keeps unshaded solid colors).
+pub(crate) trait MeshSink {
+    fn tri(&mut self, p: [[f32; 3]; 3], color: [u8; 3]);
+    fn quad(&mut self, p: [[f32; 3]; 4], color: [u8; 3]) {
+        self.tri([p[0], p[1], p[2]], color);
+        self.tri([p[0], p[2], p[3]], color);
+    }
+}
+
+impl MeshSink for Scene {
+    fn tri(&mut self, p: [[f32; 3]; 3], base: [u8; 3]) {
+        let pv = p.map(|q| Vec3 { x: q[0], y: q[1], z: q[2] });
+        let n = normalize(cross(sub(pv[1], pv[0]), sub(pv[2], pv[0])));
+        let light = normalize(Vec3 { x: 0.35, y: -0.45, z: 0.82 });
+        let b = 0.55 + 0.45 * dot(n, light).abs();
+        let shade = |c: u8| ((c as f32 * b).clamp(0.0, 255.0)) as u8;
+        self.tris.push(Tri {
+            p: pv,
+            color: [shade(base[0]), shade(base[1]), shade(base[2])],
+        });
+    }
+}
+
+/// Oriented box in footprint-local coordinates: centre `(cx, cy)` and
+/// rotation `rot_deg` (same convention as footprint rotation).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn mesh_oriented_box<S: MeshSink + ?Sized>(
+    sink: &mut S,
+    cx: f32,
+    cy: f32,
+    w: f32,
+    l: f32,
+    rot_deg: f32,
+    z0: f32,
+    z1: f32,
+    top: [u8; 3],
+    side: [u8; 3],
+) {
+    let hw = w / 2.0;
+    let hl = l / 2.0;
+    let corner = |lx: f32, ly: f32, z: f32| -> [f32; 3] {
+        let r = rotate_ccw(Point2::new(lx as f64, ly as f64), rot_deg as f64);
+        [cx + r.x as f32, cy + r.y as f32, z]
+    };
+    let p000 = corner(-hw, -hl, z0);
+    let p100 = corner(hw, -hl, z0);
+    let p110 = corner(hw, hl, z0);
+    let p010 = corner(-hw, hl, z0);
+    let p001 = corner(-hw, -hl, z1);
+    let p101 = corner(hw, -hl, z1);
+    let p111 = corner(hw, hl, z1);
+    let p011 = corner(-hw, hl, z1);
+    sink.quad([p001, p101, p111, p011], top);
+    sink.quad([p000, p010, p110, p100], side);
+    sink.quad([p000, p100, p101, p001], side);
+    sink.quad([p100, p110, p111, p101], side);
+    sink.quad([p110, p010, p011, p111], side);
+    sink.quad([p010, p000, p001, p011], side);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn mesh_cylinder<S: MeshSink + ?Sized>(
+    sink: &mut S,
+    cx: f32,
+    cy: f32,
+    radius: f32,
+    z0: f32,
+    z1: f32,
+    color: [u8; 3],
+    segments: usize,
+) {
+    let n = segments.max(8);
+    let ring = |z: f32| -> Vec<[f32; 3]> {
+        (0..n)
+            .map(|i| {
+                let a = i as f32 * std::f32::consts::TAU / n as f32;
+                [cx + radius * a.cos(), cy + radius * a.sin(), z]
+            })
+            .collect()
+    };
+    let ring_top = ring(z1);
+    let ring_bot = ring(z0);
+    let top_center = [cx, cy, z1];
+    let bot_center = [cx, cy, z0];
+    for i in 0..n {
+        let j = (i + 1) % n;
+        sink.quad([ring_bot[i], ring_bot[j], ring_top[j], ring_top[i]], color);
+        sink.tri([top_center, ring_top[i], ring_top[j]], color);
+        sink.tri([bot_center, ring_bot[j], ring_bot[i]], color);
+    }
+}
+
 impl Scene {
     fn add_quad(&mut self, p: [Vec3; 4], base: [u8; 3]) {
         // Face normal for flat shading.
@@ -630,77 +723,6 @@ impl Scene {
             p,
             color: [shade(base[0]), shade(base[1]), shade(base[2])],
         });
-    }
-
-    /// Oriented box in footprint-local coordinates: centre `(cx, cy)` and
-    /// rotation `rot_deg` (same convention as footprint rotation).
-    #[allow(clippy::too_many_arguments)]
-    fn add_oriented_box(
-        &mut self,
-        cx: f32,
-        cy: f32,
-        w: f32,
-        l: f32,
-        rot_deg: f32,
-        z0: f32,
-        z1: f32,
-        top: [u8; 3],
-        side: [u8; 3],
-    ) {
-        let hw = w / 2.0;
-        let hl = l / 2.0;
-        let corner = |lx: f32, ly: f32, z: f32| -> Vec3 {
-            let r = rotate_ccw(Point2::new(lx as f64, ly as f64), rot_deg as f64);
-            Vec3 { x: cx + r.x as f32, y: cy + r.y as f32, z }
-        };
-        let p000 = corner(-hw, -hl, z0);
-        let p100 = corner(hw, -hl, z0);
-        let p110 = corner(hw, hl, z0);
-        let p010 = corner(-hw, hl, z0);
-        let p001 = corner(-hw, -hl, z1);
-        let p101 = corner(hw, -hl, z1);
-        let p111 = corner(hw, hl, z1);
-        let p011 = corner(-hw, hl, z1);
-        self.add_quad([p001, p101, p111, p011], top);
-        self.add_quad([p000, p010, p110, p100], side);
-        self.add_quad([p000, p100, p101, p001], side);
-        self.add_quad([p100, p110, p111, p101], side);
-        self.add_quad([p110, p010, p011, p111], side);
-        self.add_quad([p010, p000, p001, p011], side);
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn add_cylinder(
-        &mut self,
-        cx: f32,
-        cy: f32,
-        radius: f32,
-        z0: f32,
-        z1: f32,
-        color: [u8; 3],
-        segments: usize,
-    ) {
-        let n = segments.max(8);
-        let ring_top: Vec<Vec3> = (0..n)
-            .map(|i| {
-                let a = i as f32 * std::f32::consts::TAU / n as f32;
-                Vec3 { x: cx + radius * a.cos(), y: cy + radius * a.sin(), z: z1 }
-            })
-            .collect();
-        let ring_bot: Vec<Vec3> = (0..n)
-            .map(|i| {
-                let a = i as f32 * std::f32::consts::TAU / n as f32;
-                Vec3 { x: cx + radius * a.cos(), y: cy + radius * a.sin(), z: z0 }
-            })
-            .collect();
-        let top_center = Vec3 { x: cx, y: cy, z: z1 };
-        let bot_center = Vec3 { x: cx, y: cy, z: z0 };
-        for i in 0..n {
-            let j = (i + 1) % n;
-            self.add_quad([ring_bot[i], ring_bot[j], ring_top[j], ring_top[i]], color);
-            self.add_shaded_triangle([top_center, ring_top[i], ring_top[j]], color);
-            self.add_shaded_triangle([bot_center, ring_bot[j], ring_bot[i]], color);
-        }
     }
 
     fn add_board_outline(&mut self, outline: &[Point2], thickness: f32, top: [u8; 3], side: [u8; 3]) {
@@ -877,7 +899,7 @@ fn circle_pts(cx: f64, cy: f64, r: f64, n: usize) -> Vec<Point2> {
         .collect()
 }
 
-fn resolve_model_path(
+pub(crate) fn resolve_model_path(
     model: &str,
     base_dir: Option<&Path>,
     library: &Library,
@@ -906,7 +928,11 @@ fn resolve_model_path(
     None
 }
 
-fn render_component_body(scene: &mut Scene, fp: &seda_core::BoardFootprint, body: &Body3dDef) {
+pub(crate) fn render_component_body<S: MeshSink + ?Sized>(
+    sink: &mut S,
+    fp: &seda_core::BoardFootprint,
+    body: &Body3dDef,
+) {
     let w = body.size_mm[0].max(0.2) as f32;
     let l = body.size_mm[1].max(0.2) as f32;
     let h = body.size_mm[2].max(0.1) as f32;
@@ -921,7 +947,7 @@ fn render_component_body(scene: &mut Scene, fp: &seda_core::BoardFootprint, body
             let default_color = if body.kind == BodyKind3d::Led { [240, 232, 170] } else { [48, 53, 63] };
             let color = body.color.as_deref().map(|c| parse_hex_color(c, default_color)).unwrap_or(default_color);
             let side = [(color[0] as f32 * 0.7) as u8, (color[1] as f32 * 0.7) as u8, (color[2] as f32 * 0.7) as u8];
-            scene.add_oriented_box(cx, cy, w, l, rot, 0.0, h, color, side);
+            mesh_oriented_box(sink, cx, cy, w, l, rot, 0.0, h, color, side);
             // SMD end terminals (metallic caps), slightly proud of the body.
             let cap_w = (w * 0.16).clamp(0.14, 0.45);
             for sign in [-1.0f32, 1.0] {
@@ -930,25 +956,25 @@ fn render_component_body(scene: &mut Scene, fp: &seda_core::BoardFootprint, body
                 let wc = rotate_ccw(Point2::new(lx as f64, ly as f64), fp.rotation);
                 let tx = fp.x as f32 + wc.x as f32;
                 let ty = fp.y as f32 + wc.y as f32;
-                scene.add_oriented_box(tx, ty, cap_w + 0.05, l * 1.04, rot, 0.0, h * 0.94, silver, [140, 146, 154]);
+                mesh_oriented_box(sink, tx, ty, cap_w + 0.05, l * 1.04, rot, 0.0, h * 0.94, silver, [140, 146, 154]);
             }
             if body.kind == BodyKind3d::Led {
                 // Raised lens dome approximation: a smaller bright top plate.
                 let lens = [(color[0] as f32 * 1.05).min(255.0) as u8, (color[1] as f32 * 1.05).min(255.0) as u8, (color[2] as f32 * 1.05).min(255.0) as u8];
-                scene.add_oriented_box(cx, cy, w * 0.62, l * 0.62, rot, h, h + 0.08, lens, lens);
+                mesh_oriented_box(sink, cx, cy, w * 0.62, l * 0.62, rot, h, h + 0.08, lens, lens);
             }
         }
         BodyKind3d::Ic => {
             let color = body.color.as_deref().map(|c| parse_hex_color(c, [35, 39, 45])).unwrap_or([35, 39, 45]);
             let side = [24u8, 27, 32];
-            scene.add_oriented_box(cx, cy, w, l, rot, 0.0, h, color, side);
+            mesh_oriented_box(sink, cx, cy, w, l, rot, 0.0, h, color, side);
             // Gull-wing / lead pads raised slightly as solder/lead metal.
             for pad in &fp.pads {
                 if !pad.smd || !pad.layers.contains(&0) {
                     continue;
                 }
                 let pc = fp.pad_world_center(pad);
-                scene.add_oriented_box(
+                mesh_oriented_box(sink, 
                     pc.x as f32,
                     pc.y as f32,
                     (pad.width + 0.04) as f32,
@@ -966,19 +992,19 @@ fn render_component_body(scene: &mut Scene, fp: &seda_core::BoardFootprint, body
                 let pc = fp.pad_world_center(pad);
                 let dx = (pc.x as f32 - cx) * 0.72;
                 let dy = (pc.y as f32 - cy) * 0.72;
-                scene.add_cylinder(cx + dx, cy + dy, (w.min(l) * 0.055).max(0.08), h, h + 0.015, [22, 24, 28], 10);
+                mesh_cylinder(sink, cx + dx, cy + dy, (w.min(l) * 0.055).max(0.08), h, h + 0.015, [22, 24, 28], 10);
             }
         }
         BodyKind3d::Header => {
             let color = body.color.as_deref().map(|c| parse_hex_color(c, [32, 35, 42])).unwrap_or([32, 35, 42]);
             let side = [20u8, 22, 27];
-            scene.add_oriented_box(cx, cy, w, l, rot, 0.0, h, color, side);
+            mesh_oriented_box(sink, cx, cy, w, l, rot, 0.0, h, color, side);
             for pad in &fp.pads {
                 if pad.smd {
                     continue;
                 }
                 let pc = fp.pad_world_center(pad);
-                scene.add_oriented_box(
+                mesh_oriented_box(sink, 
                     pc.x as f32,
                     pc.y as f32,
                     0.64,
@@ -994,11 +1020,11 @@ fn render_component_body(scene: &mut Scene, fp: &seda_core::BoardFootprint, body
         BodyKind3d::Usbc => {
             let color = body.color.as_deref().map(|c| parse_hex_color(c, [184, 188, 196])).unwrap_or([184, 188, 196]);
             let side = [130u8, 134, 142];
-            scene.add_oriented_box(cx, cy, w, l, rot, 0.0, h, color, side);
+            mesh_oriented_box(sink, cx, cy, w, l, rot, 0.0, h, color, side);
             // Dark connector opening slot on the top face.
             let slot_y = body.offset_mm[1] as f32 + l * 0.08;
             let sc = rotate_ccw(Point2::new(body.offset_mm[0] as f64, slot_y as f64), fp.rotation);
-            scene.add_oriented_box(
+            mesh_oriented_box(sink, 
                 fp.x as f32 + sc.x as f32,
                 fp.y as f32 + sc.y as f32,
                 w * 0.82,
@@ -1012,15 +1038,50 @@ fn render_component_body(scene: &mut Scene, fp: &seda_core::BoardFootprint, body
         }
         BodyKind3d::Cylinder => {
             let color = body.color.as_deref().map(|c| parse_hex_color(c, [70, 78, 90])).unwrap_or([70, 78, 90]);
-            scene.add_cylinder(cx, cy, w / 2.0, 0.0, h, color, 18);
-            scene.add_oriented_box(cx, cy, w * 0.35, l * 0.28, rot, h, h + 0.05, [200, 204, 210], [150, 154, 160]);
+            mesh_cylinder(sink, cx, cy, w / 2.0, 0.0, h, color, 18);
+            mesh_oriented_box(sink, cx, cy, w * 0.35, l * 0.28, rot, h, h + 0.05, [200, 204, 210], [150, 154, 160]);
         }
         BodyKind3d::Box => {
             let color = body.color.as_deref().map(|c| parse_hex_color(c, [92, 98, 110])).unwrap_or([92, 98, 110]);
             let side = [(color[0] as f32 * 0.58) as u8, (color[1] as f32 * 0.58) as u8, (color[2] as f32 * 0.58) as u8];
-            scene.add_oriented_box(cx, cy, w, l, rot, 0.0, h, color, side);
+            mesh_oriented_box(sink, cx, cy, w, l, rot, 0.0, h, color, side);
         }
     }
+}
+
+/// Pad-extent fallback body box for footprints without a 3D body or external
+/// model: returns `(x0, y0, x1, y1, height_mm)` in board coordinates.
+pub(crate) fn fallback_body_box(fp: &seda_core::BoardFootprint) -> Option<(f32, f32, f32, f32, f32)> {
+    let mut bminx = f64::INFINITY;
+    let mut bminy = f64::INFINITY;
+    let mut bmaxx = f64::NEG_INFINITY;
+    let mut bmaxy = f64::NEG_INFINITY;
+    for pad in &fp.pads {
+        if pad.layers.is_empty() {
+            continue;
+        }
+        for p in fp.pad_world_polygon(pad) {
+            bminx = bminx.min(p.x);
+            bminy = bminy.min(p.y);
+            bmaxx = bmaxx.max(p.x);
+            bmaxy = bmaxy.max(p.y);
+        }
+    }
+    let (bx0, by0, bx1, by1) = if bminx.is_finite() {
+        let ex = 0.12;
+        (
+            (bminx - ex) as f32,
+            (bminy - ex) as f32,
+            (bmaxx + ex) as f32,
+            (bmaxy + ex) as f32,
+        )
+    } else {
+        let cy = fp.courtyard_world();
+        let cbb = polygon_bbox(&cy)?;
+        (cbb[0] as f32, cbb[1] as f32, cbb[2] as f32, cbb[3] as f32)
+    };
+    let h = if fp.height_mm > 0.15 { fp.height_mm as f32 } else { 1.2 };
+    Some((bx0, by0, bx1, by1, h))
 }
 
 fn build_scene(project: &Project, library: &Library, base_dir: Option<&Path>) -> Scene {
@@ -1122,37 +1183,9 @@ fn build_scene(project: &Project, library: &Library, base_dir: Option<&Path>) ->
             continue;
         }
         // Fallback: pad-extent box.
-        let mut bminx = f64::INFINITY;
-        let mut bminy = f64::INFINITY;
-        let mut bmaxx = f64::NEG_INFINITY;
-        let mut bmaxy = f64::NEG_INFINITY;
-        for pad in &fp.pads {
-            if pad.layers.is_empty() {
-                continue;
-            }
-            for p in fp.pad_world_polygon(pad) {
-                bminx = bminx.min(p.x);
-                bminy = bminy.min(p.y);
-                bmaxx = bmaxx.max(p.x);
-                bmaxy = bmaxy.max(p.y);
-            }
-        }
-        let (bx0, by0, bx1, by1) = if bminx.is_finite() {
-            let ex = 0.12;
-            (
-                (bminx - ex) as f32,
-                (bminy - ex) as f32,
-                (bmaxx + ex) as f32,
-                (bmaxy + ex) as f32,
-            )
-        } else {
-            let cy = fp.courtyard_world();
-            let Some(cbb) = polygon_bbox(&cy) else {
-                continue;
-            };
-            (cbb[0] as f32, cbb[1] as f32, cbb[2] as f32, cbb[3] as f32)
+        let Some((bx0, by0, bx1, by1, h)) = fallback_body_box(fp) else {
+            continue;
         };
-        let h = if fp.height_mm > 0.15 { fp.height_mm as f32 } else { 1.2 };
         let top = if fp.side == Side::Top { [92, 98, 110] } else { [62, 68, 80] };
         scene.add_box(bx0, by0, bx1, by1, 0.0, h, top, [46, 51, 61]);
     }

@@ -1,8 +1,8 @@
 use seda_cad::{add_track, add_via, move_footprint, set_outline_rect, sync_board};
 use seda_core::{LabelKind, NetLabel, Point2, Project, SchSymbol};
 use seda_export::{
-    board_png_2d, board_png_3d, board_png_3d_with_base, bom_to_xlsx, placement_pdf, pos_to_csv,
-    schematic_pdf,
+    board_png_2d, board_png_3d, board_png_3d_with_base, board_step, bom_to_xlsx, placement_pdf,
+    pos_to_csv, schematic_pdf,
 };
 use seda_library::Library;
 use seda_bom::{build_bom, BomOptions};
@@ -238,5 +238,309 @@ fn external_stl_and_obj_models_render_in_3d_preview() {
     assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
     assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), 320);
     assert!(png.len() > 1000);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+
+// ---------------------------------------------------------------------------
+// STEP export
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+struct StepSolidInfo {
+    name: String,
+    faces: usize,
+    edges: usize,
+    verts: usize,
+    bad_edges: usize,
+    bbox: [f64; 6],
+}
+
+fn step_refs(s: &str) -> Vec<usize> {
+    let b = s.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'#' {
+            let mut j = i + 1;
+            while j < b.len() && b[j].is_ascii_digit() {
+                j += 1;
+            }
+            if j > i + 1 {
+                if let Ok(v) = s[i + 1..j].parse::<usize>() {
+                    out.push(v);
+                }
+            }
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+fn step_paren_refs(body: &str) -> Vec<usize> {
+    let Some(i) = body.find("'',(") else {
+        return Vec::new();
+    };
+    let rest = &body[i + 4..];
+    let end = rest.find(')').unwrap_or(rest.len());
+    step_refs(&rest[..end])
+}
+
+fn step_point_xyz(body: &str) -> Option<[f64; 3]> {
+    let i = body.find("',(")? + 3;
+    let rest = &body[i..];
+    let end = rest.find(')')?;
+    let nums: Vec<f64> = rest[..end]
+        .split(',')
+        .filter_map(|t| t.trim().parse::<f64>().ok())
+        .collect();
+    if nums.len() == 3 {
+        Some([nums[0], nums[1], nums[2]])
+    } else {
+        None
+    }
+}
+
+/// Parse the STEP DATA section, check every `#id` reference resolves, and verify
+/// that every `MANIFOLD_SOLID_BREP` closed shell uses each undirected edge
+/// exactly twice in opposite directions (closed, consistently oriented).
+fn validate_step(text: &str) -> (usize, Vec<StepSolidInfo>, Vec<usize>) {
+    let data = text
+        .split("DATA;\n")
+        .nth(1)
+        .expect("DATA section")
+        .split("\nENDSEC;")
+        .next()
+        .expect("DATA end");
+    let mut ents: std::collections::BTreeMap<usize, String> = std::collections::BTreeMap::new();
+    for line in data.lines() {
+        let line = line.trim();
+        let Some(rest) = line.strip_prefix('#') else { continue };
+        let Some((id, body)) = rest.split_once(" = ") else { continue };
+        let id: usize = id.parse().expect("entity id");
+        let body = body.strip_suffix(';').expect("entity terminator");
+        assert!(ents.insert(id, body.to_string()).is_none(), "duplicate entity #{id}");
+    }
+    let mut missing: Vec<usize> = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for body in ents.values() {
+        for r in step_refs(body) {
+            if !ents.contains_key(&r) && seen.insert(r) {
+                missing.push(r);
+            }
+        }
+    }
+    let mut verts: std::collections::BTreeMap<usize, [f64; 3]> = std::collections::BTreeMap::new();
+    let mut edges: std::collections::BTreeMap<usize, (usize, usize)> = std::collections::BTreeMap::new();
+    for (id, body) in &ents {
+        if body.starts_with("VERTEX_POINT(") {
+            let p = step_refs(body)[0];
+            verts.insert(*id, step_point_xyz(&ents[&p]).expect("vertex point"));
+        } else if body.starts_with("EDGE_CURVE(") {
+            let r = step_refs(body);
+            edges.insert(*id, (r[0], r[1]));
+        }
+    }
+    let mut solids: Vec<StepSolidInfo> = Vec::new();
+    for (_, body) in &ents {
+        if !body.starts_with("MANIFOLD_SOLID_BREP(") {
+            continue;
+        }
+        let name = body.split('\'').nth(1).unwrap_or("").to_string();
+        let shell = step_refs(body)[0];
+        let flist = step_refs(&ents[&shell]);
+        let mut use_count: std::collections::BTreeMap<(usize, usize), usize> = std::collections::BTreeMap::new();
+        let mut dir_count: std::collections::BTreeMap<(usize, usize), i32> = std::collections::BTreeMap::new();
+        let mut shell_edges: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
+        for f in &flist {
+            let fb = &ents[f];
+            assert!(fb.starts_with("ADVANCED_FACE("), "unexpected face entity: {fb}");
+            for b in step_paren_refs(fb) {
+                let lp = step_refs(&ents[&b])[0];
+                for oe in step_refs(&ents[&lp]) {
+                    let ob = &ents[&oe];
+                    assert!(ob.starts_with("ORIENTED_EDGE("), "unexpected loop member: {ob}");
+                    let ec = step_refs(ob)[0];
+                    let forward = ob.ends_with(".T.)");
+                    let (v1, v2) = edges[&ec];
+                    let (a, b) = if forward { (v1, v2) } else { (v2, v1) };
+                    let key = (a.min(b), a.max(b));
+                    *use_count.entry(key).or_insert(0) += 1;
+                    *dir_count.entry(key).or_insert(0) += if a < b { 1 } else { -1 };
+                    shell_edges.insert(ec);
+                }
+            }
+        }
+        let bad_edges = use_count
+            .iter()
+            .filter(|(k, c)| **c != 2 || dir_count.get(k).copied().unwrap_or(0) != 0)
+            .count();
+        let mut vs = std::collections::BTreeSet::new();
+        for ec in &shell_edges {
+            let (a, b) = edges[ec];
+            vs.insert(a);
+            vs.insert(b);
+        }
+        let mut bb = [
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+        ];
+        for v in &vs {
+            let p = verts[v];
+            for k in 0..3 {
+                bb[k] = bb[k].min(p[k]);
+                bb[k + 3] = bb[k + 3].max(p[k]);
+            }
+        }
+        solids.push(StepSolidInfo {
+            name,
+            faces: flist.len(),
+            edges: shell_edges.len(),
+            verts: vs.len(),
+            bad_edges,
+            bbox: bb,
+        });
+    }
+    (ents.len(), solids, missing)
+}
+
+fn approx(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-4
+}
+
+#[test]
+fn step_export_board_and_components_is_closed_brep_with_colors() {
+    let (lib, project) = fixture();
+    let out = board_step(&project, &lib, None, false);
+    assert!(out.step.starts_with("ISO-10303-21;\nHEADER;"), "{}", &out.step[..80.min(out.step.len())]);
+    assert!(out.step.contains("FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));"));
+    assert!(out.step.contains("SI_UNIT(.MILLI.,.METRE.)"));
+    assert!(out.step.contains("ADVANCED_BREP_SHAPE_REPRESENTATION"));
+    assert!(out.step.contains("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION"));
+    assert!(out.step.trim_end().ends_with("END-ISO-10303-21;"));
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert_eq!(out.solids, out.components + 1);
+    // R1 and C1 are chip bodies (body + 2 metallic end caps = 3 solids each).
+    assert_eq!(out.solids, 1 + 6, "solids: {}", out.solids);
+    assert_eq!(out.components, 6);
+    let (entity_count, solids, missing) = validate_step(&out.step);
+    assert!(missing.is_empty(), "unresolved refs: {missing:?}");
+    assert!(entity_count > 500);
+    assert_eq!(solids.len(), out.solids);
+    assert!(out.step.matches("STYLED_ITEM('color'").count() == out.solids);
+    assert_eq!(out.step.matches("COLOUR_RGB(").count(), out.solids);
+    let board = solids.iter().find(|s| s.name == "PCB").expect("PCB solid");
+    assert_eq!(board.bad_edges, 0);
+    assert_eq!(board.faces, 6, "top, bottom and 4 side walls");
+    assert_eq!(board.edges, 12, "cuboid edge count");
+    assert_eq!(board.verts, 8);
+    assert!(approx(board.bbox[0], 0.0) && approx(board.bbox[1], 0.0));
+    assert!(approx(board.bbox[3], 60.0) && approx(board.bbox[4], 40.0));
+    assert!(approx(board.bbox[2], -1.6) && approx(board.bbox[5], 0.0));
+    for s in solids.iter().filter(|s| s.name != "PCB") {
+        assert_eq!(s.bad_edges, 0, "solid {} not closed", s.name);
+        assert!(s.bbox[2] >= -1e-6, "component {} below board top: {}", s.name, s.bbox[2]);
+        assert!(s.bbox[5] > 0.0, "component {} has no height", s.name);
+    }
+    // R1 body sits at its moved position (10, 10) with the 1.6 x 0.8 x 0.45 mm chip body.
+    let r1 = solids.iter().find(|s| s.name == "R1").expect("R1 body");
+    assert!(approx(r1.bbox[0], 9.2) && approx(r1.bbox[3], 10.8));
+    assert!(approx(r1.bbox[1], 9.6) && approx(r1.bbox[4], 10.4));
+    assert!(approx(r1.bbox[2], 0.0) && approx(r1.bbox[5], 0.45));
+}
+
+#[test]
+fn step_export_board_only_cutouts_and_concave_or_clockwise_outline() {
+    let (lib, mut project) = fixture();
+    project.board.cutouts.push(vec![
+        Point2::new(45.0, 5.0),
+        Point2::new(55.0, 5.0),
+        Point2::new(55.0, 15.0),
+        Point2::new(45.0, 15.0),
+    ]);
+    let out = board_step(&project, &lib, None, true);
+    assert_eq!(out.solids, 1);
+    assert_eq!(out.components, 0);
+    assert_eq!(out.step.matches("MANIFOLD_SOLID_BREP(").count(), 1);
+    assert_eq!(out.step.matches("FACE_BOUND(").count(), 2, "cutout inner loops on top and bottom");
+    let (_, solids, missing) = validate_step(&out.step);
+    assert!(missing.is_empty());
+    let board = &solids[0];
+    assert_eq!(board.bad_edges, 0);
+    // 4 outline walls + 4 cutout walls + top (with 1 hole) + bottom (with 1 hole)
+    assert_eq!(board.faces, 10);
+    assert!(approx(board.bbox[0], 0.0) && approx(board.bbox[3], 60.0));
+    assert!(approx(board.bbox[1], 0.0) && approx(board.bbox[4], 40.0));
+    assert!(approx(board.bbox[2], -1.6) && approx(board.bbox[5], 0.0));
+
+    // Concave L-shaped outline (CCW), then reversed (CW) must produce the same closed solid.
+    let l_shape = vec![
+        Point2::new(0.0, 0.0),
+        Point2::new(60.0, 0.0),
+        Point2::new(60.0, 20.0),
+        Point2::new(30.0, 20.0),
+        Point2::new(30.0, 40.0),
+        Point2::new(0.0, 40.0),
+    ];
+    for outline in [l_shape.clone(), l_shape.iter().rev().copied().collect::<Vec<_>>()] {
+        project.board.outline = outline;
+        project.board.cutouts.clear();
+        let out = board_step(&project, &lib, None, true);
+        let (_, solids, missing) = validate_step(&out.step);
+        assert!(missing.is_empty());
+        let board = &solids[0];
+        assert_eq!(board.bad_edges, 0);
+        assert_eq!(board.faces, 8, "6 side walls + top + bottom");
+        assert_eq!(board.verts, 12);
+        assert!(approx(board.bbox[3], 60.0) && approx(board.bbox[4], 40.0));
+        assert!(approx(board.bbox[2], -1.6) && approx(board.bbox[5], 0.0));
+    }
+}
+
+#[test]
+fn step_export_external_obj_solid_and_open_stl_warning() {
+    let (lib, mut project) = fixture();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("seda-step-models-{}-{stamp}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // Closed OBJ tetrahedron (4 triangles), z in 0..2.
+    std::fs::write(
+        dir.join("tetra.obj"),
+        "v 0 0 0\nv 2 0 0\nv 0 2 0\nv 0 0 2\nf 1 2 3\nf 1 4 2\nf 2 4 3\nf 3 4 1\n",
+    )
+    .unwrap();
+    // Open STL surface (2 triangles) -> skipped with a warning.
+    std::fs::write(
+        dir.join("open.stl"),
+        "solid open\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 2 0 0\nvertex 2 2 0\nendloop\nendfacet\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 2 2 0\nvertex 0 2 0\nendloop\nendfacet\nendsolid open\n",
+    )
+    .unwrap();
+    project.board.footprints[0].model = Some("tetra.obj".into());
+    project.board.footprints[1].model = Some("open.stl".into());
+    let out = board_step(&project, &lib, Some(&dir), false);
+    let (_, solids, missing) = validate_step(&out.step);
+    assert!(missing.is_empty());
+    // Board + tetrahedron (R1); C1's open STL is skipped (no procedural fallback).
+    assert_eq!(out.solids, 2, "warnings: {:?}", out.warnings);
+    assert_eq!(out.components, 1);
+    assert!(out.warnings.iter().any(|w| w.contains("C1") && w.contains("non-closed")), "{:?}", out.warnings);
+    let tetra = solids.iter().find(|s| s.name == "R1").expect("R1 tetrahedron");
+    assert_eq!(tetra.faces, 4);
+    assert_eq!(tetra.edges, 6);
+    assert_eq!(tetra.verts, 4);
+    assert_eq!(tetra.bad_edges, 0);
+    // R1 is placed at (10, 10): OBJ extents 0..2 -> x 10..12, y 10..12, z 0..2.
+    assert!(approx(tetra.bbox[0], 10.0) && approx(tetra.bbox[3], 12.0));
+    assert!(approx(tetra.bbox[1], 10.0) && approx(tetra.bbox[4], 12.0));
+    assert!(approx(tetra.bbox[2], 0.0) && approx(tetra.bbox[5], 2.0));
     let _ = std::fs::remove_dir_all(&dir);
 }

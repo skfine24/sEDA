@@ -20,7 +20,8 @@ use seda_cad::{
 };
 use seda_core::Project;
 use seda_export::{
-    board_png_2d, board_png_3d_with_base, bom_to_xlsx, placement_pdf, pos_to_csv, schematic_pdf,
+    board_png_2d, board_png_3d_with_base, board_step, bom_to_xlsx, placement_pdf, pos_to_csv,
+    schematic_pdf,
 };
 use seda_gerber::{export_gerber_with_options, GerberOptions};
 use seda_library::Library;
@@ -431,10 +432,10 @@ fn tools() -> Value {
         },
         {
             "name": "seda_render",
-            "description": "Render/export drawings, images and placement: pcb (SVG), schematic (SVG), pcb_2d (top-view PNG), pcb_3d (isometric 3D PNG), schematic_pdf (A4 landscape PDF), placement_pdf (A4 landscape component placement drawing + coordinate table PDF), pos_csv (pick-and-place/CPL CSV; format detailed|jlc, smd_only).",
+            "description": "Render/export drawings, images, placement and 3D: pcb (SVG), schematic (SVG), pcb_2d (top-view PNG), pcb_3d (isometric 3D PNG), schematic_pdf (A4 landscape PDF), placement_pdf (A4 landscape component placement drawing + coordinate table PDF), pos_csv (pick-and-place/CPL CSV; format detailed|jlc, smd_only), step (AP214 3D board assembly STEP with closed B-rep solids for the board substrate and component bodies).",
             "inputSchema": schema(json!({
                 "project": project,
-                "target": {"type": "string", "enum": ["pcb", "schematic", "pcb_2d", "pcb_3d", "schematic_pdf", "placement_pdf", "pos_csv"]},
+                "target": {"type": "string", "enum": ["pcb", "schematic", "pcb_2d", "pcb_3d", "schematic_pdf", "placement_pdf", "pos_csv", "step"]},
                 "out": {"type": "string"},
                 "width": {"type": "integer", "description": "PNG width for pcb_2d/pcb_3d (default 1200)"},
                 "height": {"type": "integer", "description": "PNG height for pcb_2d/pcb_3d (default 900)"},
@@ -1200,6 +1201,7 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                 "schematic_pdf" | "placement_pdf" => "pdf",
                 "pcb_2d" | "pcb_3d" => "png",
                 "pos_csv" => "csv",
+                "step" => "step",
                 _ => "svg",
             };
             let out = str_arg(args, "out")
@@ -1234,9 +1236,12 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                     let smd_only = bool_arg(args, "smd_only").unwrap_or(false);
                     pos_to_csv(&ctx.project, &lib, jlc, smd_only).into_bytes()
                 }
+                "step" => board_step(&ctx.project, &lib, Some(ctx.dir.as_path()), false)
+                    .step
+                    .into_bytes(),
                 other => {
                     return Err(format!(
-                        "unknown render target '{other}' (pcb, schematic, pcb_2d, pcb_3d, schematic_pdf, placement_pdf, pos_csv)"
+                        "unknown render target '{other}' (pcb, schematic, pcb_2d, pcb_3d, schematic_pdf, placement_pdf, pos_csv, step)"
                     ))
                 }
             };
