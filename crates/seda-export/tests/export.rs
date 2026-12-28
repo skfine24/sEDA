@@ -101,6 +101,36 @@ fn placement_pdf_has_drawing_and_table_page() {
 }
 
 #[test]
+fn unicode_pdf_embeds_truetype_font_and_maps_text() {
+    if !seda_export::font::unicode_font_available() {
+        return; // No system Unicode TTF on this machine: ASCII fallback only.
+    }
+    let (lib, mut project) = fixture();
+    project.name = "\u{B4DC}\u{B860}FC".into();
+    project.schematic.symbols[0].value = "10k\u{3A9}".into();
+    let pdf = schematic_pdf(&project, &lib).unwrap();
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.starts_with("%PDF-1.4"));
+    assert!(text.contains("/Subtype /Type0"), "Type0 font missing");
+    assert!(text.contains("/Encoding /Identity-H"), "Identity-H missing");
+    assert!(text.contains("/FontFile2"), "embedded font file missing");
+    assert!(text.contains("/ToUnicode"), "ToUnicode CMap missing");
+    assert!(text.contains("/Filter /FlateDecode"), "font stream not deflated");
+    assert!(text.contains("/Title <FEFF"), "non-ASCII title not UTF-16BE");
+    // ASCII-only PDF stays small and does not embed a font.
+    let (lib2, project2) = fixture();
+    let pdf2 = schematic_pdf(&project2, &lib2).unwrap();
+    let text2 = String::from_utf8_lossy(&pdf2);
+    assert!(!text2.contains("/FontFile2"));
+    assert!(!text2.contains("/Type0"));
+    assert!(text2.contains("/Size 8"));
+    // Placement drawing + table also embeds when values/name are non-ASCII.
+    let pdf3 = placement_pdf(&project, &lib).unwrap();
+    let text3 = String::from_utf8_lossy(&pdf3);
+    assert!(text3.contains("/FontFile2") && text3.contains("/Count 2"));
+}
+
+#[test]
 fn bom_xlsx_is_a_stored_zip_with_bom_and_issue_sheets() {
     let (lib, project) = fixture();
     let report = build_bom(&project, &lib, &BomOptions::default());

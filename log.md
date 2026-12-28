@@ -1673,3 +1673,36 @@
   not preview routing before commit; polygon zones cover new zone drawing only ? editing
   existing zone vertices or holes/cutouts in the UI remains future work; UI zone polygons are
   not validated for self-intersection before saving (DRC zone fill reports invalid geometry).
+
+
+## 2026-12-28 ? Build 44 (v0.1.44): Unicode PDF text via embedded TrueType font
+
+- **Version:** `0.1.44` (build 44).
+- **Summary:**
+  - New `seda-export/src/font.rs`: minimal TrueType parser (`head`, `hhea`, `maxp`, `hmtx`,
+    Unicode `cmap` formats 4 and 12; rejects CFF/OTTO and collections), glyph ID lookup,
+    per-glyph advance widths in 1000-unit em, `encode(text)`, system font discovery
+    (`SEDA_PDF_FONT` env override, then Windows/macOS/Linux candidate lists; requires Latin
+    `A` and Korean coverage) cached in a `OnceLock`.
+  - `pdf.rs`: `Canvas::text` routes any non-ASCII string through the embedded font: glyph
+    IDs as hex `<...> Tj` with `/F4`, alignment from real advance widths; ASCII strings keep
+    built-in Helvetica `(..) Tj`.
+  - `PdfDoc::finish` collects glyph use across pages; when any page used the embedded font,
+    adds 5 objects (Type0 font, CIDFontType2 descendant with `/W` widths and
+    `/CIDToGIDMap /Identity`, FontDescriptor, `FontFile2` stream zlib-deflated via
+    `flate2::write::ZlibEncoder`, `ToUnicode` CMap stream) and `/F4` in page resources.
+    Non-ASCII document titles are written as UTF-16BE hex strings.
+  - Static schematic subtitle em dash replaced with ASCII hyphen so ASCII-only PDFs remain
+    font-free; fallback `?` when no suitable font exists.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-export/src/font.rs` (new), `crates/seda-export/src/pdf.rs`,
+  `crates/seda-export/src/lib.rs`, `crates/seda-export/tests/export.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 91 tests pass (new `unicode_pdf_embeds_truetype_font_and_maps_text`
+    and `system_font_parses_and_encodes_when_available`).
+  - Manual: project with Korean name + `10k?` value; PyMuPDF extracted Korean/? text
+    correctly from `out/schematic.pdf` and `out/placement.pdf`; rendered pages confirm glyphs.
+- **Known limitations:** embeds the whole font (no subsetting, ~7 MB per PDF with Malgun
+  Gothic); `.ttf` outlines only (no OTF/CFF, `.ttc`, variable-font instancing); single font
+  for all non-ASCII text (no bold/italic synthesis for embedded runs); glyphs missing from
+  the chosen font fall back to ASCII `?`; no shaping/ligatures (adequate for Korean/Latin).

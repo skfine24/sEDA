@@ -3,6 +3,7 @@
 //! and 2D/3D PCB PNG images. Pure Rust, deterministic, dependency-free at runtime.
 
 pub mod image;
+pub mod font;
 pub mod pdf;
 pub mod pos;
 pub mod xlsx;

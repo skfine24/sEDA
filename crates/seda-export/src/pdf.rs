@@ -1,11 +1,18 @@
 //! Minimal dependency-free PDF writer and A4 landscape drawing generators:
 //! schematic drawing and component placement drawing (plus placement table pages).
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::io::Write as _;
+
+use flate2::write::ZlibEncoder;
+use flate2::Compression;
 
 use seda_cad::{collect_pads, pad_net_map};
 use seda_core::{polygon_bbox, symbol_local_to_sheet, LabelKind, Point2, Project, Side};
 use seda_library::Library;
+
+use crate::font::{self, TrueTypeFont};
 
 pub const A4_LANDSCAPE: (f32, f32) = (841.8898, 595.2756);
 const MARGIN: f32 = 18.0;
@@ -31,45 +38,199 @@ fn pdf_text_escape(s: &str) -> String {
     out
 }
 
+struct Page {
+    content: String,
+    used_embedded: bool,
+    glyphs: BTreeMap<u16, char>,
+}
+
+fn pdf_title_string(title: &str) -> String {
+    if title.chars().all(|c| (c as u32) >= 0x20 && (c as u32) <= 0x7e) {
+        return format!("({})", pdf_text_escape(title));
+    }
+    let mut units: Vec<u16> = vec![0xFEFF];
+    units.extend(title.encode_utf16());
+    let mut hex = String::from("<");
+    for u in units {
+        let _ = write!(hex, "{u:04X}");
+    }
+    hex.push('>');
+    hex
+}
+
+fn deflate_bytes(data: &[u8]) -> Option<Vec<u8>> {
+    let mut enc = ZlibEncoder::new(Vec::new(), Compression::new(6));
+    enc.write_all(data).ok()?;
+    enc.finish().ok()
+}
+
+fn pdf_utf16_hex(ch: char) -> String {
+    let mut buf = [0u16; 2];
+    let units = ch.encode_utf16(&mut buf);
+    let mut out = String::new();
+    for u in units {
+        let _ = write!(out, "{u:04X}");
+    }
+    out
+}
+
+/// Build the five embedded Type0/CIDFontType2 objects (ids 6..=10): Type0 font, descendant
+/// CIDFont, FontDescriptor, FontFile2 stream (deflated) and ToUnicode CMap.
+fn embedded_font_objects(font: &TrueTypeFont, glyphs: &BTreeMap<u16, char>) -> Vec<Vec<u8>> {
+    let unit = 1000.0 / font.units_per_em as f32;
+    let bbox = [
+        (font.bbox[0] as f32 * unit).round() as i32,
+        (font.bbox[1] as f32 * unit).round() as i32,
+        (font.bbox[2] as f32 * unit).round() as i32,
+        (font.bbox[3] as f32 * unit).round() as i32,
+    ];
+    let ascent = (font.ascent as f32 * unit).round() as i32;
+    let descent = (font.descent as f32 * unit).round() as i32;
+    let cap_height = (ascent as f32 * 0.7).round() as i32;
+    let compressed = deflate_bytes(&font.data);
+    let font_file = match &compressed {
+        Some(comp) => {
+            let mut obj: Vec<u8> = Vec::new();
+            obj.extend_from_slice(
+                format!(
+                    "<< /Length {} /Length1 {} /Filter /FlateDecode >>\nstream\n",
+                    comp.len(),
+                    font.data.len()
+                )
+                .as_bytes(),
+            );
+            obj.extend_from_slice(comp);
+            obj.extend_from_slice(b"\nendstream");
+            obj
+        }
+        None => {
+            let mut obj: Vec<u8> = Vec::new();
+            obj.extend_from_slice(
+                format!("<< /Length {} /Length1 {} >>\nstream\n", font.data.len(), font.data.len())
+                    .as_bytes(),
+            );
+            obj.extend_from_slice(&font.data);
+            obj.extend_from_slice(b"\nendstream");
+            obj
+        }
+    };
+    // Widths array W: default width 1000, per used glyph [gid [width]].
+    let mut w = String::from("[");
+    let mut first = true;
+    for gid in glyphs.keys().copied() {
+        if !first {
+            w.push(' ');
+        }
+        first = false;
+        let _ = write!(w, "{} [{}]", gid, font.advance_1000(gid).round() as i32);
+    }
+    w.push(']');
+    let descendant = format!(
+        "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /SEDAEmbedded /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 8 0 R /DW 1000 /W {w} /CIDToGIDMap /Identity >>"
+    );
+    let descriptor = format!(
+        "<< /Type /FontDescriptor /FontName /SEDAEmbedded /Flags 32 /FontBBox [{} {} {} {}] /ItalicAngle 0 /Ascent {ascent} /Descent {descent} /CapHeight {cap_height} /StemV 80 /FontFile2 9 0 R >>",
+        bbox[0], bbox[1], bbox[2], bbox[3]
+    );
+    // ToUnicode CMap (bfchar blocks of at most 100 entries).
+    let mut cmap = String::new();
+    let _ = write!(
+        cmap,
+        "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n"
+    );
+    let entries: Vec<(u16, char)> = glyphs.iter().map(|(g, c)| (*g, *c)).collect();
+    for chunk in entries.chunks(100) {
+        let _ = writeln!(cmap, "{} beginbfchar", chunk.len());
+        for (gid, ch) in chunk {
+            let _ = writeln!(cmap, "<{gid:04X}> <{}>", pdf_utf16_hex(*ch));
+        }
+        cmap.push_str("endbfchar\n");
+    }
+    cmap.push_str("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
+    let cmap_stream = format!(
+        "<< /Length {} >>\nstream\n{}endstream",
+        cmap.len(),
+        cmap
+    );
+    let type0 = "<< /Type /Font /Subtype /Type0 /BaseFont /SEDAEmbedded /Encoding /Identity-H /DescendantFonts [7 0 R] /ToUnicode 10 0 R >>".to_string();
+    vec![
+        type0.into_bytes(),
+        descendant.into_bytes(),
+        descriptor.into_bytes(),
+        font_file,
+        cmap_stream.into_bytes(),
+    ]
+}
+
 struct PdfDoc {
-    pages: Vec<String>,
+    pages: Vec<Page>,
 }
 
 impl PdfDoc {
     fn new() -> Self {
         Self { pages: Vec::new() }
     }
-    fn add_page(&mut self, content: String) {
-        self.pages.push(content);
+    fn add_page(&mut self, c: Canvas) {
+        self.pages.push(Page {
+            content: c.s,
+            used_embedded: c.used_embedded,
+            glyphs: c.glyphs,
+        });
     }
     fn finish(self, title: &str) -> Vec<u8> {
         let mut pages = self.pages;
         if pages.is_empty() {
-            pages.push(String::new());
+            pages.push(Page {
+                content: String::new(),
+                used_embedded: false,
+                glyphs: BTreeMap::new(),
+            });
         }
+        let mut glyphs: BTreeMap<u16, char> = BTreeMap::new();
+        for pg in &pages {
+            if pg.used_embedded {
+                for (g, c) in &pg.glyphs {
+                    glyphs.entry(*g).or_insert(*c);
+                }
+            }
+        }
+        let embedded = !glyphs.is_empty();
+        let font = if embedded { font::system_font() } else { None };
+        let embedded = embedded && font.is_some();
         let n = pages.len();
-        let page_ids: Vec<usize> = (0..n).map(|i| 6 + i * 2).collect();
+        let page_base = if embedded { 11 } else { 6 };
+        let page_ids: Vec<usize> = (0..n).map(|i| page_base + i * 2).collect();
         let kids: String = page_ids
             .iter()
             .map(|id| format!("{id} 0 R"))
             .collect::<Vec<_>>()
             .join(" ");
         let mut objects: Vec<Vec<u8>> = Vec::new();
-        objects.push(format!("<< /Type /Catalog /Pages 2 0 R >>").into_bytes());
+        objects.push("<< /Type /Catalog /Pages 2 0 R >>".as_bytes().to_vec());
         objects.push(format!("<< /Type /Pages /Kids [{kids}] /Count {n} >>").into_bytes());
         objects.push(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".to_vec());
         objects.push(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>".to_vec());
         objects.push(b"<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>".to_vec());
+        if embedded {
+            if let Some(f) = font {
+                objects.extend(embedded_font_objects(&f, &glyphs));
+            }
+        }
+        let font_res = if embedded {
+            "<< /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >> >>"
+        } else {
+            "<< /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >>"
+        };
         for (i, page) in pages.iter().enumerate() {
-            let content_id = 7 + i * 2;
+            let content_id = page_ids[i] + 1;
             let page_obj = format!(
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {:.4} {:.4}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents {content_id} 0 R >>",
-                A4_LANDSCAPE.0, A4_LANDSCAPE.1
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {:.4} {:.4}] /Resources {} /Contents {content_id} 0 R >>",
+                A4_LANDSCAPE.0, A4_LANDSCAPE.1, font_res
             );
             objects.push(page_obj.into_bytes());
             let mut stream = Vec::new();
-            stream.extend_from_slice(format!("<< /Length {} >>\nstream\n", page.len() + 1).as_bytes());
-            stream.extend_from_slice(page.as_bytes());
+            stream.extend_from_slice(format!("<< /Length {} >>\nstream\n", page.content.len() + 1).as_bytes());
+            stream.extend_from_slice(page.content.as_bytes());
             stream.push(b'\n');
             stream.extend_from_slice(b"endstream");
             objects.push(stream);
@@ -90,7 +251,12 @@ impl PdfDoc {
         for off in &offsets {
             let _ = writeln!(xref, "{:010} 00000 n ", off);
         }
-        let _ = writeln!(xref, "trailer\n<< /Size {} /Root 1 0 R /Info << /Title ({}) /Producer (sEDA) >> >>", objects.len() + 1, pdf_text_escape(title));
+        let _ = writeln!(
+            xref,
+            "trailer\n<< /Size {} /Root 1 0 R /Info << /Title {} /Producer (sEDA) >> >>",
+            objects.len() + 1,
+            pdf_title_string(title)
+        );
         let _ = writeln!(xref, "startxref\n{xref_offset}\n%%EOF");
         out.extend_from_slice(xref.as_bytes());
         out
@@ -99,11 +265,17 @@ impl PdfDoc {
 
 struct Canvas {
     s: String,
+    used_embedded: bool,
+    glyphs: BTreeMap<u16, char>,
 }
 
 impl Canvas {
     fn new() -> Self {
-        Self { s: String::new() }
+        Self {
+            s: String::new(),
+            used_embedded: false,
+            glyphs: BTreeMap::new(),
+        }
     }
     fn fill(&mut self, c: Rgb) {
         let _ = writeln!(self.s, "{:.4} {:.4} {:.4} rg", c.0, c.1, c.2);
@@ -175,6 +347,39 @@ impl Canvas {
     fn text(&mut self, x: f32, y: f32, size: f32, font: &str, align: &str, text: &str, c: Rgb) {
         if text.is_empty() {
             return;
+        }
+        let ascii = text.chars().all(|ch| (ch as u32) >= 0x20 && (ch as u32) <= 0x7e);
+        if !ascii {
+            if let Some(ttf) = font::system_font() {
+                if let Some(gids) = ttf.encode(text) {
+                    let width: f32 = gids
+                        .iter()
+                        .map(|(gid, _)| ttf.advance_1000(*gid))
+                        .sum::<f32>()
+                        * size
+                        / 1000.0;
+                    let tx = match align {
+                        "center" => x - width / 2.0,
+                        "right" => x - width,
+                        _ => x,
+                    };
+                    for (gid, ch) in &gids {
+                        self.glyphs.entry(*gid).or_insert(*ch);
+                    }
+                    self.used_embedded = true;
+                    self.fill(c);
+                    let mut hex = String::with_capacity(gids.len() * 4);
+                    for (gid, _) in &gids {
+                        let _ = write!(hex, "{gid:04X}");
+                    }
+                    let _ = writeln!(
+                        self.s,
+                        "BT /F4 {:.2} Tf {:.3} {:.3} Td <{}> Tj ET",
+                        size, tx, y, hex
+                    );
+                    return;
+                }
+            }
         }
         let est_w = text.chars().count() as f32 * size * if font == "F3" { 0.60 } else { 0.52 };
         let tx = match align {
@@ -318,7 +523,7 @@ pub fn schematic_pdf(project: &Project, library: &Library) -> Result<Vec<u8>, St
     draw_frame(
         &mut c,
         "Schematic",
-        "sEDA schematic drawing — A4 landscape",
+        "sEDA schematic drawing - A4 landscape",
         &left,
         &right,
     );
@@ -414,7 +619,7 @@ pub fn schematic_pdf(project: &Project, library: &Library) -> Result<Vec<u8>, St
         c.text(A4_LANDSCAPE.0 / 2.0, A4_LANDSCAPE.1 / 2.0, 12.0, "F1", "center", "Empty schematic", muted);
     }
     let mut doc = PdfDoc::new();
-    doc.add_page(c.s);
+    doc.add_page(c);
     Ok(doc.finish(&format!("{} schematic", project.name)))
 }
 
@@ -561,7 +766,7 @@ pub fn placement_pdf(project: &Project, library: &Library) -> Result<Vec<u8>, St
         top_i, bot_i
     );
     c.text(area[0] + 6.0, area[1] + 4.0, 7.0, "F1", "left", &foot, muted);
-    doc.add_page(c.s);
+    doc.add_page(c);
 
     // Placement coordinate table pages
     let mut rows: Vec<&seda_core::BoardFootprint> = board.footprints.iter().collect();
@@ -616,7 +821,7 @@ pub fn placement_pdf(project: &Project, library: &Library) -> Result<Vec<u8>, St
                 x += widths[ci];
             }
         }
-        doc.add_page(c.s);
+        doc.add_page(c);
     }
     Ok(doc.finish(&format!("{} placement", project.name)))
 }

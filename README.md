@@ -164,6 +164,11 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   exclusions), merged across new assistant replies instead of being replaced, restored on
   reload/project switch, and removed by Dismiss/Apply/Clear chat. Pending proposals survive
   sending further messages.
+- **Unicode PDF text (build 44+)**: schematic and placement PDFs embed a system TrueType
+  font (Type0 / CIDFontType2, `Identity-H`, deflated `FontFile2`, per-glyph `/W`, `ToUnicode`
+  CMap) whenever a drawn string has non-ASCII characters, so Korean/`?` project names, values,
+  labels and table cells render and extract correctly; PDFs whose text is pure ASCII stay
+  font-free and small. `SEDA_PDF_FONT` selects a specific `.ttf` file.
 - **Group rotation + polygon zone drawing (build 43+)**: the PCB tool options add
   **Rotate -90? / Rotate +90?** buttons (shortcuts `[` / `]`) that rotate the single selected
   footprint or the whole Shift+click/box multi-selection around the selection centroid
@@ -174,7 +179,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   double-click (min 3 points), Esc cancels; polygon copper zones and keepout zones are sent
   through `add_zone` with arbitrary points (rectangle two-corner mode remains the default).
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.43`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.44`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -671,14 +676,22 @@ and are cross-platform.
 - **Schematic PDF — `seda sch pdf --out file.pdf`** (also written on `save` as
   `out/schematic.pdf`): single-page A4 landscape vector PDF (MediaBox 841.89 × 595.28 pt) with
   frame, title block (project, revision, net/symbol counts) and fit-to-page schematic drawing
-  (symbols, pins, wires, junctions, labels, no-connects, references/values). Uses built-in PDF
-  Type1 Helvetica fonts; non-ASCII characters are rendered as `?`.
+  (symbols, pins, wires, junctions, labels, no-connects, references/values). ASCII text
+  uses built-in PDF Type1 Helvetica fonts. When any drawn string contains non-ASCII
+  characters (Korean, `?`, etc.), the exporter discovers a system Unicode TrueType font
+  (`SEDA_PDF_FONT` env override; Windows `malgun.ttf` / `NotoSansKR-VF.ttf` / `arial.ttf`,
+  macOS Arial Unicode / AppleGothic, Linux NanumGothic / UnDotum / NotoSansKR / DejaVuSans),
+  encodes the string with exact per-glyph advance widths and embeds the font into the PDF as
+  a deflated Type0 / CIDFontType2 font with `Identity-H` encoding, per-glyph `/W` widths and
+  a `ToUnicode` CMap (text extraction and copy work). The document title uses UTF-16BE when
+  non-ASCII. If no suitable font is available, non-ASCII characters fall back to `?`.
 - **Component placement drawing PDF — `seda board placement-pdf --out file.pdf`** (also
   `out/placement.pdf` on save): A4 landscape. Page 1 is the placement drawing (board outline
   and cutouts, top-side courtyards in solid red, bottom-side courtyards in dashed blue, pin-1
   marker dot, reference/value/package labels, board size and legend). Following pages contain
   the placement coordinate table (Reference, Value, Package, Side, X/Y mm, Rotation, Locked,
-  MPN, schematic vs board-only) with 28 rows per page.
+  MPN, schematic vs board-only) with 28 rows per page. Unicode text in values, net/board
+  names or the project name uses the same embedded-font path as the schematic PDF.
 - **2D PCB image — `seda board image --view 2d --out board_2d.png [--width 1200 --height 900]`**:
   top-down RGB PNG with board outline/cutouts, copper tracks (layer colours), pads (SMD/THT),
   vias, courtyard outlines, 5×7 bitmap reference designators and board texts.
@@ -718,7 +731,8 @@ and are cross-platform.
 - MCP: `seda_bom` accepts `format: "jlc"`; `seda_render` target `pos_csv` writes a CPL CSV with
   optional `format` (`detailed`/`jlc`) and `smd_only`.
 - PNG files use stored (uncompressed) zlib/deflate blocks for dependency-free output, so they
-  are larger on disk (~3 MB for 1200×900 RGB); PDFs are compact vector files.
+  are larger on disk (~3 MB for 1200×900 RGB); ASCII-only PDFs are compact vector files (a few KB), while PDFs containing non-ASCII text
+  embed the full TrueType font (~7 MB with Malgun Gothic; font subsetting is not implemented).
 
 ## Built-in AI assistant (`seda ai`, Web UI AI panel)
 
@@ -956,12 +970,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.43, build 43)
-cargo test --workspace       # 85 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.44, build 44)
+cargo test --workspace       # 91 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 43 = `0.1.43`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 44 = `0.1.44`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -996,6 +1010,18 @@ cargo test --workspace       # 85 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.44 (build 44) Unicode PDF font embedding validation:**
+  `cargo test --workspace` 91 tests pass (new `unicode_pdf_embeds_truetype_font_and_maps_text`
+  in `seda-export/tests/export.rs`: with a Korean project name and `10k?` value the schematic
+  PDF contains `/Subtype /Type0`, `/Encoding /Identity-H`, `/FontFile2`, `/ToUnicode`,
+  deflated font stream and UTF-16BE `/Title <FEFF...>`; an ASCII-only schematic PDF contains
+  no `/FontFile2`/`/Type0` and keeps `/Size 8`; the placement PDF with two pages also embeds;
+  env-gated on `unicode_font_available()`; unit test in `font.rs` parses the system font and
+  verifies ASCII/Korean glyph IDs and advances; `node --check` unaffected).
+  - Manual: a project named `??FC` with a part value `10k?` exported via `save`; PyMuPDF
+    extracts `Project: ??FC`, `10k?`, `sEDA schematic drawing - A4 landscape` from
+    `out/schematic.pdf` and `Project: ??FC` / placement table from `out/placement.pdf`;
+    rendered pages visually confirmed (Korean glyphs and ? drawn correctly).
 - **v0.1.43 (build 43) group rotation + polygon zone drawing validation:**
   `cargo test --workspace` 89 tests pass (serve HTTP test extended: 5-point polygon keepout
   zone stored with 5 polygon points, multi `move_and_reroute` with `rotation` 90/270 updates
@@ -1512,18 +1538,24 @@ cargo test --workspace       # 85 tests
   are sent to the configured endpoint, so do not send secrets in prompts. System prompts
   truncate long footprint/net lists (60 footprints, 50 nets, first 6 BOM/DRC items). Upstream
   reasoning fields (`reasoning_content`) are not displayed.
-- PDF drawings use built-in Helvetica Type1 fonts and ASCII text (non-ASCII board/schematic
-  text becomes `?`); complex schematics are fit to one A4 landscape page (no auto page split).
+- PDF drawings use built-in Helvetica Type1 fonts for ASCII text and embed a full system
+  Unicode TrueType (`.ttf` outlines only: no OTF/CFF, `.ttc` collections or variable-font
+  instancing; bold/italic are not synthesized, all non-ASCII text uses the single embedded
+  font; no subsetting so each PDF grows by the compressed font size, ~7 MB with Malgun Gothic;
+  if no font with both Latin and Korean coverage is found, non-ASCII text becomes `?`).
+  Complex schematics are fit to one A4 landscape page (no auto page split).
   3D preview is an approximate z-buffer render: board substrate uses the triangulated outline
   polygon (cutouts shown as dark overlays rather than true holes), procedural bodies are
   simplified, silkscreen text is not rendered, and external models support STL/OBJ (not STEP)
-  in footprint-local mm coordinates. PNG/XLSX/ZIP output uses uncompressed stored blocks for
-  zero dependencies (larger file size); `gerbers.zip`/`package.zip`/project archives are
-  32-bit stored ZIPs without ZIP64, and `package.zip` is not listed inside `manifest.json` to
-  avoid a self-hash. Project archive import accepts only stored entries (no deflate/data
-  descriptors), is unencrypted (manifest hashes provide integrity, not secrecy), and cannot
-  merge into an existing non-empty directory; symlinks, `out/`, `.seda/history` and
-  `.seda/ai.json` are excluded from exports.
+  in footprint-local mm coordinates. PNG output uses uncompressed stored blocks (larger file
+  size); XLSX stays stored for zip-compatibility, while `gerbers.zip`/`package.zip`/project
+  archives are compressed with deflate (stored when smaller) and transparently use ZIP64 for
+  large/64K+ entry archives (in-memory build, so >4 GB archives still need memory); stored
+  ZIP and deflate (method 0/8, no data descriptors) are accepted on import; `package.zip` is
+  not listed inside `manifest.json` to avoid a self-hash. Project archive import is
+  unencrypted (manifest hashes provide integrity, not secrecy) and cannot merge into an
+  existing non-empty directory; symlinks, `out/`, `.seda/history` and `.seda/ai.json` are
+  excluded from exports.
 - Built-in `STM32F103C8T6` and `USB_C_16P` footprints are simplified library placeholders
   (pin/pad mapping, courtyard and basic geometry); verify the exact land pattern against the
   manufacturer datasheet before manufacturing.
