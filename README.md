@@ -236,7 +236,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   External footprint models may now be `.step`/`.stp` as well: the 3D PNG preview and STEP
   export read them through the same importer.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.54`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.55`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -1095,12 +1095,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.54, build 54)
-cargo test --workspace       # 110 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.55, build 55)
+cargo test --workspace       # 111 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 54 = `0.1.54`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 55 = `0.1.55`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -1135,6 +1135,18 @@ cargo test --workspace       # 110 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.55 (build 55) STEP import triangulation performance validation:**
+  `cargo test --workspace` 111 tests pass (new unit test
+  `step::tests::triangulate_with_many_holes_preserves_area`: 100x80 mm square with 40
+  scattered 16-gon holes -> triangulated area matches polygon area within 1e-4 and triangle
+  count is within 4 of n + 2h - 2).
+  - Hole bridging now visits outer vertices in distance order and stops at the first
+    visible one (`nearest_bridge`, same result as the exhaustive minimum-distance scan),
+    and ear clipping rejects candidate vertices outside each ear's bounding box before the
+    point-in-triangle test.
+  - Manual: AF1400X `board step --drill-holes` STEP (5,930 faces, hundreds of hole loops)
+    `step-import` 45.8 s -> 2.9 s (~16x faster), same 136 solids / 19,924 triangles / 0
+    skipped / 0 warnings; AF1400X copper STEP import 8.1 s -> 7.6 s (187,092 triangles).
 - **v0.1.54 (build 54) board substrate drill holes validation:**
   `cargo test --workspace` 110 tests pass (new `step_drill_holes_cut_through_board_substrate`:
   fixture with an added MountingHole_3.2mm (NPTH) and the fixture via -> default PCB solid
@@ -1839,10 +1851,11 @@ cargo test --workspace       # 110 tests
   `CONICAL_SURFACE` faces with `LINE`/`CIRCLE` edge curves and applies assembly occurrence
   transforms, while faces on spheres, tori and B-spline/NURBS surfaces are skipped and
   reported (`skipped_faces`, `warnings`); hole triangulation
-  assumes simple non-overlapping planar loops, circle/cylinder tessellation is fixed-angle
-  (10-15 degrees, no chord tolerance control), `TRIMMED_CURVE` bounds come from the edge
-  vertices, and imported STEP geometry is converted to a triangle mesh only (B-rep topology
-  and colors are not preserved).
+  assumes simple non-overlapping planar loops (hole bridging still O(V^2) worst case per
+  hole for pathological polygons, though common boards with hundreds of holes now import in
+  seconds), circle/cylinder tessellation is fixed-angle (10-15 degrees, no chord tolerance
+  control), `TRIMMED_CURVE` bounds come from the edge vertices, and imported STEP geometry
+  is converted to a triangle mesh only (B-rep topology and colors are not preserved).
 - Built-in `STM32F103C8T6` and `USB_C_16P` footprints are simplified library placeholders
   (pin/pad mapping, courtyard and basic geometry); verify the exact land pattern against the
   manufacturer datasheet before manufacturing.

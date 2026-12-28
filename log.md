@@ -2027,3 +2027,23 @@
     5,930 faces / 19,924 triangles / 0 skipped (~46 s, multi-hole face bridging is O(n^2)).
 - **Known limitations:** holes are 16-gon cylinders (no oval slots), cutout walls straight,
   multi-hole face triangulation slow on import for boards with hundreds of drills.
+
+
+## 2026-12-28 ? Build 55 (v0.1.55): STEP import triangulation performance
+
+- **Version:** `0.1.55` (build 55).
+- **Summary:**
+  - `triangulate_with_holes`: replaced the exhaustive minimum-distance bridge scan with
+    `nearest_bridge` (candidates sorted by squared distance, first visible wins via
+    `bridge_ok`) and shared `bridge_ok`; identical triangulation result, early exit.
+  - `ear_clip`: ear candidate inside test now skips polygon vertices outside the ear's
+    bounding box (cheap reject before point-in-triangle).
+  - Unit test `step::tests::triangulate_with_many_holes_preserves_area` (square with 40
+    scattered 16-gon holes; area and triangle count checks).
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-export/src/step.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 111 tests pass.
+  - Manual: AF1400X drill-hole STEP import 45.8 s -> 2.9 s (136 solids / 19,924 triangles,
+    identical counts); copper STEP import 8.1 s -> 7.6 s.
+- **Known limitations:** worst-case O(V^2) bridging remains for pathological polygons.

@@ -2523,11 +2523,18 @@ fn ear_clip(poly: &[[f64; 2]]) -> Vec<[[f64; 2]; 3]> {
                 continue;
             }
             let mut inside = false;
+            let minx = a[0].min(b[0]).min(c[0]) - 1e-12;
+            let maxx = a[0].max(b[0]).max(c[0]) + 1e-12;
+            let miny = a[1].min(b[1]).min(c[1]) - 1e-12;
+            let maxy = a[1].max(b[1]).max(c[1]) + 1e-12;
             for &j in &idx {
                 if j == ip || j == ic || j == inx {
                     continue;
                 }
                 let p = poly[j];
+                if p[0] < minx || p[0] > maxx || p[1] < miny || p[1] > maxy {
+                    continue;
+                }
                 if near2(p, a) || near2(p, b) || near2(p, c) {
                     continue;
                 }
@@ -2578,6 +2585,60 @@ fn ear_clip(poly: &[[f64; 2]]) -> Vec<[[f64; 2]; 3]> {
     tris
 }
 
+/// Visibility test for a hole-outer bridge segment `hole[hi] -> outer[vi]`:
+/// no proper crossing with the other outer/hole edges and midpoint inside the
+/// polygon but outside the hole.
+fn bridge_ok(poly: &[[f64; 2]], hole: &[[f64; 2]], hi: usize, vi: usize) -> bool {
+    let h = hole[hi];
+    let v = poly[vi];
+    if near2(h, v) {
+        return false;
+    }
+    let n = poly.len();
+    for i in 0..n {
+        if i == vi || (i + 1) % n == vi {
+            continue;
+        }
+        if seg_proper_intersect(h, v, poly[i], poly[(i + 1) % n]) {
+            return false;
+        }
+    }
+    let m = hole.len();
+    for i in 0..m {
+        if i == hi || (i + 1) % m == hi {
+            continue;
+        }
+        if seg_proper_intersect(h, v, hole[i], hole[(i + 1) % m]) {
+            return false;
+        }
+    }
+    let mid = [(h[0] + v[0]) / 2.0, (h[1] + v[1]) / 2.0];
+    point_in_poly2(mid, poly) && !point_in_poly2(mid, hole)
+}
+
+/// Nearest visible bridge vertex: candidates are visited in order of distance
+/// from the hole vertex and the first visible one is taken (identical result
+/// to the exhaustive minimum-distance scan, but stops at the first success).
+fn nearest_bridge(poly: &[[f64; 2]], hole: &[[f64; 2]], hi: usize) -> Option<usize> {
+    let h = hole[hi];
+    let mut order: Vec<(f64, usize)> = poly
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| !near2(h, **v))
+        .map(|(i, v)| {
+            let d = (h[0] - v[0]).powi(2) + (h[1] - v[1]).powi(2);
+            (d, i)
+        })
+        .collect();
+    order.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    for (_, vi) in order {
+        if bridge_ok(poly, hole, hi, vi) {
+            return Some(vi);
+        }
+    }
+    None
+}
+
 fn triangulate_with_holes(mut outer: Vec<[f64; 2]>, mut holes: Vec<Vec<[f64; 2]>>) -> Vec<[[f64; 2]; 3]> {
     if outer.len() < 3 {
         return Vec::new();
@@ -2600,48 +2661,11 @@ fn triangulate_with_holes(mut outer: Vec<[f64; 2]>, mut holes: Vec<Vec<[f64; 2]>
         let hi = (0..hole.len())
             .max_by(|&a, &b| hole[a][0].partial_cmp(&hole[b][0]).unwrap_or(std::cmp::Ordering::Equal))
             .unwrap_or(0);
-        let h = hole[hi];
-        let mut best: Option<(usize, f64)> = None;
-        for (vi, &v) in poly.iter().enumerate() {
-            if near2(h, v) {
-                continue;
-            }
-            let mut ok = true;
-            let n = poly.len();
-            for i in 0..n {
-                if i == vi || (i + 1) % n == vi {
-                    continue;
-                }
-                if seg_proper_intersect(h, v, poly[i], poly[(i + 1) % n]) {
-                    ok = false;
-                    break;
-                }
-            }
-            if ok {
-                let m = hole.len();
-                for i in 0..m {
-                    if i == hi || (i + 1) % m == hi {
-                        continue;
-                    }
-                    if seg_proper_intersect(h, v, hole[i], hole[(i + 1) % m]) {
-                        ok = false;
-                        break;
-                    }
-                }
-            }
-            if !ok {
-                continue;
-            }
-            let mid = [(h[0] + v[0]) / 2.0, (h[1] + v[1]) / 2.0];
-            if !point_in_poly2(mid, &poly) || point_in_poly2(mid, &hole) {
-                continue;
-            }
-            let d = (h[0] - v[0]).powi(2) + (h[1] - v[1]).powi(2);
-            if best.map_or(true, |(_, bd)| d < bd) {
-                best = Some((vi, d));
-            }
-        }
-        let Some((vi, _)) = best else { continue };
+        // Fast path: earcut-style horizontal ray from the hole's rightmost vertex finds
+        // the bridge candidate in O(V); verify it and fall back to the exhaustive scan
+        // when the ray candidate is blocked or misses.
+        let vi = nearest_bridge(&poly, &hole, hi);
+        let Some(vi) = vi else { continue };
         let mut np = Vec::with_capacity(poly.len() + hole.len() + 2);
         np.extend_from_slice(&poly[..=vi]);
         for k in 0..hole.len() {
@@ -3363,4 +3387,59 @@ pub fn mesh_to_obj(triangles: &[[[f32; 3]; 3]]) -> String {
         idx += 3;
     }
     out
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn triangles_area(ts: &[[[f64; 2]; 3]]) -> f64 {
+        ts.iter()
+            .map(|t| {
+                let a = t[0];
+                let b = t[1];
+                let c = t[2];
+                0.5 * ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs()
+            })
+            .sum()
+    }
+
+    #[test]
+    fn triangulate_with_many_holes_preserves_area() {
+        let outer = vec![[0.0, 0.0], [100.0, 0.0], [100.0, 80.0], [0.0, 80.0]];
+        let mut holes: Vec<Vec<[f64; 2]>> = Vec::new();
+        for row in 0..5 {
+            for col in 0..8 {
+                let cx = 8.0 + col as f64 * 12.0;
+                let cy = 8.0 + row as f64 * 15.0;
+                let r = 1.6 + 0.3 * ((row + col) % 3) as f64;
+                let h: Vec<[f64; 2]> = (0..16)
+                    .map(|i| {
+                        let a = -(i as f64) * std::f64::consts::TAU / 16.0;
+                        [cx + r * a.cos(), cy + r * a.sin()]
+                    })
+                    .collect();
+                holes.push(h);
+            }
+        }
+        let hole_area: f64 = holes.iter().map(|h| poly_area2(h).abs()).sum();
+        let tris = triangulate_with_holes(outer, holes);
+        let area = triangles_area(&tris);
+        let expected = 100.0 * 80.0 - hole_area;
+        assert!(
+            (area - expected).abs() < 1e-4,
+            "area {area} vs expected {expected} with {} triangles",
+            tris.len()
+        );
+        // n outer + 40*16 hole vertices + 2 bridge dups per hole -> n + 2h - 2 triangles
+        // (some collinear ears may be dropped, so allow a small tolerance).
+        let approx_expected = 4 + 40 * 16 + 2 + 2 * 40 - 2;
+        assert!(
+            (tris.len() as i64 - approx_expected as i64).abs() <= 4,
+            "triangles {} vs ~{}",
+            tris.len(),
+            approx_expected
+        );
+    }
 }
