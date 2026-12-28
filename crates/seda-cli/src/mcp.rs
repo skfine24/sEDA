@@ -443,7 +443,8 @@ fn tools() -> Value {
                 "smd_only": {"type": "boolean", "description": "POS CSV: only footprints with SMD pads"},
                 "board_only": {"type": "boolean", "description": "STEP: only the board substrate (skip components)"},
                 "fuse_shapes": {"type": "boolean", "description": "STEP: fuse overlapping component sub-parts with CSG boolean union"},
-                "timestamp": {"type": "string", "description": "STEP: fixed header timestamp (e.g. 2026-01-02T03:04:05); default current UTC"}
+                "timestamp": {"type": "string", "description": "STEP: fixed header timestamp (e.g. 2026-01-02T03:04:05); default current UTC"},
+                "copper": {"type": "boolean", "description": "STEP: export outer-layer copper (pads, tracks, via barrels) as a Copper product"}
             }), &[])
         },
         {
@@ -1252,6 +1253,7 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                         board_only: bool_arg(args, "board_only").unwrap_or(false),
                         fuse_shapes: bool_arg(args, "fuse_shapes").unwrap_or(false),
                         timestamp: str_arg(args, "timestamp"),
+                        include_copper: bool_arg(args, "copper").unwrap_or(false),
                     };
                     board_step_with_options(&ctx.project, &lib, Some(ctx.dir.as_path()), &opts)
                         .step

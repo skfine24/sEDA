@@ -590,6 +590,23 @@ fn full_headless_workflow_from_schematic_to_gerber() {
     assert_eq!(code, 0, "{imp3}");
     assert_eq!(imp3["solids"].as_u64().unwrap(), fused_solids);
     assert_eq!(imp3["skipped_faces"], 0);
+    // Outer-layer copper export (pads, tracks, via barrels) as a Copper product.
+    let step_cu = project.join("out").join("board_copper.step");
+    let (code, r, _) = run(
+        Some(&project),
+        &["board", "step", "--copper", "--out", step_cu.to_str().unwrap()],
+    );
+    assert_eq!(code, 0, "{r}");
+    assert_eq!(r["copper"], true);
+    let cu_solids = r["solids"].as_u64().unwrap();
+    assert!(cu_solids > solids_n, "copper adds solids: {cu_solids} vs {solids_n}");
+    assert_eq!(r["warnings"].as_array().unwrap().len(), 0, "{r}");
+    let cu_text = std::fs::read_to_string(&step_cu).unwrap();
+    assert!(cu_text.contains("PRODUCT('Copper'"));
+    let (code, imp4, _) = run(None, &["step-import", step_cu.to_str().unwrap()]);
+    assert_eq!(code, 0, "{imp4}");
+    assert_eq!(imp4["solids"].as_u64().unwrap(), cu_solids);
+    assert_eq!(imp4["skipped_faces"], 0);
 
     // 2D and 3D PCB PNG images
     for view in ["2d", "3d"] {
@@ -768,7 +785,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         json!({"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"seda_board_netclass","arguments":{"project": project_s, "action": "remove", "name": "POWER"}}}),
         json!({"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"name":"seda_render","arguments":{"project": project_s, "target": "step"}}}),
         json!({"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"seda_step_import","arguments":{"file": project.join("out").join("step.step").to_string_lossy().to_string(), "out": dir.join("mcp_mesh.stl").to_string_lossy().to_string()}}}),
-        json!({"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"seda_render","arguments":{"project": project_s, "target": "step", "fuse_shapes": true, "timestamp": "2026-01-02T03:04:05", "out": dir.join("mcp_step_ts.step").to_string_lossy().to_string()}}}),
+        json!({"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"seda_render","arguments":{"project": project_s, "target": "step", "fuse_shapes": true, "copper": true, "timestamp": "2026-01-02T03:04:05", "out": dir.join("mcp_step_ts.step").to_string_lossy().to_string()}}}),
     ];
     for req in &requests {
         writeln!(stdin, "{req}").unwrap();

@@ -1891,3 +1891,35 @@
 - **Known limitations:** open surface models are one-sided triangles without color/thickness;
   fused cylinders become 24-gon planar prisms; external meshes still not fused; copper/
   silkscreen/soldermask/text/keepout still not in STEP.
+
+
+## 2026-12-28 ? Build 50 (v0.1.50): STEP outer-layer copper export (`--copper`)
+
+- **Version:** `0.1.50` (build 50).
+- **Summary:**
+  - `StepOptions.include_copper` + `copper_solids(project, library)`: F.Cu (top, z =
+    0..thickness) and B.Cu (bottom, z = -board_thickness - thickness..-board_thickness)
+    copper from `CopperLayer.thickness_mm` (default 0.035).
+    - Pads from `seda_cad::collect_pads`: extruded pad-outline prisms (`prism_solid`) or
+      analytic cylinders for circular pads.
+    - Tracks on outer layers: per-segment capsule polygons (`capsule_polygon`, 6-segment
+      semicircle ends) extruded to capsule prisms.
+    - Vias: 16-gon plated annular tubes (`via_tube_solid`: outer/inner walls + annular top
+      and bottom rings with drill hole) spanning z = -bt - t_bot .. t_top; fallback cylinder
+      when drill is invalid.
+  - Copper solids are appended as a `Copper` child product (world coordinates, color
+    `#b87333`) with the same assembly links/styles; `components` unchanged, `solids` includes
+    copper.
+  - CLI `board step --copper` (JSON `"copper": true`); MCP `seda_render` target `step`
+    accepts `copper`.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-export/src/step.rs`, `crates/seda-export/tests/export.rs`,
+  `crates/seda-cli/src/main.rs`, `crates/seda-cli/src/mcp.rs`,
+  `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 106 tests pass (new copper export test; CLI/MCP extended).
+  - Manual: AF1400X `--copper` -> 2,306 solids, 56.7 MB, 1.3 s; import 44,046 faces /
+    146,232 triangles / 0 skipped.
+- **Known limitations:** zones, inner copper layers, silkscreen, solder mask, 3D text and
+  keepout cutouts are not exported; pads are solid without drill holes; THT pad barrels not
+  modeled; one solid per pad/track segment/via (large files on big boards).

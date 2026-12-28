@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::Write as _;
 use std::path::Path;
 
+use seda_cad::collect_pads;
 use seda_core::{rotate_ccw, BoardDoc, Point2, Project, Side};
 use seda_library::Library;
 
@@ -968,6 +969,8 @@ pub struct StepOptions {
     pub fuse_shapes: bool,
     /// Fixed STEP header timestamp (defaults to the current UTC time).
     pub timestamp: Option<String>,
+    /// Export outer-layer copper (pads, tracks, via barrels) as a `Copper` product.
+    pub include_copper: bool,
 }
 
 pub fn board_step(
@@ -1152,6 +1155,17 @@ pub fn board_step_with_options(
             }
         }
     }
+    if opts.include_copper {
+        let copper = copper_solids(project, library);
+        if !copper.is_empty() {
+            let gname = unique_name(&mut used_names, "Copper");
+            groups.push(ProductGroup {
+                name: gname,
+                placement: None,
+                kind: GroupKind::Solids(copper),
+            });
+        }
+    }
 
     let mut w = StepWriter::new();
     // Application, units and 3D representation context.
@@ -1277,6 +1291,235 @@ pub fn board_step_with_options(
         components,
         warnings,
     }
+}
+
+// ---------------------------------------------------------------------------
+// Optional outer-layer copper geometry (pads, tracks, via barrels)
+// ---------------------------------------------------------------------------
+
+fn capsule_polygon(a: Point2, b: Point2, r: f64, seg: usize) -> Vec<Point2> {
+    let dx = b.x - a.x;
+    let dy = b.y - a.y;
+    let len = (dx * dx + dy * dy).sqrt();
+    if len < 1e-9 || r <= 1e-9 {
+        return Vec::new();
+    }
+    let th = dy.atan2(dx);
+    let half_pi = std::f64::consts::FRAC_PI_2;
+    let mut pts = Vec::with_capacity((seg + 1) * 2);
+    for i in 0..=seg {
+        let ang = th - half_pi + std::f64::consts::PI * i as f64 / seg as f64;
+        pts.push(Point2::new(b.x + r * ang.cos(), b.y + r * ang.sin()));
+    }
+    for i in 0..=seg {
+        let ang = th + half_pi + std::f64::consts::PI * i as f64 / seg as f64;
+        pts.push(Point2::new(a.x + r * ang.cos(), a.y + r * ang.sin()));
+    }
+    pts
+}
+
+/// Extrude a CCW/CW polygon into a planar prism solid spanning `z0..z1`.
+fn prism_solid(name: String, poly: &[Point2], z0: f64, z1: f64, color: [u8; 3]) -> Option<BrepSolid> {
+    let mut clean = clean_polygon(poly);
+    if clean.len() < 3 || signed_area(&clean).abs() < 1e-9 {
+        return None;
+    }
+    if signed_area(&clean) < 0.0 {
+        clean.reverse();
+    }
+    let lift = |z: f64| -> Vec<[f64; 3]> { clean.iter().map(|p| [p.x, p.y, z]).collect() };
+    let mut faces = vec![
+        oriented_face(lift(z1), Vec::new(), [0.0, 0.0, 1.0]),
+        oriented_face(lift(z0), Vec::new(), [0.0, 0.0, -1.0]),
+    ];
+    let n = clean.len();
+    for i in 0..n {
+        let a = clean[i];
+        let b = clean[(i + 1) % n];
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        if dx.abs() < 1e-12 && dy.abs() < 1e-12 {
+            continue;
+        }
+        faces.push(oriented_face(
+            vec![[a.x, a.y, z0], [b.x, b.y, z0], [b.x, b.y, z1], [a.x, a.y, z1]],
+            Vec::new(),
+            [dy, -dx, 0.0],
+        ));
+    }
+    Some(BrepSolid {
+        name,
+        color,
+        kind: SolidKind::Faces(faces),
+    })
+}
+
+/// Plated through-hole copper tube: outer/inner walls plus top/bottom annular rings.
+fn via_tube_solid(
+    name: String,
+    x: f64,
+    y: f64,
+    r_out: f64,
+    r_in: f64,
+    z0: f64,
+    z1: f64,
+    color: [u8; 3],
+    seg: usize,
+) -> Option<BrepSolid> {
+    if !(r_out > r_in && r_in > 1e-6 && z1 > z0 + 1e-6) {
+        return None;
+    }
+    let ring = |r: f64, z: f64| -> Vec<[f64; 3]> {
+        (0..seg)
+            .map(|i| {
+                let a = i as f64 * std::f64::consts::TAU / seg as f64;
+                [x + r * a.cos(), y + r * a.sin(), z]
+            })
+            .collect()
+    };
+    let outer_t = ring(r_out, z1);
+    let inner_t = ring(r_in, z1);
+    let outer_b = ring(r_out, z0);
+    let inner_b = ring(r_in, z0);
+    let mut faces = vec![
+        oriented_face(outer_t.clone(), vec![inner_t.clone()], [0.0, 0.0, 1.0]),
+        oriented_face(outer_b.clone(), vec![inner_b.clone()], [0.0, 0.0, -1.0]),
+    ];
+    for i in 0..seg {
+        let j = (i + 1) % seg;
+        let ao = outer_b[i];
+        let bo = outer_b[j];
+        let (dx, dy) = (bo[0] - ao[0], bo[1] - ao[1]);
+        faces.push(oriented_face(
+            vec![ao, bo, outer_t[j], outer_t[i]],
+            Vec::new(),
+            [dy, -dx, 0.0],
+        ));
+        let ai = inner_b[i];
+        let bi = inner_b[j];
+        faces.push(oriented_face(
+            vec![ai, bi, inner_t[j], inner_t[i]],
+            Vec::new(),
+            [-dy, dx, 0.0],
+        ));
+    }
+    Some(BrepSolid {
+        name,
+        color,
+        kind: SolidKind::Faces(faces),
+    })
+}
+
+/// Outer-layer copper solids (F.Cu top, B.Cu bottom): pads, track segment
+/// capsules and via barrels. Zones, silkscreen and solder mask are not included.
+fn copper_solids(project: &Project, library: &Library) -> Vec<BrepSolid> {
+    let board = &project.board;
+    let n = board.copper_count();
+    if n < 2 {
+        return Vec::new();
+    }
+    let bottom = n - 1;
+    let layer_t = |idx: usize| -> f64 {
+        board
+            .copper_layers
+            .iter()
+            .find(|l| l.stack_index == idx)
+            .map(|l| l.thickness_mm)
+            .filter(|t| t.is_finite() && *t > 0.0)
+            .unwrap_or(0.035)
+            .min(2.0)
+    };
+    let t_top = layer_t(0);
+    let t_bot = layer_t(bottom);
+    let bt = if board.thickness_mm.is_finite() && board.thickness_mm > 0.05 {
+        board.thickness_mm
+    } else {
+        1.6
+    };
+    let (zt0, zt1) = (0.0, t_top);
+    let (zb0, zb1) = (-bt - t_bot, -bt);
+    let color = [184u8, 115, 51];
+    let mut out: Vec<BrepSolid> = Vec::new();
+    let cname = |len: usize| format!("CU_{:04}", len + 1);
+
+    // Pads on outer layers (pads themselves are solid; drill holes are not cut).
+    for pad in collect_pads(project, library) {
+        let on_top = pad.layers.contains(&0);
+        let on_bot = pad.layers.contains(&bottom);
+        if !on_top && !on_bot {
+            continue;
+        }
+        let spans: Vec<(f64, f64)> = [(on_top, zt0, zt1), (on_bot, zb0, zb1)]
+            .into_iter()
+            .filter(|(on, _, _)| *on)
+            .map(|(_, a, b)| (a, b))
+            .collect();
+        for (z0, z1) in spans {
+            if pad.is_circle && pad.radius > 1e-4 {
+                out.push(BrepSolid {
+                    name: cname(out.len()),
+                    color,
+                    kind: SolidKind::Cylinder {
+                        cx: pad.center.x,
+                        cy: pad.center.y,
+                        r: pad.radius,
+                        z0,
+                        z1,
+                    },
+                });
+            } else if pad.polygon.len() >= 3 {
+                if let Some(s) = prism_solid(cname(out.len()), &pad.polygon, z0, z1, color) {
+                    out.push(s);
+                }
+            }
+        }
+    }
+    // Tracks on outer layers as capsule prisms per segment.
+    for t in &board.tracks {
+        if !(t.width > 1e-4) {
+            continue;
+        }
+        let span = if t.layer == 0 {
+            Some((zt0, zt1))
+        } else if t.layer == bottom {
+            Some((zb0, zb1))
+        } else {
+            None
+        };
+        let Some((z0, z1)) = span else { continue };
+        for (a, b) in t.segments() {
+            let poly = capsule_polygon(a, b, t.width / 2.0, 6);
+            if let Some(s) = prism_solid(cname(out.len()), &poly, z0, z1, color) {
+                out.push(s);
+            }
+        }
+    }
+    // Vias: plated copper barrel (tube with drill hole) spanning the outer surfaces.
+    for v in &board.vias {
+        let r_out = v.diameter / 2.0;
+        let r_in = v.drill / 2.0;
+        if r_out <= 1e-4 {
+            continue;
+        }
+        let (z0, z1) = (zb0, zt1);
+        if r_out > r_in && r_in > 1e-4 {
+            if let Some(s) = via_tube_solid(cname(out.len()), v.x, v.y, r_out, r_in, z0, z1, color, 16) {
+                out.push(s);
+            }
+        } else {
+            out.push(BrepSolid {
+                name: cname(out.len()),
+                color,
+                kind: SolidKind::Cylinder {
+                    cx: v.x,
+                    cy: v.y,
+                    r: r_out,
+                    z0,
+                    z1,
+                },
+            });
+        }
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------

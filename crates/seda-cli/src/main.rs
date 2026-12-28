@@ -534,6 +534,9 @@ enum BoardCmd {
         /// Fixed STEP header timestamp (e.g. 2026-01-02T03:04:05) for reproducible output.
         #[arg(long)]
         timestamp: Option<String>,
+        /// Export outer-layer copper (pads, tracks, via barrels) as a `Copper` product.
+        #[arg(long)]
+        copper: bool,
     },
 }
 
@@ -2127,11 +2130,13 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             board_only,
             fuse_shapes,
             timestamp,
+            copper,
         } => {
             let opts = StepOptions {
                 board_only,
                 fuse_shapes,
                 timestamp: timestamp.clone(),
+                include_copper: copper,
             };
             let report = board_step_with_options(&ctx.project, &library, Some(ctx.dir.as_path()), &opts);
             write_bytes_file(&out, report.step.as_bytes())?;
@@ -2144,6 +2149,7 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
                 "surfaces": report.surfaces,
                 "components": report.components,
                 "fuse_shapes": fuse_shapes,
+                "copper": copper,
                 "warnings": report.warnings,
             }))?;
             return Ok(0);

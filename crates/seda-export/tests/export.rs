@@ -986,3 +986,81 @@ fn step_fuse_shapes_merges_cylinder_body_with_pin_block() {
     assert!((bb[0] - 0.0).abs() < 0.01 && (bb[3] - 60.0).abs() < 0.01);
     assert!((bb[5] - 2.05).abs() < 0.02, "top of pin block {}", bb[5]);
 }
+
+
+#[test]
+fn step_copper_export_emits_tracks_pads_and_via_tube() {
+    let (lib, mut project) = fixture();
+    // Bottom-layer track in addition to the fixture's top track (N1 F.Cu 0.25 mm)
+    // and via (0.8 mm diameter / 0.4 mm drill at 17.5, 10).
+    add_track(
+        &mut project,
+        "N1",
+        "B.Cu",
+        Some(0.3),
+        vec![Point2::new(12.0, 14.0), Point2::new(14.0, 14.0)],
+    )
+    .unwrap();
+    let plain = board_step(&project, &lib, None, false);
+    assert_eq!(plain.solids, 7);
+    assert!(!plain.step.contains("PRODUCT('Copper'"));
+
+    let opts = StepOptions {
+        include_copper: true,
+        ..Default::default()
+    };
+    let out = board_step_with_options(&project, &lib, None, &opts);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert!(out.step.contains("PRODUCT('Copper'"));
+    // 7 footprint/board solids + 4 top SMD pads + 2 track capsules + 1 via tube = 14.
+    assert_eq!(out.solids, 14, "solids {}", out.solids);
+    assert_eq!(out.components, 6);
+    let (_, solids, missing) = validate_step(&out.step);
+    assert!(missing.is_empty());
+    assert_eq!(solids.len(), 14);
+    for s in &solids {
+        assert_eq!(s.bad_edges, 0, "solid {} not closed", s.name);
+    }
+    // Via tube: 16-gon outer/inner walls + 2 annular rings = 34 faces, 96 edges,
+    // 4 rings x 16 vertices = 64 verts.
+    let via = solids
+        .iter()
+        .find(|s| s.faces == 34 && s.edges == 96 && s.verts == 64)
+        .expect("via tube solid");
+    assert!((via.bbox[0] - 17.1).abs() < 0.01 && (via.bbox[3] - 17.9).abs() < 0.01, "{:?}", via.bbox);
+    assert!((via.bbox[1] - 9.6).abs() < 0.01 && (via.bbox[4] - 10.4).abs() < 0.01, "{:?}", via.bbox);
+    assert!((via.bbox[2] + 1.635).abs() < 0.005 && (via.bbox[5] - 0.035).abs() < 0.005, "{:?}", via.bbox);
+    // Top track capsule prism spans pad-to-pad (10.8..24.2) with 0.25 width and 0.035 thickness.
+    let top_track = solids
+        .iter()
+        .find(|s| s.faces == 16 && s.verts == 28 && s.bbox[2].abs() < 0.002 && (s.bbox[5] - 0.035).abs() < 0.005 && s.bbox[3] > 20.0)
+        .expect("top track solid");
+    assert!((top_track.bbox[0] - 10.675).abs() < 0.01 && (top_track.bbox[3] - 24.325).abs() < 0.01, "{:?}", top_track.bbox);
+    assert!((top_track.bbox[1] - 9.875).abs() < 0.01 && (top_track.bbox[4] - 10.125).abs() < 0.01, "{:?}", top_track.bbox);
+    // Bottom track prism at z -1.635..-1.6, 0.3 mm wide.
+    let bot_track = solids
+        .iter()
+        .find(|s| s.faces == 16 && s.verts == 28 && (s.bbox[2] + 1.635).abs() < 0.005 && (s.bbox[5] + 1.6).abs() < 0.005)
+        .expect("bottom track solid");
+    assert!((bot_track.bbox[0] - 11.85).abs() < 0.01 && (bot_track.bbox[3] - 14.15).abs() < 0.01, "{:?}", bot_track.bbox);
+    assert!((bot_track.bbox[1] - 13.85).abs() < 0.01 && (bot_track.bbox[4] - 14.15).abs() < 0.01, "{:?}", bot_track.bbox);
+    // Pads: 4 top SMD pad prisms (2 per chip) at z 0..0.035, 0.9 x 0.95 mm.
+    let pads: Vec<_> = solids
+        .iter()
+        .filter(|s| s.bbox[2].abs() < 0.002 && (s.bbox[5] - 0.035).abs() < 0.005 && s.bbox[3] - s.bbox[0] < 1.2 && s.bbox[4] - s.bbox[1] < 1.2)
+        .collect();
+    assert_eq!(pads.len(), 4, "top pad prisms");
+    for p in pads {
+        assert!((p.bbox[3] - p.bbox[0] - 0.9).abs() < 0.01, "pad width {:?}", p.bbox);
+        assert!((p.bbox[4] - p.bbox[1] - 0.95).abs() < 0.01, "pad height {:?}", p.bbox);
+    }
+    // Re-import: all copper geometry meshes back (closed tubes/annuli included).
+    let mesh = parse_step_mesh(&out.step).expect("parse copper STEP");
+    assert_eq!(mesh.solids, 14);
+    assert_eq!(mesh.skipped_faces, 0, "warnings: {:?}", mesh.warnings);
+    assert_eq!(mesh.cylinders, 0);
+    let bb = mesh.bbox.unwrap();
+    // Bottom copper extends 0.035 mm below the substrate (-1.635); the top of the
+    // mesh is still the C1 chip body (0.8), copper top solids were checked above.
+    assert!((bb[2] + 1.635).abs() < 0.005 && (bb[5] - 0.8).abs() < 0.01, "mesh z bbox {:?}", &bb[2..]);
+}
