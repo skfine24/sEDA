@@ -2047,3 +2047,26 @@
   - Manual: AF1400X drill-hole STEP import 45.8 s -> 2.9 s (136 solids / 19,924 triangles,
     identical counts); copper STEP import 8.1 s -> 7.6 s.
 - **Known limitations:** worst-case O(V^2) bridging remains for pathological polygons.
+
+
+## 2026-12-28 ? Build 56 (v0.1.56): STEP import ellipse and B-spline edge curves
+
+- **Version:** `0.1.56` (build 56).
+- **Summary:**
+  - `Curve` now also holds `Ellipse { ax, rx, ry }` and `BSpline(Bspline)` (no longer Copy).
+  - `curve_of`: `ELLIPSE` (axis + semi axes) and `B_SPLINE_CURVE_WITH_KNOTS` (degree 1..8,
+    control points, multiplicities, knots -> expanded knot vector; rejects malformed
+    lengths).
+  - `sample_ellipse_arc`: parameter from `atan2(d.y/ry, d.x/rx)`, same arc/full handling as
+    circles (10-degree steps).
+  - `Bspline::eval` (Cox-de Boor / de Boor), `nearest_param` (64-sample scan + 48-step
+    golden-section refinement), `sample_bspline_edge` (closed curves use the full domain
+    forward/reversed; open edges trimmed between the nearest parameters of the edge
+    vertices, up to 96 segments).
+  - `loop_polyline` match arms for both curve kinds.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-export/src/step.rs`, `crates/seda-export/tests/export.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 113 tests pass (new ellipse and B-spline edge tests).
+- **Known limitations:** rational/complex B-splines, polylines, composite curves and
+  surfaces other than PLANE/CYLINDRICAL/CONICAL remain unsupported.

@@ -1376,3 +1376,71 @@ fn step_drill_holes_cut_through_board_substrate() {
         .count();
     assert_eq!(plain_h1, 0);
 }
+
+
+fn single_edge_face_step(curve_entity: &str, extra_entities: &str, start_point: &str) -> String {
+    format!(
+        r#"ISO-10303-21;
+HEADER;
+ENDSEC;
+DATA;
+#1 = CARTESIAN_POINT('',(0.0,0.0,0.0));
+#2 = DIRECTION('',(0.0,0.0,1.0));
+#3 = DIRECTION('',(1.0,0.0,0.0));
+#4 = AXIS2_PLACEMENT_3D('',#1,#2,#3);
+#5 = PLANE('',#4);
+{extra_entities}
+#8 = VERTEX_POINT('',{start_point});
+#9 = EDGE_CURVE('',#8,#8,{curve_entity},.T.);
+#10 = ORIENTED_EDGE('',*,*,#9,.T.);
+#11 = EDGE_LOOP('',(#10));
+#12 = FACE_OUTER_BOUND('',#11,.T.);
+#13 = ADVANCED_FACE('',(#12),#5,.T.);
+ENDSEC;
+END-ISO-10303-21;
+"#
+    )
+}
+
+#[test]
+fn step_import_tessellates_ellipse_edge() {
+    let extra = "#6 = ELLIPSE('',#4,3.0,1.5);\n#7 = CARTESIAN_POINT('',(3.0,0.0,0.0));";
+    let text = single_edge_face_step("#6", extra, "#7");
+    let mesh = parse_step_mesh(&text).expect("parse ellipse STEP");
+    assert_eq!(mesh.faces, 1);
+    assert_eq!(mesh.skipped_faces, 0, "{:?}", mesh.warnings);
+    let n = mesh.triangles.len();
+    assert!(n >= 30, "ellipse triangles {n}");
+    let area = mesh_surface_area(&mesh);
+    // Ellipse area pi*3*1.5 = 14.137; 36-segment inscribed polygon is ~0.5% smaller.
+    assert!((area - 14.1).abs() < 0.2, "ellipse area {area}");
+    let bb = mesh.bbox.unwrap();
+    assert!((bb[0] + 3.0).abs() < 0.02 && (bb[3] - 3.0).abs() < 0.02, "x {:?}", &bb[0..4]);
+    assert!((bb[1] + 1.5).abs() < 0.02 && (bb[4] - 1.5).abs() < 0.02, "y {:?}", &bb[0..6]);
+}
+
+#[test]
+fn step_import_tessellates_bspline_edge() {
+    let extra = r#"#20 = CARTESIAN_POINT('',(1.0,0.0,0.0));
+#21 = CARTESIAN_POINT('',(0.0,2.0,0.0));
+#22 = CARTESIAN_POINT('',(-1.0,0.0,0.0));
+#23 = CARTESIAN_POINT('',(0.0,-2.0,0.0));
+#24 = CARTESIAN_POINT('',(1.0,0.0,0.0));
+#6 = B_SPLINE_CURVE_WITH_KNOTS('',2,(#20,#21,#22,#23,#24),.UNSPECIFIED.,.T.,.F.,(3,1,1,3),(0.0,1.0,2.0,3.0),.UNSPECIFIED.);"#;
+    let text = single_edge_face_step("#6", extra, "#20");
+    let mesh = parse_step_mesh(&text).expect("parse bspline STEP");
+    assert_eq!(mesh.faces, 1);
+    assert_eq!(mesh.skipped_faces, 0, "{:?}", mesh.warnings);
+    assert!(mesh.triangles.len() >= 20, "bspline triangles {}", mesh.triangles.len());
+    let area = mesh_surface_area(&mesh);
+    assert!(area > 2.0 && area < 20.0, "bspline closed curve area {area}");
+    let bb = mesh.bbox.unwrap();
+    assert!(bb[0] > -1.2 && bb[3] < 1.2 && bb[1] > -2.1 && bb[4] < 2.1, "bbox {bb:?}");
+    // Curve endpoints are clamped at the control point (1, 0): first sampled point is near it.
+    let has_start = mesh.triangles.iter().any(|t| {
+        t.iter().any(|p| {
+            ((p[0] - 1.0).powi(2) + p[1].powi(2) + p[2].powi(2)).sqrt() < 1e-3
+        })
+    });
+    assert!(has_start, "bspline curve passes through its start control point");
+}

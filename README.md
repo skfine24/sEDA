@@ -236,7 +236,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   External footprint models may now be `.step`/`.stp` as well: the 3D PNG preview and STEP
   export read them through the same importer.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.55`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.56`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -794,11 +794,13 @@ and are cross-platform.
 - **STEP import - `seda step-import file.step [--out mesh.stl|obj]`**: parses the Part 21 DATA
   section (multi-line entities, complex entities, strings/escapes), reads `ADVANCED_FACE`
   bounds (`FACE_OUTER_BOUND`/`FACE_BOUND`), `EDGE_LOOP`/`ORIENTED_EDGE`/`EDGE_CURVE` with
-  `LINE`/`CIRCLE` geometry (`SURFACE_CURVE`, `SEAM_CURVE`, `INTERSECTION_CURVE`,
-  `TRIMMED_CURVE` wrappers resolved to their 3D basis curve), `VERTEX_POINT`/
-  `CARTESIAN_POINT`, `AXIS2_PLACEMENT_3D`. Planar faces are projected and triangulated with
-  hole bridging (rightmost-vertex visibility) + ear clipping; circular edges are sampled with
-  at most 10 degree chords; `CYLINDRICAL_SURFACE` walls are tessellated at 15 degree steps
+  `LINE`, `CIRCLE`, `ELLIPSE` and `B_SPLINE_CURVE_WITH_KNOTS` (non-rational, Cox-de Boor /
+  de Boor evaluation, trimmed by nearest-parameter scan + golden-section refinement)
+  geometry (`SURFACE_CURVE`, `SEAM_CURVE`, `INTERSECTION_CURVE`, `TRIMMED_CURVE` wrappers
+  resolved to their 3D basis curve), `VERTEX_POINT`/`CARTESIAN_POINT`,
+  `AXIS2_PLACEMENT_3D`. Planar faces are projected and triangulated with distance-ordered
+  nearest-vertex hole bridging + bounding-box-rejected ear clipping; circular/elliptic edges
+  are sampled with at most 10 degree chords; `CYLINDRICAL_SURFACE` walls are tessellated at 15 degree steps
   between their axial bounds (full circles from closed `CIRCLE` edges, partial arcs from the
   angular span of loop vertices). Prints `{ok, file, solids, faces, cylinders, skipped_faces,
   triangles, names, bbox, warnings, mesh}`; `--out` writes ASCII STL or Wavefront OBJ (`.obj`).
@@ -1095,12 +1097,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.55, build 55)
-cargo test --workspace       # 111 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.56, build 56)
+cargo test --workspace       # 113 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 55 = `0.1.55`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 56 = `0.1.56`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -1135,6 +1137,15 @@ cargo test --workspace       # 111 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.56 (build 56) ellipse and B-spline edge curve import validation:**
+  `cargo test --workspace` 113 tests pass (2 new tests built on a synthetic single-edge
+  planar face helper):
+  - `step_import_tessellates_ellipse_edge`: `ELLIPSE` (3 x 1.5 mm) closed edge -> 1 face,
+    >= 30 triangles, area 14.1 within 0.2 of pi*3*1.5, bbox -3..3 / -1.5..1.5.
+  - `step_import_tessellates_bspline_edge`: quadratic `B_SPLINE_CURVE_WITH_KNOTS` (5
+    control points forming a closed loop, knots 0,0,0,1,2,3,3,3) -> 1 face, >= 20 triangles,
+    area in 2..20, bbox within -1.2..1.2 / -2.1..2.1, curve passes through its clamped start
+    control point (1, 0).
 - **v0.1.55 (build 55) STEP import triangulation performance validation:**
   `cargo test --workspace` 111 tests pass (new unit test
   `step::tests::triangulate_with_many_holes_preserves_area`: 100x80 mm square with 40
@@ -1849,8 +1860,10 @@ cargo test --workspace       # 111 tests
   given (then pad/via drills are cut as 16-gon cylinders; cutout walls stay straight polygons
   without plating). STEP import tessellates `PLANE`, `CYLINDRICAL_SURFACE` and
   `CONICAL_SURFACE` faces with `LINE`/`CIRCLE` edge curves and applies assembly occurrence
-  transforms, while faces on spheres, tori and B-spline/NURBS surfaces are skipped and
-  reported (`skipped_faces`, `warnings`); hole triangulation
+  transforms (edge curves: `LINE`, `CIRCLE`, `ELLIPSE`, non-rational
+  `B_SPLINE_CURVE_WITH_KNOTS`; rational/complex B-splines, polylines and composite curves
+  are not supported), while faces on spheres, tori and B-spline/NURBS surfaces are skipped
+  and reported (`skipped_faces`, `warnings`); hole triangulation
   assumes simple non-overlapping planar loops (hole bridging still O(V^2) worst case per
   hole for pathological polygons, though common boards with hundreds of holes now import in
   seconds), circle/cylinder tessellation is fixed-angle (10-15 degrees, no chord tolerance

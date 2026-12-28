@@ -2267,10 +2267,103 @@ fn step_axis(ents: &EntMap, id: usize) -> Option<Ax> {
     Some(Ax { origin, axis, x })
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 enum Curve {
     Line,
     Circle { ax: Ax, r: f64 },
+    Ellipse { ax: Ax, rx: f64, ry: f64 },
+    BSpline(Bspline),
+}
+
+#[derive(Debug, Clone)]
+struct Bspline {
+    degree: usize,
+    ctrl: Vec<[f64; 3]>,
+    /// Expanded knot vector (length = ctrl.len() + degree + 1).
+    knots: Vec<f64>,
+}
+
+fn sqdist3(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let d = sub3(a, b);
+    dot3(d, d)
+}
+fn lerp3(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] {
+    [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+    ]
+}
+
+impl Bspline {
+    fn domain(&self) -> (f64, f64) {
+        let n = self.ctrl.len();
+        (self.knots[self.degree], self.knots[n])
+    }
+    /// Cox-de Boor evaluation of the non-rational B-spline curve at parameter `u`.
+    fn eval(&self, u: f64) -> [f64; 3] {
+        let p = self.degree;
+        let n = self.ctrl.len();
+        if n == 0 {
+            return [0.0; 3];
+        }
+        if p == 0 || n <= p {
+            return self.ctrl[0];
+        }
+        let u = u.clamp(self.knots[p], self.knots[n.min(self.knots.len() - 1)]);
+        let mut k = p;
+        while k + 1 < n && u >= self.knots[k + 1] {
+            k += 1;
+        }
+        let mut d: Vec<[f64; 3]> = (0..=p).map(|j| self.ctrl[(k + j - p).min(n - 1)]).collect();
+        for r in 1..=p {
+            for j in (r..=p).rev() {
+                let i = k + j - p;
+                let k_hi = (i + p + 1 - r).min(self.knots.len() - 1);
+                let k_lo = i.min(self.knots.len() - 1);
+                let denom = self.knots[k_hi] - self.knots[k_lo];
+                let alpha = if denom.abs() < 1e-15 {
+                    0.0
+                } else {
+                    (u - self.knots[k_lo]) / denom
+                };
+                d[j] = lerp3(d[j - 1], d[j], alpha);
+            }
+        }
+        d[p]
+    }
+    /// Parameter whose evaluated point is closest to `target` (dense scan +
+    /// golden-section refinement within one scan interval).
+    fn nearest_param(&self, target: [f64; 3]) -> Option<f64> {
+        let (a, b) = self.domain();
+        if !(b > a + 1e-12) {
+            return None;
+        }
+        let steps = 64usize;
+        let mut best_u = a;
+        let mut best_d = f64::INFINITY;
+        for i in 0..=steps {
+            let u = a + (b - a) * i as f64 / steps as f64;
+            let d = sqdist3(self.eval(u), target);
+            if d < best_d {
+                best_d = d;
+                best_u = u;
+            }
+        }
+        let h = (b - a) / steps as f64;
+        let mut lo = (best_u - h).max(a);
+        let mut hi = (best_u + h).min(b);
+        for _ in 0..48 {
+            let m1 = lo + (hi - lo) * 0.382;
+            let m2 = lo + (hi - lo) * 0.618;
+            if sqdist3(self.eval(m1), target) < sqdist3(self.eval(m2), target) {
+                hi = m2;
+            } else {
+                lo = m1;
+            }
+        }
+        Some((lo + hi) / 2.0)
+    }
 }
 
 fn curve_of(ents: &EntMap, id: usize, depth: usize) -> Option<Curve> {
@@ -2288,6 +2381,44 @@ fn curve_of(ents: &EntMap, id: usize, depth: usize) -> Option<Curve> {
             } else {
                 None
             }
+        }
+        "ELLIPSE" => {
+            let ax = step_axis(ents, vref(args.get(1)?)?)?;
+            let rx = vnum(args.get(2)?)?;
+            let ry = vnum(args.get(3)?)?;
+            if rx > 1e-9 && ry > 1e-9 {
+                Some(Curve::Ellipse { ax, rx, ry })
+            } else {
+                None
+            }
+        }
+        "B_SPLINE_CURVE_WITH_KNOTS" => {
+            let dv = vnum(args.get(1)?)?;
+            if !(dv >= 1.0 && dv <= 8.0) || dv.fract() != 0.0 {
+                return None;
+            }
+            let degree = dv as usize;
+            let mut ctrl = Vec::new();
+            for v in vlist(args.get(2)?)? {
+                ctrl.push(step_pt(ents, vref(v)?)?);
+            }
+            let mults = vlist(args.get(6)?)?;
+            let knot_vals = vlist(args.get(7)?)?;
+            if mults.len() != knot_vals.len() || mults.is_empty() {
+                return None;
+            }
+            let mut knots = Vec::new();
+            for (m, kv) in mults.iter().zip(knot_vals.iter()) {
+                let m = vnum(m)?.round().max(0.0) as usize;
+                let kv = vnum(kv)?;
+                for _ in 0..m {
+                    knots.push(kv);
+                }
+            }
+            if ctrl.len() < degree + 1 || knots.len() != ctrl.len() + degree + 1 {
+                return None;
+            }
+            Some(Curve::BSpline(Bspline { degree, ctrl, knots }))
         }
         "SURFACE_CURVE" | "SEAM_CURVE" | "INTERSECTION_CURVE" | "TRIMMED_CURVE" => {
             curve_of(ents, vref(args.get(1)?)?, depth + 1)
@@ -2334,6 +2465,86 @@ fn sample_arc(ax: &Ax, r: f64, start: [f64; 3], end: [f64; 3], ccw: bool) -> Vec
             ax.origin[1] + r * (x[1] * ct + y[1] * st),
             ax.origin[2] + r * (x[2] * ct + y[2] * st),
         ]);
+    }
+    out
+}
+
+fn sample_ellipse_arc(
+    ax: &Ax,
+    rx: f64,
+    ry: f64,
+    start: [f64; 3],
+    end: [f64; 3],
+    ccw: bool,
+) -> Vec<[f64; 3]> {
+    let n = ax.axis;
+    let x = ax.x;
+    let y = cross3(n, x);
+    let ang = |p: [f64; 3]| -> f64 {
+        let d = sub3(p, ax.origin);
+        (dot3(d, y) / ry).atan2(dot3(d, x) / rx)
+    };
+    let a0 = ang(start);
+    let tau = std::f64::consts::TAU;
+    let full = norm3(sub3(start, end)) < 1e-5;
+    let mut delta = if ccw {
+        (ang(end) - a0).rem_euclid(tau)
+    } else {
+        (a0 - ang(end)).rem_euclid(tau)
+    };
+    if full || delta < 1e-9 {
+        delta = tau;
+    }
+    let segs = ((delta / (std::f64::consts::PI / 18.0)).ceil() as usize).clamp(2, 180);
+    let mut out = Vec::with_capacity(segs + 1);
+    for i in 0..=segs {
+        let t = a0 + if ccw { 1.0 } else { -1.0 } * delta * (i as f64 / segs as f64);
+        let (ct, st) = (t.cos(), t.sin());
+        out.push([
+            ax.origin[0] + rx * ct * x[0] + ry * st * y[0],
+            ax.origin[1] + rx * ct * x[1] + ry * st * y[1],
+            ax.origin[2] + rx * ct * x[2] + ry * st * y[2],
+        ]);
+    }
+    out
+}
+
+fn sample_bspline_edge(bs: &Bspline, start: [f64; 3], end: [f64; 3], forward: bool) -> Vec<[f64; 3]> {
+    let (a, b) = bs.domain();
+    if !(b > a + 1e-12) {
+        return vec![start, end];
+    }
+    let closed = norm3(sub3(start, end)) < 1e-5;
+    let (us, ue) = if closed {
+        if forward {
+            (a, b)
+        } else {
+            (b, a)
+        }
+    } else {
+        let Some(us) = bs.nearest_param(start) else {
+            return vec![start, end];
+        };
+        let Some(ue) = bs.nearest_param(end) else {
+            return vec![start, end];
+        };
+        if (ue - us).abs() < 1e-9 {
+            return vec![start, end];
+        }
+        (us, ue)
+    };
+    let frac = ((ue - us).abs() / (b - a)).min(1.0);
+    let segs = ((frac * 48.0).ceil() as usize).clamp(4, 96);
+    let mut out = Vec::with_capacity(segs + 1);
+    for i in 0..=segs {
+        let t = i as f64 / segs as f64;
+        if i == 0 {
+            out.push(start);
+        } else if i == segs {
+            out.push(end);
+        } else {
+            out.push(bs.eval(us + (ue - us) * t));
+        }
     }
     out
 }
@@ -2422,6 +2633,20 @@ fn loop_polyline(ets: &EntMap, loop_id: usize) -> Result<Vec<[f64; 3]>, String> 
                     poly.push(start);
                 }
                 let pts = sample_arc(&ax, r, start, end, effective);
+                poly.extend_from_slice(&pts[1..]);
+            }
+            Curve::Ellipse { ax, rx, ry } => {
+                if poly.is_empty() {
+                    poly.push(start);
+                }
+                let pts = sample_ellipse_arc(&ax, rx, ry, start, end, effective);
+                poly.extend_from_slice(&pts[1..]);
+            }
+            Curve::BSpline(bs) => {
+                if poly.is_empty() {
+                    poly.push(start);
+                }
+                let pts = sample_bspline_edge(&bs, start, end, effective);
                 poly.extend_from_slice(&pts[1..]);
             }
         }
