@@ -624,6 +624,20 @@ fn full_headless_workflow_from_schematic_to_gerber() {
     assert_eq!(code, 0, "{imp5}");
     assert_eq!(imp5["solids"].as_u64().unwrap(), solids_n);
     assert_eq!(imp5["skipped_faces"], 0);
+    // Drill holes cut through the board substrate (16-gon walls, no new solids).
+    let step_holes = project.join("out").join("board_holes.step");
+    let (code, r, _) = run(
+        Some(&project),
+        &["board", "step", "--drill-holes", "--out", step_holes.to_str().unwrap()],
+    );
+    assert_eq!(code, 0, "{r}");
+    assert_eq!(r["drill_holes"], true);
+    assert_eq!(r["solids"].as_u64().unwrap(), solids_n);
+    assert_eq!(r["warnings"].as_array().unwrap().len(), 0, "{r}");
+    let (code, imp6, _) = run(None, &["step-import", step_holes.to_str().unwrap()]);
+    assert_eq!(code, 0, "{imp6}");
+    assert_eq!(imp6["solids"].as_u64().unwrap(), solids_n);
+    assert_eq!(imp6["skipped_faces"], 0);
 
     // 2D and 3D PCB PNG images
     for view in ["2d", "3d"] {
@@ -802,7 +816,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         json!({"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"seda_board_netclass","arguments":{"project": project_s, "action": "remove", "name": "POWER"}}}),
         json!({"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"name":"seda_render","arguments":{"project": project_s, "target": "step"}}}),
         json!({"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"seda_step_import","arguments":{"file": project.join("out").join("step.step").to_string_lossy().to_string(), "out": dir.join("mcp_mesh.stl").to_string_lossy().to_string()}}}),
-        json!({"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"seda_render","arguments":{"project": project_s, "target": "step", "fuse_shapes": true, "copper": true, "silkscreen": true, "timestamp": "2026-01-02T03:04:05", "out": dir.join("mcp_step_ts.step").to_string_lossy().to_string()}}}),
+        json!({"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"seda_render","arguments":{"project": project_s, "target": "step", "fuse_shapes": true, "copper": true, "silkscreen": true, "drill_holes": true, "timestamp": "2026-01-02T03:04:05", "out": dir.join("mcp_step_ts.step").to_string_lossy().to_string()}}}),
     ];
     for req in &requests {
         writeln!(stdin, "{req}").unwrap();

@@ -540,6 +540,9 @@ enum BoardCmd {
         /// Export silkscreen references / board texts as a `Silkscreen` surface product.
         #[arg(long)]
         silkscreen: bool,
+        /// Cut pad/via drill holes (16-gon cylinders) through the board substrate.
+        #[arg(long)]
+        drill_holes: bool,
     },
 }
 
@@ -2135,6 +2138,7 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             timestamp,
             copper,
             silkscreen,
+            drill_holes,
         } => {
             let opts = StepOptions {
                 board_only,
@@ -2142,6 +2146,7 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
                 timestamp: timestamp.clone(),
                 include_copper: copper,
                 include_silkscreen: silkscreen,
+                drill_holes,
             };
             let report = board_step_with_options(&ctx.project, &library, Some(ctx.dir.as_path()), &opts);
             write_bytes_file(&out, report.step.as_bytes())?;
@@ -2156,6 +2161,7 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
                 "fuse_shapes": fuse_shapes,
                 "copper": copper,
                 "silkscreen": silkscreen,
+                "drill_holes": drill_holes,
                 "warnings": report.warnings,
             }))?;
             return Ok(0);

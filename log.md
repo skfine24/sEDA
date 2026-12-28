@@ -2002,3 +2002,28 @@
 - **Known limitations:** spheres, tori and B-spline/NURBS surfaces still skipped on import;
   zones, solder mask, keepout not exported; copper solids per pad/track segment/via/layer
   (large files on big boards); barrels/rings are separate touching solids.
+
+
+## 2026-12-28 ? Build 54 (v0.1.54): STEP board substrate drill holes (`--drill-holes`)
+
+- **Version:** `0.1.54` (build 54).
+- **Summary:**
+  - `board_drill_holes(project, library)`: collects pad drills (plated THT + NPTH, via
+    `collect_pads` `drill_mm > 0.1`) and via drills (`Via.drill > 0.1`), deduplicating
+    coincident holes (keeping the larger radius).
+  - `board_solid(board, drill_holes)`: each hole becomes a 16-gon loop in the top/bottom
+    plate faces and 16 inward-facing wall quads (same face/loop machinery as cutouts);
+    closed shell with genus per hole.
+  - `StepOptions.drill_holes`; CLI `board step --drill-holes` (JSON `"drill_holes"`); MCP
+    `seda_render` target `step` accepts `drill_holes`.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-export/src/step.rs`, `crates/seda-export/tests/export.rs`,
+  `crates/seda-cli/src/main.rs`, `crates/seda-cli/src/mcp.rs`,
+  `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 110 tests pass (new drill-hole substrate test: PCB 38 faces /
+    108 edges / 72 verts, 32 wall triangles at H1 and at the via, none without the flag).
+  - Manual: AF1400X `--drill-holes` -> 7.24 MB, 1.7 s, 136 solids, 0 warnings; import
+    5,930 faces / 19,924 triangles / 0 skipped (~46 s, multi-hole face bridging is O(n^2)).
+- **Known limitations:** holes are 16-gon cylinders (no oval slots), cutout walls straight,
+  multi-hole face triangulation slow on import for boards with hundreds of drills.

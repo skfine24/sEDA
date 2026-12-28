@@ -207,7 +207,36 @@ fn clean_polygon(poly: &[Point2]) -> Vec<Point2> {
 // Board substrate B-rep
 // ---------------------------------------------------------------------------
 
-fn board_solid(board: &BoardDoc) -> BrepSolid {
+fn board_drill_holes(project: &Project, library: &Library) -> Vec<(Point2, f64)> {
+    let mut holes: Vec<(Point2, f64)> = Vec::new();
+    for pad in collect_pads(project, library) {
+        if pad.drill_mm.is_finite() && pad.drill_mm > 0.1 {
+            holes.push((pad.center, pad.drill_mm / 2.0));
+        }
+    }
+    for v in &project.board.vias {
+        if v.drill.is_finite() && v.drill > 0.1 {
+            holes.push((Point2::new(v.x, v.y), v.drill / 2.0));
+        }
+    }
+    // Deduplicate coincident holes (keep the larger radius).
+    let mut out: Vec<(Point2, f64)> = Vec::new();
+    for (c, r) in holes {
+        if let Some(existing) = out
+            .iter_mut()
+            .find(|(ec, _)| (ec.x - c.x).abs() < 1e-4 && (ec.y - c.y).abs() < 1e-4)
+        {
+            if r > existing.1 {
+                existing.1 = r;
+            }
+        } else {
+            out.push((c, r));
+        }
+    }
+    out
+}
+
+fn board_solid(board: &BoardDoc, drill_holes: &[(Point2, f64)]) -> BrepSolid {
     let thickness = if board.thickness_mm.is_finite() && board.thickness_mm > 0.01 {
         board.thickness_mm
     } else {
@@ -244,17 +273,26 @@ fn board_solid(board: &BoardDoc) -> BrepSolid {
     let zb = -thickness;
     let mut faces: Vec<Face> = Vec::new();
     let lift = |poly: &[Point2], z: f64| -> Vec<[f64; 3]> { poly.iter().map(|p| [p.x, p.y, z]).collect() };
-    // Top (+Z) and bottom (-Z) plate faces, with cutouts as inner loops.
-    faces.push(oriented_face(
-        lift(&outline, zt),
-        cutouts.iter().map(|c| lift(c, zt)).collect(),
-        [0.0, 0.0, 1.0],
-    ));
-    faces.push(oriented_face(
-        lift(&outline, zb),
-        cutouts.iter().map(|c| lift(c, zb)).collect(),
-        [0.0, 0.0, -1.0],
-    ));
+    // Drill holes (pads/vias) as 16-gon polygons in the substrate plates.
+    let hole_polys: Vec<Vec<Point2>> = drill_holes
+        .iter()
+        .filter(|(c, r)| r.is_finite() && *r > 0.05 && c.x.is_finite() && c.y.is_finite())
+        .map(|(c, r)| {
+            (0..16usize)
+                .map(|i| {
+                    let a = i as f64 * std::f64::consts::TAU / 16.0;
+                    Point2::new(c.x + r * a.cos(), c.y + r * a.sin())
+                })
+                .collect()
+        })
+        .collect();
+    // Top (+Z) and bottom (-Z) plate faces, with cutouts and drill holes as inner loops.
+    let mut top_holes: Vec<Vec<[f64; 3]>> = cutouts.iter().map(|c| lift(c, zt)).collect();
+    top_holes.extend(hole_polys.iter().map(|h| lift(h, zt)));
+    let mut bot_holes: Vec<Vec<[f64; 3]>> = cutouts.iter().map(|c| lift(c, zb)).collect();
+    bot_holes.extend(hole_polys.iter().map(|h| lift(h, zb)));
+    faces.push(oriented_face(lift(&outline, zt), top_holes, [0.0, 0.0, 1.0]));
+    faces.push(oriented_face(lift(&outline, zb), bot_holes, [0.0, 0.0, -1.0]));
     // Outer side walls; for a CCW outline the outward normal of a->b is (dy, -dx, 0).
     let n = outline.len();
     for i in 0..n {
@@ -273,6 +311,20 @@ fn board_solid(board: &BoardDoc) -> BrepSolid {
         for i in 0..m {
             let a = cut[i];
             let b = cut[(i + 1) % m];
+            let (dx, dy) = (b.x - a.x, b.y - a.y);
+            if dx.abs() < 1e-12 && dy.abs() < 1e-12 {
+                continue;
+            }
+            let quad = vec![[a.x, a.y, zb], [b.x, b.y, zb], [b.x, b.y, zt], [a.x, a.y, zt]];
+            faces.push(oriented_face(quad, Vec::new(), [-dy, dx, 0.0]));
+        }
+    }
+    // Drill hole walls (normal pointing toward the hole centre = -dy, dx for CCW rings).
+    for hole in &hole_polys {
+        let m = hole.len();
+        for i in 0..m {
+            let a = hole[i];
+            let b = hole[(i + 1) % m];
             let (dx, dy) = (b.x - a.x, b.y - a.y);
             if dx.abs() < 1e-12 && dy.abs() < 1e-12 {
                 continue;
@@ -976,6 +1028,8 @@ pub struct StepOptions {
     pub include_copper: bool,
     /// Export silkscreen references / board texts as flat faces in a `Silkscreen` product.
     pub include_silkscreen: bool,
+    /// Cut pad/via drill holes (16-gon cylinders) through the board substrate.
+    pub drill_holes: bool,
 }
 
 pub fn board_step(
@@ -1003,10 +1057,15 @@ pub fn board_step_with_options(
     base_dir: Option<&Path>,
     opts: &StepOptions,
 ) -> StepExport {
+    let holes = if opts.drill_holes {
+        board_drill_holes(project, library)
+    } else {
+        Vec::new()
+    };
     let mut groups: Vec<ProductGroup> = vec![ProductGroup {
         name: "PCB".into(),
         placement: None,
-        kind: GroupKind::Solids(vec![board_solid(&project.board)]),
+        kind: GroupKind::Solids(vec![board_solid(&project.board, &holes)]),
     }];
     let mut warnings: Vec<String> = Vec::new();
     let mut components = 0usize;

@@ -225,6 +225,9 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   `(fp.x, fp.y - 0.3)` like the 2D board SVG; bottom-side footprints mirrored on the bottom)
   and board texts (`F.*` layers on top at z = 0.01, `B.*` layers mirrored at
   z = -board_thickness - 0.01, rotated by the text rotation, size from `size_mm`).
+  `--drill-holes` cuts every pad drill (plated THT and NPTH) and via drill through the
+  board substrate as a 16-gon cylindrical hole (inner loops in the top/bottom plate faces
+  plus 16 wall quads per hole; coincident drills are deduplicated keeping the larger).
 - **STEP 3D import (build 46+)**: `seda step-import file.step [--out mesh.stl|obj]` and MCP
   `seda_step_import` tessellate STEP files (`PLANE` faces with `LINE`/`CIRCLE` edges, hole
   loops with bridge insertion + ear clipping, `CYLINDRICAL_SURFACE` walls, `SURFACE_CURVE` /
@@ -233,7 +236,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   External footprint models may now be `.step`/`.stp` as well: the 3D PNG preview and STEP
   export read them through the same importer.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.53`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.54`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -344,7 +347,7 @@ blinky/
 | Library | `lib list [--query]`, `lib search <q>`, `lib show <id>`, `lib lint [--part id]`, `lib add <part.json>`, `lib verify --file records.json \| --part ID --distributor D --sku S [--mpn M --stock N --price P --currency USD --url U --note T]` (supplier sourcing verification; MPN mismatch/unsafe URL/negative price rejected; writes `library/sourcing_verified.json`) |
 | Schematic | `sch describe`, `sch pins [--ref R]`, `sch add-part`, `sch connect --from A.1 --to B.2`, `sch wire --points "x,y;..."`, `sch add-label --name N --at x,y \| --at-pin R.1 --kind local\|global\|power`, `sch add-junction`, `sch add-nc`, `sch move`, `sch set`, `sch render --out file.svg`, `sch pdf --out file.pdf` (A4 landscape) |
 | Checks/derived | `erc`, `netlist`, `bom [--format json\|csv\|md\|xlsx\|jlc] [--out file] [--require-verified]` (xlsx defaults to `out/bom.xlsx`; jlc to `out/bom_jlc.csv` in MCP), `pos [--out file] [--format detailed\|jlc] [--smd-only]` (omitting `--out` prints CSV) |
-| PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board rules [--min-track-width M] [--min-clearance M] [--min-via-diameter M] [--min-via-drill M] [--hole-clearance M] [--copper-edge-clearance M] [--min-annular-ring M] [--hole-to-board-edge M]` (show/update DRC rules), `board waiver list \| add --check C --contains S [--reason R] \| remove ID` (audited DRC waivers), `board netclass list \| set NAME [--width --clearance --via-diameter --via-drill --nets "A,B" --patterns "USB_*,CC[12]" --max-length MM --max-skew MM --impedance-ohm OHM --impedance-tolerance-pct PCT] \| remove NAME` (netclass management; nets are assigned exclusively, wildcard patterns are matched in class order after explicit nets, optional max-length/skew limits are DRC-enforced, and Default cannot be removed), `board stats` (design-quality metrics, net lengths, layer usage, DRC summary), `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board set REF [--value V] [--mpn M]` (value mirrors to the schematic symbol), `board remove-footprint REF` (locked footprints must be unlocked), `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf`, `board step --out file.step [--board-only] [--fuse-shapes] [--timestamp TS] [--copper] [--silkscreen]` (AP214 3D assembly STEP) |
+| PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board rules [--min-track-width M] [--min-clearance M] [--min-via-diameter M] [--min-via-drill M] [--hole-clearance M] [--copper-edge-clearance M] [--min-annular-ring M] [--hole-to-board-edge M]` (show/update DRC rules), `board waiver list \| add --check C --contains S [--reason R] \| remove ID` (audited DRC waivers), `board netclass list \| set NAME [--width --clearance --via-diameter --via-drill --nets "A,B" --patterns "USB_*,CC[12]" --max-length MM --max-skew MM --impedance-ohm OHM --impedance-tolerance-pct PCT] \| remove NAME` (netclass management; nets are assigned exclusively, wildcard patterns are matched in class order after explicit nets, optional max-length/skew limits are DRC-enforced, and Default cannot be removed), `board stats` (design-quality metrics, net lengths, layer usage, DRC summary), `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board set REF [--value V] [--mpn M]` (value mirrors to the schematic symbol), `board remove-footprint REF` (locked footprints must be unlocked), `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf`, `board step --out file.step [--board-only] [--fuse-shapes] [--timestamp TS] [--copper] [--silkscreen] [--drill-holes]` (AP214 3D assembly STEP) |
 | Skills | `skill list`, `skill show <id>`, `skill add <file>`, `skill apply <id>`, `skill disable <id>`, `skill remove <id>`, `skill check` |
 | Routing | `route [--optimize] [--place] [--joint] [--place-candidates N] [--refine N] [--place-iterations N] [--incremental --nets "A,B" | --footprint REF] [--grid] [--passes] [--attempts] [--seed] [--via-cost] [--via-costs] [--net-weight NET=W] [--neck-down-width] [--auto-neck-down] [--objective] [--neck-caps] [--spcb PATH] [--drc]` |
 | Export | `gerber [--out DIR] [--zone-step MM]` (Gerber + Excellon, copper zone fill), `package [--out DIR] [--zone-step MM]` (complete manufacturing package: gerbers, BOM/CPL, PDFs, PNGs, `manifest.json`, `gerbers.zip`, `package.zip`), `sch render`, `board render` (SVG), `step-import <file.step> [--out mesh.stl\|obj]` (STEP B-rep tessellation summary + optional STL/OBJ) |
@@ -784,8 +787,10 @@ and are cross-platform.
   open-surface product with flat quads
   (run-merged 5x7 bitmap pixels) for footprint references at `(fp.x, fp.y - 0.3)` and board
   texts on `F.*` (z = 0.01) or mirrored `B.*` layers (z = -board_thickness - 0.01). The JSON
-  report includes `solids`, `surfaces`, `components`, `fuse_shapes`, `copper`, `silkscreen`
-  and `warnings`. `--out` is required (`seda save` does not write `out/board.step`).
+  `--drill-holes` cuts pad/via drills into the PCB substrate solid as 16-gon holes (through
+  the board thickness, top/bottom inner loops + wall quads; same solid count). The JSON
+  report includes `solids`, `surfaces`, `components`, `fuse_shapes`, `copper`, `silkscreen`,
+  `drill_holes` and `warnings`. `--out` is required (`seda save` does not write `out/board.step`).
 - **STEP import - `seda step-import file.step [--out mesh.stl|obj]`**: parses the Part 21 DATA
   section (multi-line entities, complex entities, strings/escapes), reads `ADVANCED_FACE`
   bounds (`FACE_OUTER_BOUND`/`FACE_BOUND`), `EDGE_LOOP`/`ORIENTED_EDGE`/`EDGE_CURVE` with
@@ -1046,7 +1051,7 @@ and are cross-platform.
   and `pos_csv` (CPL CSV with optional `format`/`smd_only`); `seda_step_import` (`file`, optional
   `out`) tessellates a STEP file into a mesh summary and optional STL/OBJ without requiring a
   project; the `step` render target also accepts `board_only`, `fuse_shapes`, `timestamp`,
-  `copper` and `silkscreen`; `seda_bom` accepts `format: "xlsx"` (defaults to `out/bom.xlsx`) and
+  `copper`, `silkscreen` and `drill_holes`; `seda_bom` accepts `format: "xlsx"` (defaults to `out/bom.xlsx`) and
   `"jlc"` (defaults to `out/bom_jlc.csv`) when `out` is omitted.
 - `seda_package` MCP tool builds the complete manufacturing package (same as CLI `package`).
 - AI MCP tools: `seda_ai_status` (redacted config summary), `seda_ai_setup` (same fields as
@@ -1090,12 +1095,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.53, build 53)
-cargo test --workspace       # 109 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.54, build 54)
+cargo test --workspace       # 110 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 53 = `0.1.53`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 54 = `0.1.54`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -1130,6 +1135,16 @@ cargo test --workspace       # 109 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.54 (build 54) board substrate drill holes validation:**
+  `cargo test --workspace` 110 tests pass (new `step_drill_holes_cut_through_board_substrate`:
+  fixture with an added MountingHole_3.2mm (NPTH) and the fixture via -> default PCB solid
+  6 faces / 12 edges / 8 verts; `drill_holes: true` -> PCB 38 faces / 108 edges / 72 verts,
+  0 bad edges / 0 missing refs, re-import yields 32 full-thickness wall triangles at H1
+  (16-gon) and 32 at the via, none without the option).
+  - Manual: AF1400X `board step --drill-holes` -> 7.24 MB, 1.7 s, 136 solids, 0 warnings
+    (every pad/via drill cut); `step-import` -> 5,930 faces / 19,924 triangles / 0 skipped
+    (import takes ~46 s because the top/bottom faces contain hundreds of hole loops and
+    hole bridging is O(n^2) - export is unaffected).
 - **v0.1.53 (build 53) THT plated barrels and conical STEP import validation:**
   `cargo test --workspace` 109 tests pass.
   - `step_copper_export_includes_inner_layers_and_tht_pad_holes` extended: four plated THT
@@ -1818,11 +1833,12 @@ cargo test --workspace       # 109 tests
   are exported as an uncolored one-sided `SHELL_BASED_SURFACE_MODEL` open shell (no
   solidification/capping, no thickness, not a watertight solid; closed components of the
   same model remain solids), the header timestamp is the current UTC time unless
-  `--timestamp` is given, and cutout walls are straight (no stepped or plated edges). STEP
-  import tessellates `PLANE` and `CYLINDRICAL_SURFACE` faces with `LINE`/`CIRCLE` edge curves
-  and applies assembly occurrence transforms; `PLANE`, `CYLINDRICAL_SURFACE` and
-  `CONICAL_SURFACE` faces are meshable, while faces on spheres, tori and B-spline/NURBS
-  surfaces are skipped and reported (`skipped_faces`, `warnings`), hole triangulation
+  `--timestamp` is given; the board substrate has no drill holes unless `--drill-holes` is
+  given (then pad/via drills are cut as 16-gon cylinders; cutout walls stay straight polygons
+  without plating). STEP import tessellates `PLANE`, `CYLINDRICAL_SURFACE` and
+  `CONICAL_SURFACE` faces with `LINE`/`CIRCLE` edge curves and applies assembly occurrence
+  transforms, while faces on spheres, tori and B-spline/NURBS surfaces are skipped and
+  reported (`skipped_faces`, `warnings`); hole triangulation
   assumes simple non-overlapping planar loops, circle/cylinder tessellation is fixed-angle
   (10-15 degrees, no chord tolerance control), `TRIMMED_CURVE` bounds come from the edge
   vertices, and imported STEP geometry is converted to a triangle mesh only (B-rep topology

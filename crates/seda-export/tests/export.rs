@@ -1302,3 +1302,77 @@ fn step_import_tessellates_conical_surface() {
     let stl = mesh_to_ascii_stl(&mesh.triangles, "cone");
     assert!(stl.contains("facet normal") && stl.contains("endsolid cone"));
 }
+
+
+#[test]
+fn step_drill_holes_cut_through_board_substrate() {
+    let (lib, mut project) = fixture();
+    seda_cad::add_board_footprint(&mut project, &lib, "MountingHole_3.2mm", Some("H1"), 50.0, 30.0, 0.0, None, false)
+        .unwrap();
+    // Default: solid substrate (no holes), 7 solids.
+    let plain = board_step(&project, &lib, None, false);
+    let (_, plain_solids, _) = validate_step(&plain.step);
+    let plain_pcb = plain_solids.iter().find(|s| s.name == "PCB").unwrap();
+    assert_eq!((plain_pcb.faces, plain_pcb.edges, plain_pcb.verts), (6, 12, 8));
+
+    let opts = StepOptions {
+        drill_holes: true,
+        ..Default::default()
+    };
+    let out = board_step_with_options(&project, &lib, None, &opts);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert_eq!(out.solids, 7);
+    let (_, solids, missing) = validate_step(&out.step);
+    assert!(missing.is_empty());
+    for s in &solids {
+        assert_eq!(s.bad_edges, 0, "solid {} not closed", s.name);
+    }
+    // Two holes (via 0.4 mm drill at 17.5, 10 and H1 3.2 mm NPTH at 50, 30):
+    // each hole adds a 16-gon loop in top and bottom faces plus 16 wall quads.
+    let pcb = solids.iter().find(|s| s.name == "PCB").unwrap();
+    assert_eq!(pcb.faces, 6 + 2 * 16, "PCB faces");
+    assert_eq!(pcb.edges, 12 + 2 * 48, "PCB edges");
+    assert_eq!(pcb.verts, 8 + 2 * 32, "PCB verts");
+
+    // Re-import: hole walls appear as triangles spanning the board thickness at both holes.
+    let mesh = parse_step_mesh(&out.step).expect("parse drill-hole STEP");
+    assert_eq!(mesh.solids, 7);
+    assert_eq!(mesh.skipped_faces, 0, "warnings: {:?}", mesh.warnings);
+    let mut h1_wall = 0usize;
+    let mut via_wall = 0usize;
+    for t in &mesh.triangles {
+        let zs = [t[0][2] as f64, t[1][2] as f64, t[2][2] as f64];
+        let zmin = zs.iter().cloned().fold(f64::INFINITY, f64::min);
+        let zmax = zs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        if zmax - zmin < 1.0 {
+            continue; // only full-thickness wall triangles
+        }
+        let cx = (t[0][0] + t[1][0] + t[2][0]) as f64 / 3.0;
+        let cy = (t[0][1] + t[1][1] + t[2][1]) as f64 / 3.0;
+        if ((cx - 50.0).powi(2) + (cy - 30.0).powi(2)).sqrt() < 2.0 {
+            h1_wall += 1;
+        }
+        if ((cx - 17.5).powi(2) + (cy - 10.0).powi(2)).sqrt() < 0.3 {
+            via_wall += 1;
+        }
+    }
+    assert_eq!(h1_wall, 32, "H1 16-gon wall quads -> 32 triangles");
+    assert_eq!(via_wall, 32, "via 16-gon wall quads -> 32 triangles");
+    // Without drill_holes the mesh has no full-thickness wall triangles near H1.
+    let plain_mesh = parse_step_mesh(&plain.step).expect("parse plain STEP");
+    let plain_h1 = plain_mesh
+        .triangles
+        .iter()
+        .filter(|t| {
+            let zs = [t[0][2] as f64, t[1][2] as f64, t[2][2] as f64];
+            let zmin = zs.iter().cloned().fold(f64::INFINITY, f64::min);
+            let zmax = zs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            zmax - zmin > 1.0 && {
+                let cx = (t[0][0] + t[1][0] + t[2][0]) as f64 / 3.0;
+                let cy = (t[0][1] + t[1][1] + t[2][1]) as f64 / 3.0;
+                ((cx - 50.0).powi(2) + (cy - 30.0).powi(2)).sqrt() < 2.0
+            }
+        })
+        .count();
+    assert_eq!(plain_h1, 0);
+}
