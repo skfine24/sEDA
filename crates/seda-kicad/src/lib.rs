@@ -169,6 +169,36 @@ pub fn write_kicad_pcb(
     }
     let _ = writeln!(s, "\t)");
     let _ = writeln!(s, "\t(setup");
+    if !board.dielectrics.is_empty() && board.copper_layers.len() >= 2 {
+        let _ = writeln!(s, "\t\t(stackup");
+        for (i, layer) in board.copper_layers.iter().enumerate() {
+            if i > 0 {
+                let gap = board
+                    .dielectrics
+                    .iter()
+                    .find(|d| d.after_layer + 1 == i);
+                let (th, er, material) = match gap {
+                    Some(d) => (d.thickness_mm, d.epsilon_r, d.material.as_str()),
+                    None => (0.2, 4.5, "FR4"),
+                };
+                let kind = if i % 2 == 0 { "core" } else { "prepreg" };
+                let _ = writeln!(
+                    s,
+                    "\t\t\t(layer \"dielectric {i}\" (type \"{kind}\") (thickness {}) (material \"{}\") (epsilon_r {}) (loss_tangent 0.02))",
+                    fmt_num(th),
+                    escape_sexpr(if material.is_empty() { "FR4" } else { material }),
+                    fmt_num(er)
+                );
+            }
+            let _ = writeln!(
+                s,
+                "\t\t\t(layer \"{}\" (type \"copper\") (thickness {}))",
+                escape_sexpr(&layer.name),
+                fmt_num(layer.thickness_mm)
+            );
+        }
+        let _ = writeln!(s, "\t\t)");
+    }
     let _ = writeln!(s, "\t\t(pad_to_mask_clearance 0)");
     let _ = writeln!(s, "\t\t(allow_soldermask_bridges_in_footprints no)");
     let _ = writeln!(s, "\t\t(tenting front back)");

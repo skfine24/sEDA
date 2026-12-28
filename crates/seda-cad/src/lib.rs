@@ -366,6 +366,44 @@ pub fn part_by_ref<'a>(project: &Project, library: &'a Library, reference: &str)
 
 /// Resolve `(reference, pad_number) -> net name` from schematic netlist and
 /// each board footprint's pin_map.
+/// Approximate single-ended microstrip characteristic impedance (ohm), IPC-2141 style:
+/// `Z0 = 87 / sqrt(Er + 1.41) * ln(5.98 h / (0.8 w + t))`.
+/// `w` = trace width, `t` = copper thickness, `h` = dielectric height to reference plane (mm).
+pub fn microstrip_z0(w: f64, t: f64, h: f64, er: f64) -> Option<f64> {
+    if !(w > 0.0 && h > 0.0 && t >= 0.0 && er > 0.0) {
+        return None;
+    }
+    let arg = 5.98 * h / (0.8 * w + t);
+    if arg <= 0.0 {
+        return None;
+    }
+    let z = 87.0 / (er + 1.41).sqrt() * arg.ln();
+    if z.is_finite() && z > 0.0 {
+        Some(z)
+    } else {
+        None
+    }
+}
+
+/// Approximate single-ended stripline characteristic impedance (ohm), IPC-2141 style:
+/// `Z0 = 60 / sqrt(Er) * ln(4 b / (0.67 pi w (0.8 + t / w)))`.
+/// `b` = total dielectric spacing between the two reference planes (mm).
+pub fn stripline_z0(w: f64, t: f64, b: f64, er: f64) -> Option<f64> {
+    if !(w > 0.0 && b > 0.0 && t >= 0.0 && er > 0.0) {
+        return None;
+    }
+    let arg = 4.0 * b / (0.67 * std::f64::consts::PI * w * (0.8 + t / w));
+    if arg <= 0.0 {
+        return None;
+    }
+    let z = 60.0 / er.sqrt() * arg.ln();
+    if z.is_finite() && z > 0.0 {
+        Some(z)
+    } else {
+        None
+    }
+}
+
 pub fn pad_net_map(project: &Project, library: &Library) -> BTreeMap<(String, String), String> {
     let netlist = extract_netlist(project, library);
     let mut out: BTreeMap<(String, String), String> = BTreeMap::new();

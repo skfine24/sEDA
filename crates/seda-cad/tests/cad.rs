@@ -793,6 +793,8 @@ fn drc_net_length_and_diff_pair_skew_limits() {
         patterns: vec!["USB_*".into()],
         max_length_mm: Some(5.0),
         max_skew_mm: Some(0.5),
+        impedance_ohm: None,
+        impedance_tolerance_pct: None,
     });
     let report = run_drc(&project, &lib);
     let net_len = report.checks.iter().find(|c| c.name == "net_length").unwrap();
@@ -1071,4 +1073,79 @@ fn drc_reference_plane_flags_outer_track_over_inner_plane_void() {
         "{:?}",
         c.items
     );
+}
+
+#[test]
+fn drc_impedance_check_uses_stackup_dielectrics_and_netclass_target() {
+    // Formula sanity checks (IPC-2141 approximations).
+    let z = seda_cad::microstrip_z0(0.25, 0.035, 0.28, 4.5).unwrap();
+    assert!(z > 60.0 && z < 80.0, "microstrip z={z}");
+    let zs = seda_cad::stripline_z0(0.2, 0.035, 0.56, 4.5).unwrap();
+    assert!(zs > 20.0 && zs < 120.0, "stripline z={zs}");
+    assert!(seda_cad::microstrip_z0(0.0, 0.035, 0.28, 4.5).is_none());
+    assert!(seda_cad::stripline_z0(0.2, 0.035, 0.0, 4.5).is_none());
+
+    let lib = Library::builtin();
+    let mut project = two_connector_project(&lib);
+    seda_cad::set_copper_layers(&mut project, 4).unwrap();
+    for after in 0..3usize {
+        project.board.dielectrics.push(seda_core::DielectricLayer {
+            after_layer: after,
+            thickness_mm: 0.28,
+            epsilon_r: 4.5,
+            material: "FR4".into(),
+        });
+    }
+    sync_board(&mut project, &lib);
+    add_zone(
+        &mut project,
+        "GND",
+        vec!["In1.Cu".into()],
+        false,
+        Some(0.3),
+        vec![Point2::new(1.0, 1.0), Point2::new(59.0, 1.0), Point2::new(59.0, 39.0), Point2::new(1.0, 39.0)],
+    )
+    .unwrap();
+    add_track(&mut project, "N1", "F.Cu", Some(0.25), vec![Point2::new(20.0, 30.0), Point2::new(40.0, 30.0)]).unwrap();
+    let mk_imp = |target: f64, tol: f64| seda_core::NetClass {
+        name: "IMP".into(),
+        width: 0.25,
+        clearance: 0.2,
+        via_diameter: 0.8,
+        via_drill: 0.4,
+        nets: vec!["N1".into()],
+        patterns: Vec::new(),
+        max_length_mm: None,
+        max_skew_mm: None,
+        impedance_ohm: Some(target),
+        impedance_tolerance_pct: Some(tol),
+    };
+    project.netclasses.push(mk_imp(z, 5.0));
+    let imp_check = |p: &Project| {
+        run_drc(p, &lib).checks.into_iter().find(|c| c.name == "impedance").unwrap()
+    };
+    let c = imp_check(&project);
+    assert!(c.ok, "target matches estimated Z0: {} {:?}", c.detail, c.items);
+    assert!(c.detail.contains("1 impedance-controlled net"), "{}", c.detail);
+    // Target far from estimated Z0 fails with a readable estimated Z0 message.
+    *project.netclasses.last_mut().unwrap() = mk_imp(20.0, 10.0);
+    let c = imp_check(&project);
+    assert!(!c.ok, "{}", c.detail);
+    assert!(
+        c.items.iter().any(|i| i.contains("net N1 on F.Cu") && i.contains("estimated Z0") && i.contains("target 20.0")),
+        "{:?}",
+        c.items
+    );
+    // Missing stackup produces a clear finding instead of a bogus impedance number.
+    project.board.dielectrics.clear();
+    *project.netclasses.last_mut().unwrap() = mk_imp(50.0, 10.0);
+    let c = imp_check(&project);
+    assert!(!c.ok);
+    assert!(c.items.iter().any(|i| i.contains("no dielectric stackup")), "{:?}", c.items);
+    // No impedance targets -> pass (disabled).
+    project.netclasses.clear();
+    project.netclasses.push(seda_core::NetClass::default());
+    let c = imp_check(&project);
+    assert!(c.ok, "{}", c.detail);
+    assert!(c.detail.contains("no impedance_ohm limits configured"));
 }

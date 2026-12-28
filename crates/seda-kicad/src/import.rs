@@ -471,14 +471,55 @@ pub fn parse_kicad_pcb(text: &str, name: &str) -> Result<(Project, KicadImportRe
         l.name = ordered[i].clone();
         l.stack_index = i;
     }
-    // Stackup thicknesses.
+    // Stackup thicknesses and dielectric gaps.
+    let mut dielectrics: Vec<seda_core::DielectricLayer> = Vec::new();
     if let Some(setup) = root.child("setup") {
         if let Some(stackup) = setup.child("stackup") {
+            let mut current_copper: Option<usize> = None;
             for l in stackup.children("layer") {
                 if let Some(lname) = l.arg(0) {
-                    if let Some(th) = l.child("thickness").and_then(|t| t.arg_f64(0)) {
-                        if let Some(cl) = copper_layers.iter_mut().find(|c| c.name == lname) {
+                    if let Some(cl) = copper_layers.iter_mut().find(|c| c.name == lname) {
+                        if let Some(th) = l.child("thickness").and_then(|t| t.arg_f64(0)) {
                             cl.thickness_mm = th;
+                        }
+                        current_copper = Some(cl.stack_index);
+                        continue;
+                    }
+                    if lname.starts_with("dielectric") {
+                        if let Some(upper) = current_copper {
+                            let th = l
+                                .child("thickness")
+                                .and_then(|t| t.arg_f64(0))
+                                .unwrap_or(0.2);
+                            let er = l
+                                .child("epsilon_r")
+                                .and_then(|t| t.arg_f64(0))
+                                .unwrap_or(4.5);
+                            let material = l
+                                .child("material")
+                                .and_then(|m| m.arg(0))
+                                .unwrap_or("FR4")
+                                .to_string();
+                            if let Some(last) = dielectrics.last_mut() {
+                                if last.after_layer == upper {
+                                    let total = last.thickness_mm + th;
+                                    if total > 0.0 {
+                                        last.epsilon_r =
+                                            (last.epsilon_r * last.thickness_mm + er * th) / total;
+                                    }
+                                    last.thickness_mm = total;
+                                    if last.material.is_empty() {
+                                        last.material = material;
+                                    }
+                                    continue;
+                                }
+                            }
+                            dielectrics.push(seda_core::DielectricLayer {
+                                after_layer: upper,
+                                thickness_mm: th,
+                                epsilon_r: er,
+                                material,
+                            });
                         }
                     }
                 }
@@ -578,6 +619,7 @@ pub fn parse_kicad_pcb(text: &str, name: &str) -> Result<(Project, KicadImportRe
     });
     let mut board = BoardDoc {
         thickness_mm,
+        dielectrics,
         copper_layers,
         ..BoardDoc::default()
     };

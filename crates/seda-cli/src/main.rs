@@ -538,6 +538,12 @@ enum NetclassCmd {
         /// Maximum routed length skew for `_P`/`_N` or `+`/`-` pairs in this class (mm, DRC-enforced).
         #[arg(long)]
         max_skew: Option<f64>,
+        /// Target single-ended characteristic impedance for nets in this class (ohm, DRC-enforced).
+        #[arg(long)]
+        impedance_ohm: Option<f64>,
+        /// Allowed impedance tolerance percent (default 10 when --impedance-ohm is set).
+        #[arg(long)]
+        impedance_tolerance_pct: Option<f64>,
     },
     /// Remove a netclass (Default cannot be removed; its nets fall back to Default).
     Remove { name: String },
@@ -1808,6 +1814,8 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
                 patterns,
                 max_length,
                 max_skew,
+                impedance_ohm,
+                impedance_tolerance_pct,
             } => {
                 let split_csv = |value: Option<String>| {
                     value.map(|s| {
@@ -1828,6 +1836,8 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
                     split_csv(patterns),
                     max_length,
                     max_skew,
+                    impedance_ohm,
+                    impedance_tolerance_pct,
                 )?;
             }
             NetclassCmd::Remove { name } => {

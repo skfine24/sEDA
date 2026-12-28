@@ -165,7 +165,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   reload/project switch, and removed by Dismiss/Apply/Clear chat. Pending proposals survive
   sending further messages.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.41`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.42`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -275,7 +275,7 @@ blinky/
 | Library | `lib list [--query]`, `lib search <q>`, `lib show <id>`, `lib lint [--part id]`, `lib add <part.json>`, `lib verify --file records.json \| --part ID --distributor D --sku S [--mpn M --stock N --price P --currency USD --url U --note T]` (supplier sourcing verification; MPN mismatch/unsafe URL/negative price rejected; writes `library/sourcing_verified.json`) |
 | Schematic | `sch describe`, `sch pins [--ref R]`, `sch add-part`, `sch connect --from A.1 --to B.2`, `sch wire --points "x,y;..."`, `sch add-label --name N --at x,y \| --at-pin R.1 --kind local\|global\|power`, `sch add-junction`, `sch add-nc`, `sch move`, `sch set`, `sch render --out file.svg`, `sch pdf --out file.pdf` (A4 landscape) |
 | Checks/derived | `erc`, `netlist`, `bom [--format json\|csv\|md\|xlsx\|jlc] [--out file] [--require-verified]` (xlsx defaults to `out/bom.xlsx`; jlc to `out/bom_jlc.csv` in MCP), `pos [--out file] [--format detailed\|jlc] [--smd-only]` (omitting `--out` prints CSV) |
-| PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board rules [--min-track-width M] [--min-clearance M] [--min-via-diameter M] [--min-via-drill M] [--hole-clearance M] [--copper-edge-clearance M] [--min-annular-ring M] [--hole-to-board-edge M]` (show/update DRC rules), `board waiver list \| add --check C --contains S [--reason R] \| remove ID` (audited DRC waivers), `board netclass list \| set NAME [--width --clearance --via-diameter --via-drill --nets "A,B" --patterns "USB_*,CC[12]" --max-length MM --max-skew MM] \| remove NAME` (netclass management; nets are assigned exclusively, wildcard patterns are matched in class order after explicit nets, optional max-length/skew limits are DRC-enforced, and Default cannot be removed), `board stats` (design-quality metrics, net lengths, layer usage, DRC summary), `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board set REF [--value V] [--mpn M]` (value mirrors to the schematic symbol), `board remove-footprint REF` (locked footprints must be unlocked), `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf` |
+| PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board rules [--min-track-width M] [--min-clearance M] [--min-via-diameter M] [--min-via-drill M] [--hole-clearance M] [--copper-edge-clearance M] [--min-annular-ring M] [--hole-to-board-edge M]` (show/update DRC rules), `board waiver list \| add --check C --contains S [--reason R] \| remove ID` (audited DRC waivers), `board netclass list \| set NAME [--width --clearance --via-diameter --via-drill --nets "A,B" --patterns "USB_*,CC[12]" --max-length MM --max-skew MM --impedance-ohm OHM --impedance-tolerance-pct PCT] \| remove NAME` (netclass management; nets are assigned exclusively, wildcard patterns are matched in class order after explicit nets, optional max-length/skew limits are DRC-enforced, and Default cannot be removed), `board stats` (design-quality metrics, net lengths, layer usage, DRC summary), `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board set REF [--value V] [--mpn M]` (value mirrors to the schematic symbol), `board remove-footprint REF` (locked footprints must be unlocked), `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf` |
 | Skills | `skill list`, `skill show <id>`, `skill add <file>`, `skill apply <id>`, `skill disable <id>`, `skill remove <id>`, `skill check` |
 | Routing | `route [--optimize] [--place] [--joint] [--place-candidates N] [--refine N] [--place-iterations N] [--incremental --nets "A,B" | --footprint REF] [--grid] [--passes] [--attempts] [--seed] [--via-cost] [--via-costs] [--net-weight NET=W] [--neck-down-width] [--auto-neck-down] [--objective] [--neck-caps] [--spcb PATH] [--drc]` |
 | Export | `gerber [--out DIR] [--zone-step MM]` (Gerber + Excellon, copper zone fill), `package [--out DIR] [--zone-step MM]` (complete manufacturing package: gerbers, BOM/CPL, PDFs, PNGs, `manifest.json`, `gerbers.zip`, `package.zip`), `sch render`, `board render` (SVG) |
@@ -514,6 +514,16 @@ placement/rotation/side/lock; `board add-track`, `board add-via`, `board add-zon
   segment midpoint must be referenced by copper on the adjacent inner plane (5 probes within
   ~0.25 mm); wide reference-plane voids are reported with net, layers and location. Boards
   with no inner plane fills (e.g. 2-layer) pass with `no inner reference-plane fills`.
+- `impedance` ? for netclasses with `impedance_ohm` set, estimates single-ended
+  characteristic impedance for each routed (net, layer, width) group from the dielectric
+  stackup (`BoardDoc.dielectrics`: gap thickness, `epsilon_r`, material between copper
+  layers) and nearest inner reference-plane layer(s) with zone fill: outer layers use an
+  IPC-2141 microstrip formula, inner layers between two planes use IPC-2141 stripline,
+  inner layers with one plane use microstrip; tolerance is
+  `impedance_tolerance_pct` (default 10%). No dielectric stackup ? explicit finding instead
+  of a bogus Z0; no `impedance_ohm` targets ? passes with
+  `no impedance_ohm limits configured`. KiCad import reads stackup dielectric thickness /
+  `epsilon_r` / material and export writes the stackup back to `.kicad_pcb`.
 - `dangling_tracks` — stub detection for tracks with a non-empty net: both polyline endpoints
   must touch same-net copper on the track layer — a pad (circle/polygon overlap with half track
   width), a via spanning the layer, another track segment (or a non-adjacent own segment), or a
@@ -937,12 +947,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.41, build 41)
+cargo build --release        # target/release/seda(.exe) (v0.1.42, build 42)
 cargo test --workspace       # 85 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 41 = `0.1.41`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 42 = `0.1.42`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -977,6 +987,17 @@ cargo test --workspace       # 85 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.42 (build 42) stackup dielectric model + controlled-impedance DRC validation:**
+  `cargo test --workspace` 89 tests pass (new CAD test
+  `drc_impedance_check_uses_stackup_dielectrics_and_netclass_target` checks microstrip /
+  stripline formula sanity, 4-layer 0.28 mm / Er 4.5 stackup + In1 plane: target equal to
+  estimated Z0 passes with `1 impedance-controlled net`, target 20 ohm fails with
+  `estimated Z0 ... target 20.0`, missing dielectrics reports `no dielectric stackup`, and
+  no targets reports `no impedance_ohm limits configured`; KiCad import test extended with a
+  4-layer stackup asserting 3 dielectric gaps, thickness/Er/material and `(stackup ...)`
+  writer output).
+  - AF1400X P3 1.0.2 `.kicad_pcb` import now reads its stackup: 3 dielectric gaps
+    `after_layer 0/1/2`, thickness 0.28 mm, Er 4.5, FR4.
 - **v0.1.41 (build 41) AI proposal diff preview, partial apply and persistence validation:**
   `cargo test --workspace` 88 tests pass (editor marker assertions extended with
   `aiProposalsKey`, `loadStoredProposals`, `saveAiProposals`, `setAiProposals`, `actionLabel`,
@@ -1420,7 +1441,7 @@ cargo test --workspace       # 85 tests
   id and value only (not pad geometry/rotation of stale board snapshots); run `board sync`
   after library footprint changes. Edge-clearance checks use polygon/segment distances to the
   outline and cutouts; `pad_annular_ring` uses the minimum pad dimension for non-circular
-  through-hole pads and skips NPTH/SMD pads; pad clearance/zone geometry now models oval (stadium) and roundrect (corner radius ratio, stored from KiCad `roundrect_rratio` and written back) polygons instead of treating them as plain rectangles, while custom pads remain bounding-box approximations and scanline zone fill still does not remove sub-cell copper islands (see `isolated_copper` threshold); `reference_plane` is a geometric midpoint/probe check (no current/return-path or impedance modeling), and `starved_thermal` samples the four cardinal spoke corridors of the native cross-spoke fill; `hole_to_board_edge` checks hole center distance to
+  through-hole pads and skips NPTH/SMD pads; pad clearance/zone geometry now models oval (stadium) and roundrect (corner radius ratio, stored from KiCad `roundrect_rratio` and written back) polygons instead of treating them as plain rectangles, while custom pads remain bounding-box approximations and scanline zone fill still does not remove sub-cell copper islands (see `isolated_copper` threshold); `reference_plane` is a geometric midpoint/probe check (no current/return-path modeling); `impedance` is an analytical IPC-2141 microstrip/stripline approximation using uniform dielectric heights and nearest plane layers (no 2D field solver, solder-mask/coating effects, differential impedance or plane-void geometry), and `starved_thermal` samples the four cardinal spoke corridors of the native cross-spoke fill; `hole_to_board_edge` checks hole center distance to
   the nearest outline/cutout edge minus drill radius (no plated-slot support). `dangling_tracks`
   is endpoint-only (mid-track gaps are caught by clearance/connectivity); intentional stubs
   can be suppressed with audited DRC waivers (recorded in the report `waived` list), but

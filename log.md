@@ -1604,3 +1604,41 @@
   per-project, last 10) with no server-side proposal storage/audit; partial apply validates
   the chosen subset all-or-nothing (no per-action dry run); action labels are heuristic field
   summaries, not semantic diffs (the JSON details block is the exact proposed actions).
+
+
+## 2026-12-28 ? Build 42 (v0.1.42): dielectric stackup model + controlled-impedance DRC
+
+- **Version:** `0.1.42` (build 42).
+- **Summary:**
+  - Core model: `DielectricLayer { after_layer, thickness_mm, epsilon_r, material }` and
+    `BoardDoc.dielectrics` (serde default empty); `NetClass.impedance_ohm` /
+    `impedance_tolerance_pct` optional fields.
+  - KiCad importer parses `(setup (stackup ...))` dielectric entries in order (thickness,
+    epsilon_r, material; merges multiple dielectrics in the same gap via thickness-weighted
+    Er); writer emits a `(stackup ...)` block with copper and dielectric layers when
+    `board.dielectrics` is non-empty.
+  - New `seda-cad` helpers `microstrip_z0` and `stripline_z0` (IPC-2141 approximations).
+  - New native DRC check `impedance`: for netclasses with `impedance_ohm`, estimates Z0 per
+    unique (net, layer, width): outer layers use microstrip to nearest plane layer; inner
+    layers between two zone-filled plane layers use stripline with total dielectric spacing
+    between planes (thickness-weighted Er), inner with one plane use microstrip; tolerance
+    from `impedance_tolerance_pct` (default 10%). Reports deviation; missing stackup produces
+    an explicit finding; no targets passes with `no impedance_ohm limits configured`.
+  - CLI `board netclass set --impedance-ohm --impedance-tolerance-pct`; `set_netclass`
+    JSON/HTTP/MCP/AI accepts `impedance_ohm` / `impedance_tolerance_pct`.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-core/src/model.rs`, `crates/seda-core/tests/core_basic.rs`,
+  `crates/seda-kicad/src/import.rs`, `crates/seda-kicad/src/lib.rs`,
+  `crates/seda-kicad/tests/kicad.rs`, `crates/seda-cad/src/lib.rs`,
+  `crates/seda-cad/src/drc.rs`, `crates/seda-cad/tests/cad.rs`,
+  `crates/seda-cli/src/netclass.rs`, `crates/seda-cli/src/main.rs`,
+  `crates/seda-cli/src/route_req.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 89 tests pass (new impedance CAD test; stackup KiCad import and
+    writer assertions).
+  - AF1400X P3 1.0.2 import reads 3 dielectric gaps (0.28 mm, Er 4.5, FR4).
+- **Known limitations:** impedance uses analytical IPC-2141 microstrip/stripline formulas
+  (no 2D field solver, solder mask/coating, differential impedance, coupled traces or
+  plane-void geometry); dielectric gaps must be present in the native stackup (KiCad import
+  fills them); uniform width per track segment (neck-down segments are checked with their own
+  width); `impedance_ohm` is single-ended only.

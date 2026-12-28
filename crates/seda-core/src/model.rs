@@ -842,10 +842,33 @@ fn default_thickness() -> f64 {
     1.6
 }
 
+/// Dielectric layer between copper stack index `after_layer` and `after_layer + 1`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DielectricLayer {
+    /// Upper copper stack index of the gap filled by this dielectric.
+    pub after_layer: usize,
+    #[serde(default = "default_dielectric_thickness")]
+    pub thickness_mm: f64,
+    #[serde(default = "default_epsilon_r")]
+    pub epsilon_r: f64,
+    #[serde(default)]
+    pub material: String,
+}
+
+fn default_dielectric_thickness() -> f64 {
+    0.2
+}
+fn default_epsilon_r() -> f64 {
+    4.5
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BoardDoc {
     #[serde(default = "default_thickness")]
     pub thickness_mm: f64,
+    /// Dielectric gaps between copper layers (used by the impedance DRC check).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dielectrics: Vec<DielectricLayer>,
     #[serde(default = "default_two_layers")]
     pub copper_layers: Vec<CopperLayer>,
     /// Board outline polygon (closed implicitly).
@@ -875,6 +898,7 @@ impl Default for BoardDoc {
     fn default() -> Self {
         Self {
             thickness_mm: default_thickness(),
+            dielectrics: Vec::new(),
             copper_layers: default_copper_layers(2),
             outline: Vec::new(),
             cutouts: Vec::new(),
@@ -1020,6 +1044,12 @@ pub struct NetClass {
     /// Optional maximum routed length skew between `_P`/`_N` (or `+`/`-`) pair nets (mm).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_skew_mm: Option<f64>,
+    /// Optional target single-ended characteristic impedance (ohm) for impedance DRC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub impedance_ohm: Option<f64>,
+    /// Optional allowed impedance tolerance in percent (default 10 when `impedance_ohm` is set).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub impedance_tolerance_pct: Option<f64>,
 }
 
 impl Default for NetClass {
@@ -1034,6 +1064,8 @@ impl Default for NetClass {
             patterns: Vec::new(),
             max_length_mm: None,
             max_skew_mm: None,
+            impedance_ohm: None,
+            impedance_tolerance_pct: None,
         }
     }
 }

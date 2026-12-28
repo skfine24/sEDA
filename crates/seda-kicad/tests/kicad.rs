@@ -220,6 +220,17 @@ fn kicad10_inline_net_paste_apertures_and_pro_rules_import() {
 		(6 "In2.Cu" signal)
 		(2 "B.Cu" signal)
 	)
+	(setup
+		(stackup
+			(layer "F.Cu" (type "copper") (thickness 0.035))
+			(layer "dielectric 1" (type "prepreg") (thickness 0.28) (material "FR4") (epsilon_r 4.5) (loss_tangent 0.02))
+			(layer "In1.Cu" (type "copper") (thickness 0.035))
+			(layer "dielectric 2" (type "core") (thickness 0.28) (material "FR4") (epsilon_r 4.5) (loss_tangent 0.02))
+			(layer "In2.Cu" (type "copper") (thickness 0.035))
+			(layer "dielectric 3" (type "prepreg") (thickness 0.28) (material "FR4") (epsilon_r 4.5) (loss_tangent 0.02))
+			(layer "B.Cu" (type "copper") (thickness 0.035))
+		)
+	)
 	(net 0 "")
 	(footprint "Lib:QFN"
 		(layer "F.Cu")
@@ -240,6 +251,18 @@ fn kicad10_inline_net_paste_apertures_and_pro_rules_import() {
     let (mut project, report) = seda_kicad::parse_kicad_pcb(&pcb, "imp").unwrap();
     assert_eq!(report.copper_layers, 4);
     assert!((project.board.thickness_mm - 1.2).abs() < 1e-9);
+    assert_eq!(project.board.dielectrics.len(), 3);
+    assert_eq!(project.board.dielectrics[0].after_layer, 0);
+    assert!((project.board.dielectrics[0].thickness_mm - 0.28).abs() < 1e-9);
+    assert!((project.board.dielectrics[2].epsilon_r - 4.5).abs() < 1e-9);
+    assert_eq!(project.board.dielectrics[2].material, "FR4");
+    // Writer emits the dielectric stackup back to .kicad_pcb.
+    let tmp_dir = std::env::temp_dir().join(format!("seda-stackup-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    seda_kicad::write_kicad_pcb(&project, &Library::builtin(), &tmp_dir.join("s.kicad_pcb"), true).unwrap();
+    let out = std::fs::read_to_string(tmp_dir.join("s.kicad_pcb")).unwrap();
+    assert!(out.contains("(stackup") && out.contains("(epsilon_r 4.5)") && out.contains("dielectric 2"));
+    let _ = std::fs::remove_dir_all(&tmp_dir);
     assert_eq!(report.footprints, 1);
     // Paste-only pad aperture skipped; copper pad + THT pad kept.
     assert_eq!(report.pads, 2);

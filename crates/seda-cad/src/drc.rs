@@ -1243,6 +1243,190 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
         });
     }
 
+    // 7a4. Controlled impedance: estimate Z0 from track widths, copper thickness, dielectric
+    // stackup (Er/height) and nearest inner reference-plane layers.
+    {
+        let mut items_out: Vec<String> = Vec::new();
+        let mut checked_nets = 0usize;
+        let mut checked_groups = 0usize;
+        let copper_count = board.copper_count();
+        let plane_layers: BTreeSet<usize> = zone_fills
+            .iter()
+            .filter(|f| !f.zone_net.trim().is_empty())
+            .map(|f| f.layer)
+            .collect();
+        let mut configured = 0usize;
+        for nc in &project.netclasses {
+            if nc.impedance_ohm.is_some() {
+                configured += 1;
+            }
+        }
+        if configured > 0 {
+            // Collect unique (net, layer, width) tracks for nets with impedance targets.
+            let mut widths: BTreeMap<(String, usize, i64), f64> = BTreeMap::new();
+            for t in &board.tracks {
+                if t.net.trim().is_empty() {
+                    continue;
+                }
+                let Some(target) = project.netclass_for(&t.net).impedance_ohm else {
+                    continue;
+                };
+                let _ = target;
+                let key = (t.net.clone(), t.layer, (t.width * 10000.0).round() as i64);
+                widths.entry(key).or_insert(t.width);
+            }
+            let mut seen_nets: BTreeSet<String> = BTreeSet::new();
+            for ((net, layer, _), width) in &widths {
+                if !seen_nets.insert(net.clone()) {
+                    // counted per net below; still checked per width/layer
+                }
+                let nc = project.netclass_for(net);
+                let Some(target) = nc.impedance_ohm else { continue };
+                let tol = nc.impedance_tolerance_pct.unwrap_or(10.0).max(0.1);
+                if board.dielectrics.is_empty() {
+                    let msg = format!(
+                        "net {net} requires {target:.1} ohm but the board has no dielectric stackup (thickness/epsilon_r)"
+                    );
+                    if !items_out.contains(&msg) {
+                        items_out.push(msg);
+                    }
+                    continue;
+                }
+                let t = board
+                    .copper_layers
+                    .iter()
+                    .find(|l| l.stack_index == *layer)
+                    .map(|l| l.thickness_mm)
+                    .unwrap_or(0.035);
+                // Nearest plane layer above and below this signal layer.
+                let above = plane_layers.iter().filter(|p| **p < *layer).next_back().copied();
+                let below = plane_layers.iter().find(|p| **p > *layer).copied();
+                let layer_name = board.layer_name(*layer).unwrap_or("?");
+                let outer = *layer == 0 || *layer + 1 == copper_count;
+                let est: Option<f64> = if !outer {
+                    match (above, below) {
+                        (Some(pa), Some(pb)) => {
+                            let mut total = 0.0;
+                            let mut er_sum = 0.0;
+                            for d in &board.dielectrics {
+                                if d.after_layer >= pa && d.after_layer < pb {
+                                    total += d.thickness_mm;
+                                    er_sum += d.thickness_mm * d.epsilon_r;
+                                }
+                            }
+                            if total > 0.0 {
+                                let er = er_sum / total;
+                                checked_groups += 1;
+                                crate::stripline_z0(*width, t, total, er)
+                            } else {
+                                None
+                            }
+                        }
+                        (Some(pa), None) => {
+                            let h: f64 = board
+                                .dielectrics
+                                .iter()
+                                .filter(|d| d.after_layer >= pa && d.after_layer < *layer)
+                                .map(|d| d.thickness_mm)
+                                .sum();
+                            let er_w: f64 = board
+                                .dielectrics
+                                .iter()
+                                .filter(|d| d.after_layer >= pa && d.after_layer < *layer)
+                                .map(|d| d.thickness_mm * d.epsilon_r)
+                                .sum();
+                            if h > 0.0 {
+                                checked_groups += 1;
+                                crate::microstrip_z0(*width, t, h, er_w / h)
+                            } else {
+                                None
+                            }
+                        }
+                        (None, Some(pb)) => {
+                            let h: f64 = board
+                                .dielectrics
+                                .iter()
+                                .filter(|d| d.after_layer >= *layer && d.after_layer < pb)
+                                .map(|d| d.thickness_mm)
+                                .sum();
+                            let er_w: f64 = board
+                                .dielectrics
+                                .iter()
+                                .filter(|d| d.after_layer >= *layer && d.after_layer < pb)
+                                .map(|d| d.thickness_mm * d.epsilon_r)
+                                .sum();
+                            if h > 0.0 {
+                                checked_groups += 1;
+                                crate::microstrip_z0(*width, t, h, er_w / h)
+                            } else {
+                                None
+                            }
+                        }
+                        (None, None) => None,
+                    }
+                } else {
+                    let plane = below.or(above);
+                    match plane {
+                        Some(p) => {
+                            let lo = (*layer).min(p);
+                            let hi = (*layer).max(p);
+                            let h: f64 = board
+                                .dielectrics
+                                .iter()
+                                .filter(|d| d.after_layer >= lo && d.after_layer < hi)
+                                .map(|d| d.thickness_mm)
+                                .sum();
+                            let er_w: f64 = board
+                                .dielectrics
+                                .iter()
+                                .filter(|d| d.after_layer >= lo && d.after_layer < hi)
+                                .map(|d| d.thickness_mm * d.epsilon_r)
+                                .sum();
+                            if h > 0.0 {
+                                checked_groups += 1;
+                                crate::microstrip_z0(*width, t, h, er_w / h)
+                            } else {
+                                None
+                            }
+                        }
+                        None => None,
+                    }
+                };
+                let Some(z0) = est else {
+                    items_out.push(format!(
+                        "net {net} on {layer_name} width {width:.3} mm: cannot estimate Z0 (no dielectric data or no reference-plane layer)"
+                    ));
+                    continue;
+                };
+                let dev_pct = (z0 - target).abs() / target * 100.0;
+                if dev_pct > tol + 1e-6 {
+                    items_out.push(format!(
+                        "net {net} on {layer_name} width {width:.3} mm: estimated Z0 {z0:.1} ohm vs target {target:.1} ohm +/-{tol:.1}% (deviation {dev_pct:.1}%)"
+                    ));
+                }
+            }
+            checked_nets = seen_nets.len();
+        }
+        let ok = items_out.is_empty();
+        checks.push(DrcCheck {
+            name: "impedance".into(),
+            ok,
+            detail: if configured == 0 {
+                "no impedance_ohm limits configured".into()
+            } else if ok {
+                format!(
+                    "{checked_nets} impedance-controlled net(s), {checked_groups} width/layer group(s) within tolerance"
+                )
+            } else {
+                format!(
+                    "{} impedance finding(s) across {checked_nets} net(s) / {checked_groups} estimated group(s)",
+                    items_out.len()
+                )
+            },
+            items: items_out,
+        });
+    }
+
     // 7b. Dangling track endpoints (stub detection)
     {
         let mut items_out: Vec<String> = Vec::new();

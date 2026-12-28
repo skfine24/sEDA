@@ -189,6 +189,8 @@ mod tests {
             patterns: vec!["USB_*".into()],
             max_length_mm: None,
             max_skew_mm: Some(0.5),
+            impedance_ohm: None,
+            impedance_tolerance_pct: None,
         });
         project.netclasses.push(NetClass {
             name: "Battery".into(),
@@ -200,6 +202,8 @@ mod tests {
             patterns: Vec::new(),
             max_length_mm: Some(25.0),
             max_skew_mm: None,
+            impedance_ohm: None,
+            impedance_tolerance_pct: None,
         });
         let (req, summary) = build_spcb_requirements(&project, &lib);
         assert_eq!(summary["overrides"], 6);
