@@ -750,11 +750,12 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         "seda_ai_models",
         "seda_kicad_import",
         "seda_kicad_import_sch",
+        "seda_library_verify",
         "seda_skill_apply",
     ] {
         assert!(names.contains(&expected), "missing tool {expected}");
     }
-    assert_eq!(tools.len(), 55, "MCP tool count");
+    assert_eq!(tools.len(), 56, "MCP tool count");
     assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));
     assert_eq!(responses[2]["result"]["isError"], false);
     assert_eq!(responses[2]["result"]["structuredContent"]["ok"], true);
@@ -2586,5 +2587,54 @@ fn serve_http_schematic_delete_keepout_zone_and_multimove() {
     assert_eq!(state()["schematic"]["symbols"].as_array().unwrap().len(), 1);
     drop(child.kill());
     let _ = std::process::Child::wait(&mut child);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn lib_verify_cli_records_sourcing_and_clears_bom_warning() {
+    let dir = temp_dir("lib-verify");
+    let project = dir.join("p");
+    let project_s = project.to_string_lossy().to_string();
+    let (code, _, err) = run(None, &["new", &project_s, "--name", "verifytest"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = run(Some(&project), &["sch", "add-part", "--part", "R_0603", "--ref", "R1", "--value", "10k", "--x", "30", "--y", "30"]);
+    assert_eq!(code, 0, "{err}");
+    // Before verification the built-in sourcing entry is unverified.
+    let (code, before, _) = run(Some(&project), &["lib", "show", "R_0603"]);
+    assert_eq!(code, 0);
+    assert_eq!(before["part"]["sourcing"][0]["verified"], false);
+    // Mismatched MPN is rejected before writing.
+    let (code, bad, bad_err) = run(Some(&project), &["lib", "verify", "--part", "R_0603", "--distributor", "DigiKey", "--sku", "X", "--mpn", "WRONG"]);
+    assert_ne!(code, 0);
+    let bad_msg = format!("{bad} {bad_err}");
+    assert!(bad_msg.contains("MPN mismatch"), "{bad_msg}");
+    assert!(!project.join("library").join("sourcing_verified.json").exists());
+    // JSON record file verification.
+    let records = dir.join("records.json");
+    std::fs::write(
+        &records,
+        r#"{"records":[{"part":"R_0603","distributor":"DigiKey","sku":"311-10.0KCRTR-ND","mpn":"RC0603FR-0710KL","stock":5000,"unit_price":0.1,"currency":"USD","url":"https://www.digikey.com/en/products/detail/yageo/RC0603FR-0710KL/726470"}]}"#,
+    )
+    .unwrap();
+    let (code, out, err) = run(Some(&project), &["lib", "verify", "--file", records.to_str().unwrap()]);
+    assert_eq!(code, 0, "{err} {out}");
+    assert_eq!(out["ok"], true);
+    assert_eq!(out["verified_count"], 1);
+    assert_eq!(out["verified"][0]["sku"], "311-10.0KCRTR-ND");
+    assert!(project.join("library").join("sourcing_verified.json").is_file());
+    let (code, after, _) = run(Some(&project), &["lib", "show", "R_0603"]);
+    assert_eq!(code, 0);
+    assert!(after["origin"].as_str().unwrap().contains("sourcing_verified.json"), "{}", after["origin"]);
+    let verified = after["part"]["sourcing"].as_array().unwrap().iter().find(|s| s["distributor"] == "DigiKey").unwrap();
+    assert_eq!(verified["verified"], true);
+    assert_eq!(verified["stock"], 5000);
+    assert_eq!(verified["unit_price"], 0.1);
+    // BOM no longer reports R_0603 as unverified sourcing.
+    let (code, bom, _) = run(Some(&project), &["bom", "--format", "json"]);
+    assert_eq!(code, 0);
+    let row = bom["rows"].as_array().unwrap().iter().find(|r| r["part_id"] == "R_0603").unwrap();
+    assert_eq!(row["sourcing_verified"], true);
+    let unverified_issue = bom["issues"].as_array().unwrap().iter().any(|i| i["message"].as_str().unwrap_or("").contains("unverified") && i["message"].as_str().unwrap_or("").contains("R1"));
+    assert!(!unverified_issue, "{:?}", bom["issues"]);
     let _ = std::fs::remove_dir_all(&dir);
 }

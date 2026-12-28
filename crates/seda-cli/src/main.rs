@@ -14,6 +14,7 @@ mod ops;
 mod project;
 mod route_req;
 mod serve;
+mod sourcing;
 
 use std::collections::BTreeMap;
 use std::io::BufRead;
@@ -184,6 +185,35 @@ enum LibCmd {
     },
     Add {
         file: PathBuf,
+    },
+    /// Record supplier sourcing evidence (distributor/SKU/stock/price/URL) and verify MPN.
+    Verify {
+        /// Source library part id (e.g. R_0603) for single-record mode.
+        #[arg(long)]
+        part: Option<String>,
+        /// Supplier/distributor name (e.g. DigiKey, LCSC).
+        #[arg(long)]
+        distributor: Option<String>,
+        /// Supplier SKU / order code.
+        #[arg(long)]
+        sku: Option<String>,
+        /// Manufacturer part number to match against the library MPN.
+        #[arg(long)]
+        mpn: Option<String>,
+        #[arg(long)]
+        stock: Option<u64>,
+        /// Unit price (in currency).
+        #[arg(long)]
+        price: Option<f64>,
+        #[arg(long, default_value = "USD")]
+        currency: String,
+        #[arg(long)]
+        url: Option<String>,
+        #[arg(long)]
+        note: Option<String>,
+        /// JSON file with records: array, {"records":[...]} or {"parts":[...]}.
+        #[arg(long)]
+        file: Option<PathBuf>,
     },
 }
 
@@ -1377,6 +1407,42 @@ fn cmd_lib(project_path: &Path, args: LibArgs) -> Result<i32, String> {
                 "file": dest,
                 "lint": issues,
             }))?;
+            Ok(0)
+        }
+        LibCmd::Verify {
+            part,
+            distributor,
+            sku,
+            mpn,
+            stock,
+            price,
+            currency,
+            url,
+            note,
+            file,
+        } => {
+            let ctx = load_project(project_path)?;
+            let records: Vec<sourcing::SupplierRecord> = if let Some(file) = file {
+                let text = seda_core::read_text_bom(&file)?;
+                sourcing::parse_records_file(&text)?
+            } else {
+                let part = part.ok_or("lib verify requires --part or --file")?;
+                let distributor = distributor.ok_or("lib verify requires --distributor or --file")?;
+                let sku = sku.ok_or("lib verify requires --sku or --file")?;
+                vec![sourcing::SupplierRecord {
+                    part,
+                    distributor,
+                    sku,
+                    mpn: mpn.unwrap_or_default(),
+                    stock,
+                    unit_price: price,
+                    currency,
+                    url: url.unwrap_or_default(),
+                    note: note.unwrap_or_default(),
+                }]
+            };
+            let report = sourcing::verify_records(&ctx.dir, &ctx.project, &records)?;
+            print_json(&report)?;
             Ok(0)
         }
     }

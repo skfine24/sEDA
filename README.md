@@ -140,8 +140,20 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   use `move_and_reroute` with `moves` when Auto-route is ON and tracks exist (rollback on
   failure, DRC report), otherwise `move_footprints` plain batch. `move_and_reroute` and
   `preview_move_reroute` remain backwards-compatible with single `reference/x/y` requests.
+- **Supplier sourcing verification (build 40+)**: `seda lib verify` (single flags or
+  `--file records.json` with an array / `{"records":[...]}` / `{"parts":[...]}`) and MCP
+  `seda_library_verify` (`records` array) record distributor/SKU/stock/unit_price/currency/
+  URL evidence against project library parts. Records are validated (known part, non-empty
+  distributor/SKU, 3-letter currency, finite non-negative price, `http(s)` URL, and
+  manufacturer MPN must match the library MPN case-insensitively ? a mismatch aborts before
+  writing), then verified PartDef overrides are written atomically to
+  `<project>/library/sourcing_verified.json` (`sourcing[].verified = true`, stock, price, URL,
+  note; existing verified entry replacement emits a warning). Subsequent `lib show` reports
+  the project override origin and BOM rows show `sourcing_verified: true` without the
+  unverified-sourcing warning. Verification reflects the supplied supplier evidence only;
+  it does not perform live distributor API lookups.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.39`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.40`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -248,7 +260,7 @@ blinky/
 | Area | Commands |
 |---|---|
 | Project | `doctor`, `new`, `import-kicad <pcb> <dir> [--name N] [--pro P] [--sch P] [--force]`, `import-kicad-sch <sch> <dir> [--name N] [--force]`, `info`, `save`, `undo`, `redo`, `archive export [--out FILE]`, `archive import --file ZIP --dir DIR` |
-| Library | `lib list [--query]`, `lib search <q>`, `lib show <id>`, `lib lint [--part id]`, `lib add <part.json>` |
+| Library | `lib list [--query]`, `lib search <q>`, `lib show <id>`, `lib lint [--part id]`, `lib add <part.json>`, `lib verify --file records.json \| --part ID --distributor D --sku S [--mpn M --stock N --price P --currency USD --url U --note T]` (supplier sourcing verification; MPN mismatch/unsafe URL/negative price rejected; writes `library/sourcing_verified.json`) |
 | Schematic | `sch describe`, `sch pins [--ref R]`, `sch add-part`, `sch connect --from A.1 --to B.2`, `sch wire --points "x,y;..."`, `sch add-label --name N --at x,y \| --at-pin R.1 --kind local\|global\|power`, `sch add-junction`, `sch add-nc`, `sch move`, `sch set`, `sch render --out file.svg`, `sch pdf --out file.pdf` (A4 landscape) |
 | Checks/derived | `erc`, `netlist`, `bom [--format json\|csv\|md\|xlsx\|jlc] [--out file] [--require-verified]` (xlsx defaults to `out/bom.xlsx`; jlc to `out/bom_jlc.csv` in MCP), `pos [--out file] [--format detailed\|jlc] [--smd-only]` (omitting `--out` prints CSV) |
 | PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board rules [--min-track-width M] [--min-clearance M] [--min-via-diameter M] [--min-via-drill M] [--hole-clearance M] [--copper-edge-clearance M] [--min-annular-ring M] [--hole-to-board-edge M]` (show/update DRC rules), `board waiver list \| add --check C --contains S [--reason R] \| remove ID` (audited DRC waivers), `board netclass list \| set NAME [--width --clearance --via-diameter --via-drill --nets "A,B" --patterns "USB_*,CC[12]" --max-length MM --max-skew MM] \| remove NAME` (netclass management; nets are assigned exclusively, wildcard patterns are matched in class order after explicit nets, optional max-length/skew limits are DRC-enforced, and Default cannot be removed), `board stats` (design-quality metrics, net lengths, layer usage, DRC summary), `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board set REF [--value V] [--mpn M]` (value mirrors to the schematic symbol), `board remove-footprint REF` (locked footprints must be unlocked), `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf` |
@@ -411,7 +423,7 @@ not touch files/history until a later save.
   and are not double-saved by the command pipeline). All editor commands, CLI/MCP mutations,
   `apply-actions` and AI-proposal **Apply** share the same save path, so any applied change can
   be undone.
-- MCP `seda_undo` / `seda_redo` expose the same operations (55 tools total). History snapshots
+- MCP `seda_undo` / `seda_redo` expose the same operations (56 tools total). History snapshots
   are plaintext native project JSON inside the project folder; deleting `.seda/history` simply
   clears undo/redo availability.
 
@@ -877,9 +889,9 @@ and are cross-platform.
   (`prompt` one-shot or `messages` history; returns `{ok, reply, model, usage, tools_used?,
   proposals?}` and can call the nine read-only tools and `seda_propose_edit`), `seda_ai_models`
   (upstream model ids via `GET <root>/models`).
-- MCP tools (55): `seda_project_new`, `seda_project_info`, `seda_save`,
+- MCP tools (56): `seda_project_new`, `seda_project_info`, `seda_save`,
   `seda_kicad_import`, `seda_kicad_import_sch`,
-  `seda_library_search`, `seda_library_get`, `seda_schematic_describe`,
+  `seda_library_search`, `seda_library_get`, `seda_library_verify`, `seda_schematic_describe`,
   `seda_schematic_add_part`, `seda_schematic_connect`, `seda_schematic_wire`,
   `seda_schematic_label`, `seda_schematic_add_junction`, `seda_schematic_add_nc`, `seda_erc`,
   `seda_netlist`, `seda_bom`, `seda_board_sync`, `seda_board_describe`, `seda_board_setup`,
@@ -913,12 +925,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.39, build 39)
+cargo build --release        # target/release/seda(.exe) (v0.1.40, build 40)
 cargo test --workspace       # 85 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 39 = `0.1.39`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 40 = `0.1.40`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -953,6 +965,14 @@ cargo test --workspace       # 85 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.40 (build 40) supplier sourcing verification validation:**
+  `cargo test --workspace` 88 tests pass (2 new `sourcing` unit tests: record file parsing
+  variants + MPN mismatch/unsafe URL/unknown part rejection and verified override persistence;
+  new CLI test `lib_verify_cli_records_sourcing_and_clears_bom_warning`: built-in R_0603 starts
+  `verified:false`, wrong MPN fails without writing, JSON record file verification writes
+  `library/sourcing_verified.json`, `lib show` origin becomes the override and sourcing entry
+  has `verified:true, stock:5000, unit_price:0.1`, BOM row `sourcing_verified:true` and no
+  unverified-sourcing issue; MCP tool count assertion updated to 56).
 - **v0.1.39 (build 39) marquee box select + multi-footprint live preview/reroute validation:**
   `cargo test --workspace` 85 tests pass (serve HTTP test extended: multi `preview_move_reroute`
   with two moves returns `preview:true, routed:false, moves:2` on a trackless board and leaves
@@ -1115,7 +1135,7 @@ cargo test --workspace       # 85 tests
   reserved `Default` removal rejected); action test covers `set_netclass`/`remove_netclass`;
   CLI workflow checks `board netclass list/set/remove`; HTTP test checks `set_netclass`/
   `remove_netclass` commands and `/api/state` `board.netclasses`; MCP test adds
-  `seda_board_netclass` (55 tools) list/set/remove and checks saved revision.
+  `seda_board_netclass` (56 tools) list/set/remove and checks saved revision.
 - **v0.1.25 (build 25) project archive export/import validation:** `cargo test` 66 tests pass.
   New `seda-export` zip unit test round-trips `stored_zip`/`read_stored_zip` and rejects
   truncated/corrupted (CRC) archives. New CLI test `project_archive_export_import_roundtrip`:

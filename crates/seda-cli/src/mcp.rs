@@ -73,6 +73,32 @@ fn tools() -> Value {
             "inputSchema": schema(json!({"project": project, "id": {"type": "string"}}), &["id"])
         },
         {
+            "name": "seda_library_verify",
+            "description": "Record supplier sourcing evidence (distributor, SKU, optional MPN which must match the library MPN, stock, unit_price, currency, URL) for library parts and write verified PartDef overrides to <project>/library/sourcing_verified.json so BOM sourcing warnings clear. Rejects MPN mismatches, non-http(s) URLs, negative prices and unknown parts before writing.",
+            "inputSchema": schema(json!({
+                "project": project,
+                "records": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "part": {"type": "string", "description": "Library part id, e.g. R_0603"},
+                            "distributor": {"type": "string", "description": "DigiKey, LCSC, ..."},
+                            "sku": {"type": "string"},
+                            "mpn": {"type": "string"},
+                            "stock": {"type": "integer"},
+                            "unit_price": {"type": "number"},
+                            "currency": {"type": "string", "description": "3-letter code, default USD"},
+                            "url": {"type": "string"},
+                            "note": {"type": "string"}
+                        },
+                        "required": ["part", "distributor", "sku"]
+                    }
+                }
+            }), &["records"])
+        },
+        {
             "name": "seda_schematic_describe",
             "description": "Describe the schematic: symbols, pin world coordinates, wires, labels, netlist, ERC.",
             "inputSchema": schema(json!({"project": project}), &[])
@@ -670,6 +696,14 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
             let part = lib.get(&id).ok_or_else(|| format!("part '{id}' not found"))?;
             let issues = seda_library::lint_part(part);
             Ok(ok_result(json!({"origin": lib.origin.get(&id), "part": part, "lint": issues})))
+        }
+        "seda_library_verify" => {
+            let ctx = load_project(&project_path(args))?;
+            let records_val = args.get("records").ok_or("missing records")?.clone();
+            let records: Vec<crate::sourcing::SupplierRecord> = serde_json::from_value(records_val)
+                .map_err(|e| format!("invalid sourcing records: {e}"))?;
+            let value = crate::sourcing::verify_records(&ctx.dir, &ctx.project, &records)?;
+            Ok(ok_result(value))
         }
         "seda_schematic_describe" => {
             let (ctx, lib) = open(args)?;

@@ -1537,3 +1537,37 @@
   may fail with unrouted nets on congested boards (then preview is skipped and group commit
   reverts); dragged footprints' pads remain drawn at old positions until drop; no rotation
   in box/group drag yet.
+
+
+## 2026-12-28 ? Build 40 (v0.1.40): supplier sourcing verification (`lib verify`, MCP `seda_library_verify`)
+
+- **Version:** `0.1.40` (build 40).
+- **Summary:**
+  - New `seda-cli/sourcing.rs`: `SupplierRecord` (aliases `part_id`, `price`), file parser
+    accepting array / `{"records":[...]}` / `{"parts":[...]}` / single object, and
+    `verify_records(project_dir, project, records)`.
+    - Validates: known project-library part, non-empty distributor/SKU, 3-letter currency
+      (default USD), finite non-negative `unit_price`, `http(s)` URL only, MPN consistency
+      (case-insensitive compare against library MPN when both present; fills empty part MPN
+      from record with a note; mismatch aborts before writing anything).
+    - Updates/creates the distributor's `SourcingInfo` (sku, url, stock, unit_price, currency,
+      note, `verified=true`; replacing an already-verified distributor entry warns), writing
+      full PartDef overrides atomically to `<project>/library/sourcing_verified.json`
+      (merged with existing overrides, sorted by part id).
+  - CLI `seda lib verify --part --distributor --sku [--mpn --stock --price --currency --url
+    --note]` or `--file records.json`.
+  - MCP tool `seda_library_verify` (`records` array) ? tool count 55 -> 56; server test tool
+    count/list updated.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cli/src/sourcing.rs` (new), `crates/seda-cli/src/main.rs`,
+  `crates/seda-cli/src/mcp.rs`, `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 88 tests pass (2 sourcing unit tests, new CLI verify/BOM test,
+    MCP tool count 56).
+  - CLI verify test confirms library show origin switches to the override, DigiKey entry
+    `verified:true` with stock/price, and BOM row `sourcing_verified:true` without the
+    unverified warning.
+- **Known limitations:** no live DigiKey/LCSC API stock/price lookup (verification records
+  supplied evidence); MPN compare is case-insensitive string equality (no fuzzy ordering-code
+  matching); one sourcing entry per distributor per part; verified override file is placed in
+  `library/` and may override a same-named project part file depending on sorted filename.
