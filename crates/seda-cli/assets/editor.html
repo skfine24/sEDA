@@ -287,7 +287,13 @@
   #ai-send { display:inline-flex; align-items:center; gap:5px; }
   .ai-proposal { border:1px solid rgba(76,154,255,.55); border-radius:8px; padding:7px 8px; background:linear-gradient(180deg,#0f1c2e,#0c1522); font-size:11px; display:flex; flex-direction:column; gap:5px; max-width:96%; }
   .ai-proposal .ai-proposal-title { color:#bcdcff; font-weight:600; word-break:break-word; display:flex; gap:5px; align-items:center; }
-  .ai-proposal pre { max-height:120px; font-size:10px; background:#070b11; }
+  .ai-proposal pre { max-height:140px; font-size:10px; background:#070b11; }
+  .ai-proposal .ai-actions { display:flex; flex-direction:column; gap:3px; max-height:160px; overflow:auto; background:#070b11; border:1px solid var(--border); border-radius:6px; padding:4px 5px; }
+  .ai-proposal .ai-action-row { display:flex; gap:6px; align-items:flex-start; font-size:10.5px; color:#c8d6e6; cursor:pointer; }
+  .ai-proposal .ai-action-row input { margin-top:2px; flex:none; }
+  .ai-proposal .ai-action-label { word-break:break-word; }
+  .ai-proposal details summary { cursor:pointer; color:var(--muted); font-size:10px; }
+  .ai-proposal .ai-proposal-btns { display:flex; gap:5px; flex-wrap:wrap; align-items:center; }
   .ai-settings-note { color:var(--muted-2); font-size:10.5px; line-height:1.45; }
 
   /* ---------- status bar ---------- */
@@ -2963,6 +2969,33 @@ async function clearAiPrompt() {
 function aiStorageKey() {
   return 'seda.ai.chat.' + ((state && state.name) ? state.name : 'project');
 }
+function aiProposalsKey() {
+  return 'seda.ai.proposals.' + ((state && state.name) ? state.name : 'project');
+}
+function loadStoredProposals() {
+  try {
+    const raw = localStorage.getItem(aiProposalsKey());
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr)
+      ? arr.filter(p => p && Array.isArray(p.actions) && p.actions.length).slice(-10)
+      : [];
+  } catch (e) { return []; }
+}
+function saveAiProposals() {
+  try {
+    if (!aiProposals.length) localStorage.removeItem(aiProposalsKey());
+    else localStorage.setItem(aiProposalsKey(), JSON.stringify(aiProposals.slice(-10)));
+  } catch (e) { /* storage unavailable or full */ }
+}
+function setAiProposals(list) {
+  if (!Array.isArray(list)) return;
+  const byId = new Map(aiProposals.map(p => [p.id, p]));
+  for (const p of list) {
+    if (p && p.id && Array.isArray(p.actions) && p.actions.length) byId.set(p.id, p);
+  }
+  aiProposals = Array.from(byId.values());
+  saveAiProposals();
+}
 function loadAiChatHistory() {
   const name = state && state.name ? state.name : null;
   if (!name || aiHistoryProject === name) return;
@@ -2977,6 +3010,7 @@ function loadAiChatHistory() {
     aiMessages = [];
   }
   aiError = null;
+  aiProposals = loadStoredProposals();
   renderAiMessages();
 }
 function saveAiChatHistory() {
@@ -3117,23 +3151,66 @@ function renderAiMessages() {
   for (const p of aiProposals) {
     const card = document.createElement('div');
     card.className = 'ai-proposal';
+    card.dataset.proposalId = p.id || '';
     const title = document.createElement('div');
     title.className = 'ai-proposal-title';
-    title.textContent = 'Proposed edits - ' + (p.action_count || (p.actions || []).length) + ' action(s) - ' + (p.summary || p.id || '');
+    title.textContent = 'Proposed edits - ' + (p.actions || []).length + ' action(s) - ' + (p.summary || p.id || '');
     card.appendChild(title);
+    const list = document.createElement('div');
+    list.className = 'ai-actions';
+    const excluded = Array.isArray(p.excluded) ? p.excluded : [];
+    (p.actions || []).forEach((a, idx) => {
+      const row = document.createElement('label');
+      row.className = 'ai-action-row';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.className = 'ai-action-cb';
+      cb.checked = !excluded.includes(idx);
+      cb.addEventListener('change', () => {
+        const boxes = Array.from(list.querySelectorAll('.ai-action-cb'));
+        p.excluded = [];
+        boxes.forEach((b, j) => { if (!b.checked) p.excluded.push(j); });
+        saveAiProposals();
+        updateApplySelectionLabel(card);
+      });
+      const span = document.createElement('span');
+      span.className = 'ai-action-label';
+      span.textContent = (idx + 1) + '. ' + actionLabel(a, idx);
+      row.appendChild(cb); row.appendChild(span);
+      list.appendChild(row);
+    });
+    card.appendChild(list);
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = 'JSON details (diff preview)';
     const pre = document.createElement('pre');
     pre.textContent = JSON.stringify(p.actions || [], null, 2);
-    card.appendChild(pre);
+    details.appendChild(summary); details.appendChild(pre);
+    card.appendChild(details);
     const row = document.createElement('div');
-    row.className = 'row';
+    row.className = 'ai-proposal-btns';
     const applyBtn = document.createElement('button');
-    applyBtn.className = 'btn primary mini'; applyBtn.textContent = 'Apply';
-    applyBtn.addEventListener('click', () => applyAiProposal(p));
+    applyBtn.className = 'btn primary mini ai-apply-btn';
+    applyBtn.addEventListener('click', () => applyAiProposal(p, card));
+    const allBtn = document.createElement('button');
+    allBtn.className = 'btn mini ghost'; allBtn.textContent = 'All';
+    allBtn.addEventListener('click', () => {
+      Array.from(list.querySelectorAll('.ai-action-cb')).forEach(b => { b.checked = true; });
+      p.excluded = []; saveAiProposals(); updateApplySelectionLabel(card);
+    });
+    const noneBtn = document.createElement('button');
+    noneBtn.className = 'btn mini ghost'; noneBtn.textContent = 'None';
+    noneBtn.addEventListener('click', () => {
+      const boxes = Array.from(list.querySelectorAll('.ai-action-cb'));
+      boxes.forEach(b => { b.checked = false; });
+      p.excluded = boxes.map((_, j) => j); saveAiProposals(); updateApplySelectionLabel(card);
+    });
     const dismissBtn = document.createElement('button');
     dismissBtn.className = 'btn mini ghost'; dismissBtn.textContent = 'Dismiss';
     dismissBtn.addEventListener('click', () => dismissAiProposal(p.id));
-    row.appendChild(applyBtn); row.appendChild(dismissBtn);
+    row.appendChild(applyBtn); row.appendChild(allBtn); row.appendChild(noneBtn); row.appendChild(dismissBtn);
     card.appendChild(row);
+    updateApplySelectionLabel(card);
     box.appendChild(card);
   }
   box.scrollTop = box.scrollHeight;
@@ -3171,7 +3248,6 @@ async function sendAiMessage() {
   aiMessages.push({ role: 'user', content: text });
   input.value = '';
   aiError = null;
-  aiProposals = [];
   aiStreamText = '';
   aiToolLog = '';
   setAiBusy(true);
@@ -3196,7 +3272,7 @@ async function sendAiMessage() {
       st.done = true;
       st.reply = (typeof ev.reply === 'string' && ev.reply) ? ev.reply : st.text;
       st.model = ev.model || '';
-      if (Array.isArray(ev.proposals)) aiProposals = ev.proposals;
+      if (Array.isArray(ev.proposals)) setAiProposals(ev.proposals);
     }
   };
   try {
@@ -3212,7 +3288,7 @@ async function sendAiMessage() {
       if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
       st.reply = data.reply || '';
       st.model = data.model || '';
-      if (Array.isArray(data.proposals)) aiProposals = data.proposals;
+      if (Array.isArray(data.proposals)) setAiProposals(data.proposals);
       st.done = true;
     } else if (res.body && res.body.getReader) {
       const reader = res.body.getReader();
@@ -3255,7 +3331,7 @@ async function sendAiMessage() {
       if (!data.ok) throw new Error(data.error || 'AI request failed');
       st.reply = data.reply || '';
       st.model = data.model || '';
-      if (Array.isArray(data.proposals)) aiProposals = data.proposals;
+      if (Array.isArray(data.proposals)) setAiProposals(data.proposals);
       st.done = true;
     }
     if (st.error) throw new Error(st.error);
@@ -3292,31 +3368,80 @@ async function sendAiMessage() {
     input.focus();
   }
 }
-async function applyAiProposal(p) {
+function actionLabel(a, idx) {
+  if (!a || typeof a !== 'object') return String(a);
+  const typ = a.type || 'action';
+  const keys = ['reference', 'name', 'id', 'part', 'net', 'layer', 'x', 'y', 'rotation', 'value', 'mpn', 'width', 'side', 'locked', 'dnp', 'footprint', 'kind', 'keepout', 'clearance_mm', 'check', 'contains', 'reason'];
+  const bits = [];
+  for (const k of keys) {
+    if (a[k] === undefined || a[k] === null || a[k] === '') continue;
+    const v = typeof a[k] === 'object' ? JSON.stringify(a[k]) : String(a[k]);
+    bits.push(k + '=' + (v.length > 28 ? v.slice(0, 28) + '\u2026' : v));
+  }
+  if (a.points || a.polygon) bits.push('points=' + ((a.points || a.polygon || []).length));
+  if (a.actions) bits.push('actions=' + a.actions.length);
+  return typ + (bits.length ? ' \u00b7 ' + bits.join(', ') : '');
+}
+function updateApplySelectionLabel(card) {
+  if (!card) return;
+  const boxes = Array.from(card.querySelectorAll('.ai-action-cb'));
+  const count = boxes.filter(b => b.checked).length;
+  const btn = card.querySelector('.ai-apply-btn');
+  if (btn) {
+    btn.textContent = 'Apply selected (' + count + '/' + boxes.length + ')';
+    btn.disabled = count === 0;
+  }
+}
+async function applyAiProposal(p, card) {
   const actions = Array.isArray(p.actions) ? p.actions : [];
   if (!actions.length) { dismissAiProposal(p.id); return; }
-  const ok = await uiConfirm('Apply ' + actions.length + ' proposed edit(s) to the project?', { title: 'Apply AI proposal', okLabel: 'Apply' });
+  let selectedIdxs = actions.map((_, i) => i);
+  if (card) {
+    const boxes = Array.from(card.querySelectorAll('.ai-action-cb'));
+    if (boxes.length) selectedIdxs = boxes.map((b, i) => b.checked ? i : -1).filter(i => i >= 0);
+  }
+  const selected = selectedIdxs.map(i => actions[i]);
+  if (!selected.length) {
+    aiShowError('Select at least one action to apply');
+    renderAiMessages();
+    return;
+  }
+  const ok = await uiConfirm(
+    'Apply ' + selected.length + ' of ' + actions.length + ' proposed edit(s) to the project? (validated all-or-nothing on this subset)',
+    { title: 'Apply AI proposal', okLabel: 'Apply' }
+  );
   if (!ok) return;
   const res = await api('/api/command', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ cmd: 'apply_actions', actions })
+    body: JSON.stringify({ cmd: 'apply_actions', actions: selected })
   });
   if (!res.ok) {
     aiShowError('apply failed: ' + (res.error || 'error'));
     renderAiMessages();
     return;
   }
-  aiProposals = aiProposals.filter(x => x.id !== p.id);
-  aiMessages.push({ role: 'assistant', content: 'Applied proposal: ' + (p.summary || p.id || 'edits') + ' (' + (res.applied || actions.length) + ' action(s))' });
+  if (selected.length >= actions.length) {
+    aiProposals = aiProposals.filter(x => x.id !== p.id);
+    aiMessages.push({ role: 'assistant', content: 'Applied proposal: ' + (p.summary || p.id || 'edits') + ' (' + (res.applied || selected.length) + ' action(s))' });
+  } else {
+    const remaining = actions.filter((_, i) => !selectedIdxs.includes(i));
+    p.actions = remaining;
+    p.action_count = remaining.length;
+    delete p.excluded;
+    aiMessages.push({ role: 'assistant', content: 'Applied ' + selected.length + ' of ' + actions.length + ' action(s) from proposal: ' + (p.summary || p.id || 'edits') + ' (' + remaining.length + ' remaining)' });
+  }
+  saveAiProposals();
   saveAiChatHistory();
   renderAiMessages();
   await refresh();
-  setStatus('Applied ' + (res.applied || actions.length) + ' proposed edit(s)', 'ok');
-  toast('Applied ' + (res.applied || actions.length) + ' proposed edit(s)', 'ok');
+  const msg = 'Applied ' + (res.applied || selected.length) + ' proposed edit(s)' + (selected.length < actions.length ? ' - ' + (actions.length - selected.length) + ' left' : '');
+  setStatus(msg, 'ok');
+  toast(msg, 'ok');
 }
 function dismissAiProposal(id) {
   aiProposals = aiProposals.filter(x => x.id !== id);
+  saveAiProposals();
   renderAiMessages();
 }
 function stopAi() {
@@ -3332,6 +3457,7 @@ function clearAiChat() {
   aiMessages = [];
   aiError = null;
   aiProposals = [];
+  saveAiProposals();
   saveAiChatHistory();
   renderAiMessages();
   setStatus('AI chat cleared');

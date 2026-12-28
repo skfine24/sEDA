@@ -152,8 +152,20 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   the project override origin and BOM rows show `sourcing_verified: true` without the
   unverified-sourcing warning. Verification reflects the supplied supplier evidence only;
   it does not perform live distributor API lookups.
+- **AI proposal review, partial apply and persistence (build 41+)**: the Web AI panel now
+  renders each proposal as a reviewable list of actions with per-action checkboxes (default
+  all checked; **All** / **None** shortcuts), a one-line `actionLabel` summary per action
+  (type plus key fields such as reference/value/net/layer), and a collapsible **JSON details
+  (diff preview)** block. **Apply selected (N/M)** posts only the checked subset to
+  `apply_actions` (validated all-or-nothing on that subset); when some actions remain the
+  card stays with the remaining actions and an assistant note records `Applied X of Y ...
+  (Z remaining)`, and applying all removes the card. Pending proposals are persisted per
+  project in `localStorage` (`seda.ai.proposals.<project>`, last 10, including checkbox
+  exclusions), merged across new assistant replies instead of being replaced, restored on
+  reload/project switch, and removed by Dismiss/Apply/Clear chat. Pending proposals survive
+  sending further messages.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.40`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.41`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -925,12 +937,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.40, build 40)
+cargo build --release        # target/release/seda(.exe) (v0.1.41, build 41)
 cargo test --workspace       # 85 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 40 = `0.1.40`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 41 = `0.1.41`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -965,6 +977,15 @@ cargo test --workspace       # 85 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.41 (build 41) AI proposal diff preview, partial apply and persistence validation:**
+  `cargo test --workspace` 88 tests pass (editor marker assertions extended with
+  `aiProposalsKey`, `loadStoredProposals`, `saveAiProposals`, `setAiProposals`, `actionLabel`,
+  `updateApplySelectionLabel`, `ai-action-cb`, `Apply selected (`, `ai-proposal-btns`,
+  `JSON details (diff preview)`; `node --check` on the extracted editor script passes).
+  Existing AI mock-server CLI/Web tests (`ai_assistant_cli_and_web_chat_with_mock_server`,
+  `ai_tool_calling_cli_web_and_no_tools_fallback`, `ai_edit_proposal_validated_then_applied`)
+  remain green; partial apply uses the same `apply_actions` subset path covered by existing
+  command tests.
 - **v0.1.40 (build 40) supplier sourcing verification validation:**
   `cargo test --workspace` 88 tests pass (2 new `sourcing` unit tests: record file parsing
   variants + MPN mismatch/unsafe URL/unknown part rejection and verified override persistence;
@@ -1437,8 +1458,10 @@ cargo test --workspace       # 85 tests
   JSON before applying. Applied actions can be rolled back with the last-20-snapshot undo/redo
   history (`.seda/history`, Web UI Undo/Redo, `seda undo`, MCP `seda_undo`), though history is
   a simple linear stack (no named branches; snapshots are plaintext project JSON and larger
-  projects duplicate up to 20 native files). Web UI proposal cards are kept in page memory only
-  (not restored after reload). The edit-action whitelist covers footprints, symbols/parts,
+  projects duplicate up to 20 native files). Web UI pending proposals are now persisted in
+  browser `localStorage` per project (plaintext, last 10, including checkbox exclusions) and
+  can be partially applied; there is no server-side proposal store or audit log, and
+  proposals are still not applied automatically. The edit-action whitelist covers footprints, symbols/parts,
   wires/labels/junctions/NC, tracks/vias, zones, outline, layer count, netclasses, rules and
   waivers, but not board text, skills, routing or file/library management; schematic symbol
   deletion and wire/label editing remain manual/CLI-only in the Web UI.

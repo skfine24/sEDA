@@ -1403,6 +1403,17 @@ fn serve_http_editing_commands_and_library_search() {
         "applyMoves",
         "kind: 'box'",
         "preview_move_reroute', moves",
+        // Build 41: persisted AI proposals with per-action checkboxes and partial apply.
+        "aiProposalsKey",
+        "loadStoredProposals",
+        "saveAiProposals",
+        "setAiProposals",
+        "actionLabel",
+        "updateApplySelectionLabel",
+        "ai-action-cb",
+        "Apply selected (",
+        "ai-proposal-btns",
+        "JSON details (diff preview)",
     ] {
         assert!(html.contains(marker), "editor HTML missing {marker}");
     }

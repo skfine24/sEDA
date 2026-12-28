@@ -1571,3 +1571,36 @@
   supplied evidence); MPN compare is case-insensitive string equality (no fuzzy ordering-code
   matching); one sourcing entry per distributor per part; verified override file is placed in
   `library/` and may override a same-named project part file depending on sorted filename.
+
+
+## 2026-12-28 ? Build 41 (v0.1.41): AI proposal review list, per-action partial apply, diff preview and persistence
+
+- **Version:** `0.1.41` (build 41).
+- **Summary:**
+  - Web editor AI panel (`editor.html`):
+    - Proposal cards render each action with a checkbox (`.ai-action-cb`, default checked via
+      persisted `p.excluded`), a readable one-line `actionLabel` summary (type + key fields
+      such as reference/value/net/layer/points count) and a collapsible JSON diff preview
+      (`JSON details (diff preview)`).
+    - `All` / `None` buttons toggle checkboxes; `Apply selected (N/M)` label updates live and
+      disables at 0 selected.
+    - `applyAiProposal(p, card)` posts only checked action subset to `apply_actions`
+      (all-or-nothing subset); applying all removes the proposal, partial apply keeps the
+      remaining actions in the card and records `Applied X of Y ... (Z remaining)` in the
+      assistant messages.
+    - Proposals persisted per project in `localStorage` (`seda.ai.proposals.<project>`, last
+      10 including exclusions) via `aiProposalsKey`/`loadStoredProposals`/`saveAiProposals`/
+      `setAiProposals`; loaded on project switch, merged across replies (no longer cleared
+      when sending a new message or overwritten by a new reply), removed on apply/dismiss/
+      clear chat.
+  - CSS for action list/rows/details/buttons; `node --check` passes.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cli/assets/editor.html`, `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 88 tests pass; editor marker assertions extended; existing AI
+    mock-server and proposal-apply tests remain green.
+  - `node --check` on extracted editor inline script passes.
+- **Known limitations:** proposals are persisted only in browser localStorage (plaintext,
+  per-project, last 10) with no server-side proposal storage/audit; partial apply validates
+  the chosen subset all-or-nothing (no per-action dry run); action labels are heuristic field
+  summaries, not semantic diffs (the JSON details block is the exact proposed actions).
