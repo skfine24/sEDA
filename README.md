@@ -210,11 +210,14 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   exported as a child product `<ref>_surf` holding a `SHELL_BASED_SURFACE_MODEL`
   (`OPEN_SHELL`) inside a `MANIFOLD_SURFACE_SHAPE_REPRESENTATION`, placed by the same
   occurrence transform (closed components of the same model stay `MANIFOLD_SOLID_BREP`
-  solids). `--copper` adds outer-layer copper as a separate `Copper` child product (board
-  coordinates): pads on F.Cu/B.Cu as extruded pad-outline prisms (circular pads as analytic
-  cylinders), track segments as capsule prisms (6-segment arcs per end) and vias as 16-gon
-  plated annular tubes with drill holes, using each outer layer's `CopperLayer.thickness_mm`
-  (top copper z = 0..t, bottom copper z = -board_thickness - t..-board_thickness).
+  solids). `--copper` adds copper on every copper layer as a separate `Copper` child product
+  (board coordinates): outer pads as extruded outlines/analytic cylinders, inner-layer pads
+  and tracks positioned from the dielectric/copper stackup, track segments as capsule prisms
+  (6-segment arcs per end) and vias as 16-gon plated annular tubes with drill holes. Plated
+  THT pads keep their drill hole on every layer (circular pads as annular tubes, polygonal
+  pads as prisms with a 16-gon hole); NPTH pads contribute no copper. Top copper sits at
+  z = 0..t_top, bottom copper at z = -board_thickness - t_bot..-board_thickness and inner
+  layers inside the substrate at `-(sum of preceding copper + dielectric gaps)`.
   `--silkscreen` adds flat silkscreen geometry as a `Silkscreen` open-surface child product:
   footprint reference labels (`silk_ref`, 5x7 bitmap font, 1 mm high, centered at
   `(fp.x, fp.y - 0.3)` like the 2D board SVG; bottom-side footprints mirrored on the bottom)
@@ -228,7 +231,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   External footprint models may now be `.step`/`.stp` as well: the 3D PNG preview and STEP
   export read them through the same importer.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.51`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.52`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -768,10 +771,14 @@ and are cross-platform.
   edges and ear-clipped; the fused mesh is validated as a closed manifold and the export
   falls back to separate solids with a warning on failure; external meshes are never fused);
   `--timestamp TS` sets a fixed `FILE_NAME` timestamp (default current UTC). `--copper` adds
-  outer-layer copper solids in a `Copper` product: outer pads (planar prism or analytic
-  cylinder, thickness from `CopperLayer.thickness_mm`), track segments as capsule prisms and
-  vias as plated annular tubes (outer/inner 16-gon walls + annular top/bottom rings with the
-  drill hole). `--silkscreen` adds a `Silkscreen` open-surface product with flat quads
+  copper solids on every layer in a `Copper` product: pads on each layer of their `layers`
+  list (planar prism or analytic cylinder; plated THT pads become annular rings with their
+  drill hole - 16-gon tube for circles, prism with 16-gon hole for polygons), track segments
+  as capsule prisms on outer and inner layers, and vias as plated annular tubes (outer/inner
+  16-gon walls + annular rings with the drill hole). Layer Z spans come from
+  `CopperLayer.thickness_mm` and dielectric gap thicknesses (even share of the remaining
+  board thickness when no dielectrics are defined). `--silkscreen` adds a `Silkscreen`
+  open-surface product with flat quads
   (run-merged 5x7 bitmap pixels) for footprint references at `(fp.x, fp.y - 0.3)` and board
   texts on `F.*` (z = 0.01) or mirrored `B.*` layers (z = -board_thickness - 0.01). The JSON
   report includes `solids`, `surfaces`, `components`, `fuse_shapes`, `copper`, `silkscreen`
@@ -1075,12 +1082,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.51, build 51)
-cargo test --workspace       # 107 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.52, build 52)
+cargo test --workspace       # 108 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 51 = `0.1.51`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 52 = `0.1.52`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -1115,6 +1122,17 @@ cargo test --workspace       # 107 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.52 (build 52) STEP inner-layer copper and THT pad drill holes validation:**
+  `cargo test --workspace` 108 tests pass (new
+  `step_copper_export_includes_inner_layers_and_tht_pad_holes`: 4-layer 0.98 mm board with
+  0.28 mm FR4 gaps, Conn_01x04 THT footprint and an In1.Cu track -> In1.Cu track prism at
+  z -0.35..-0.315, pin-1 square pad ring (22 faces) on all four layers at z 0..0.035,
+  -0.35..-0.315, -0.665..-0.63, -1.015..-0.98, three circular pad tubes (34 faces) on each
+  layer, 0 bad edges / 0 missing refs, re-import 0 skipped with min z -1.015; existing
+  2-layer copper test still gives 14 solids).
+  - Manual: AF1400X `board step --copper` -> 2,921 solids (inner tracks + THT rings added),
+    72.0 MB in 3.1 s, 0 warnings; `step-import` -> 55,350 faces / 184,404 triangles / 0
+    skipped in 8.0 s.
 - **v0.1.51 (build 51) STEP silkscreen export validation:**
   `cargo test --workspace` 107 tests pass (new `step_silkscreen_exports_refs_and_texts`:
   default export has no `Silkscreen` product; with `silkscreen: true` -> `PRODUCT('Silkscreen'`,
@@ -1768,10 +1786,11 @@ cargo test --workspace       # 107 tests
   `CYLINDRICAL_SURFACE`; external STL/OBJ/STEP meshes are never fused; the fusion result has
   more triangular faces, adds 4-10 micron separation offsets and is not a minimal-face
   B-rep); outer-layer copper (pads, track segments, via barrels) is exported only with
-  `--copper` (zones, inner copper layers, solder mask and keepout cutouts are not exported;
-  pads are solid without drill holes, THT pad barrels are not modeled, and copper creates
-  one solid per pad/track segment/via so large boards produce large files - AF1400X: 2,306
-  solids, 56.7 MB). Silkscreen (`--silkscreen`) and board texts are flat zero-thickness
+  `--copper` (zones, solder mask and keepout cutouts are not exported; NPTH pads contribute
+  no copper; plated THT pad rings have drill holes and inner layers use the stackup-derived
+  Z positions, but the plated barrel walls connecting layers are modeled only for vias, and
+  copper creates one solid per pad/track segment/via/layer so large boards produce large
+  files - AF1400X: 2,921 solids, 72.0 MB). Silkscreen (`--silkscreen`) and board texts are flat zero-thickness
   open-surface quads from the 5x7 bitmap font (run-merged pixels, no stroke widths, non-ASCII
   characters skipped; footprint labels are always horizontal and placed at `(fp.x, fp.y -
   0.3)`, not KiCad footprint-text positions); external STL/OBJ/STEP models with

@@ -1366,6 +1366,120 @@ fn prism_solid(name: String, poly: &[Point2], z0: f64, z1: f64, color: [u8; 3]) 
     })
 }
 
+/// Extruded polygon prism with a circular drill hole (16-gon) through it.
+fn prism_solid_with_hole(
+    name: String,
+    poly: &[Point2],
+    cx: f64,
+    cy: f64,
+    hole_r: f64,
+    z0: f64,
+    z1: f64,
+    color: [u8; 3],
+) -> Option<BrepSolid> {
+    let mut clean = clean_polygon(poly);
+    if clean.len() < 3 || signed_area(&clean).abs() < 1e-9 {
+        return None;
+    }
+    if signed_area(&clean) < 0.0 {
+        clean.reverse();
+    }
+    if hole_r <= 1e-5 {
+        return prism_solid(name, &clean, z0, z1, color);
+    }
+    const SEG: usize = 16;
+    let hole = |z: f64| -> Vec<[f64; 3]> {
+        (0..SEG)
+            .map(|i| {
+                let a = i as f64 * std::f64::consts::TAU / SEG as f64;
+                [cx + hole_r * a.cos(), cy + hole_r * a.sin(), z]
+            })
+            .collect()
+    };
+    let outer = |z: f64| -> Vec<[f64; 3]> { clean.iter().map(|p| [p.x, p.y, z]).collect() };
+    let mut faces = vec![
+        oriented_face(outer(z1), vec![hole(z1)], [0.0, 0.0, 1.0]),
+        oriented_face(outer(z0), vec![hole(z0)], [0.0, 0.0, -1.0]),
+    ];
+    let n = clean.len();
+    for i in 0..n {
+        let a = clean[i];
+        let b = clean[(i + 1) % n];
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        if dx.abs() < 1e-12 && dy.abs() < 1e-12 {
+            continue;
+        }
+        faces.push(oriented_face(
+            vec![[a.x, a.y, z0], [b.x, b.y, z0], [b.x, b.y, z1], [a.x, a.y, z1]],
+            Vec::new(),
+            [dy, -dx, 0.0],
+        ));
+    }
+    let h0 = hole(z0);
+    let h1 = hole(z1);
+    for i in 0..SEG {
+        let j = (i + 1) % SEG;
+        let (dx, dy) = (h0[j][0] - h0[i][0], h0[j][1] - h0[i][1]);
+        faces.push(oriented_face(
+            vec![h0[i], h0[j], h1[j], h1[i]],
+            Vec::new(),
+            [-dy, dx, 0.0],
+        ));
+    }
+    Some(BrepSolid {
+        name,
+        color,
+        kind: SolidKind::Faces(faces),
+    })
+}
+
+/// Z extents `(z_bottom, z_top)` of every copper layer by stack index: outer layers
+/// sit above/below the substrate (top z = 0..t, bottom z = -bt - t..-bt); inner
+/// layers are embedded inside the substrate using dielectric gap thicknesses when
+/// present (else an even share of `board_thickness - sum(copper)`).
+fn copper_layer_spans(board: &BoardDoc) -> Vec<(f64, f64)> {
+    let n = board.copper_count();
+    if n < 2 {
+        return Vec::new();
+    }
+    let bt = if board.thickness_mm.is_finite() && board.thickness_mm > 0.05 {
+        board.thickness_mm
+    } else {
+        1.6
+    };
+    let mut t = vec![0.035f64; n];
+    for l in &board.copper_layers {
+        if l.stack_index < n && l.thickness_mm.is_finite() && l.thickness_mm > 0.0 {
+            t[l.stack_index] = l.thickness_mm.min(2.0);
+        }
+    }
+    let mut spans = vec![(0.0f64, 0.0f64); n];
+    spans[0] = (0.0, t[0]);
+    spans[n - 1] = (-bt - t[n - 1], -bt);
+    if n > 2 {
+        let copper_total: f64 = t.iter().sum();
+        let default_gap = ((bt - copper_total) / (n - 1) as f64).max(0.01);
+        let mut gaps = vec![default_gap; n - 1];
+        for k in 0..n - 1 {
+            let sum: f64 = board
+                .dielectrics
+                .iter()
+                .filter(|d| d.after_layer == k && d.thickness_mm.is_finite() && d.thickness_mm > 0.0)
+                .map(|d| d.thickness_mm)
+                .sum();
+            if sum > 0.0 {
+                gaps[k] = sum;
+            }
+        }
+        let mut z = 0.0;
+        for k in 1..n - 1 {
+            z -= t[k - 1] + gaps[k - 1];
+            spans[k] = (z - t[k], z);
+        }
+    }
+    spans
+}
+
 /// Plated through-hole copper tube: outer/inner walls plus top/bottom annular rings.
 fn via_tube_solid(
     name: String,
@@ -1422,83 +1536,97 @@ fn via_tube_solid(
     })
 }
 
-/// Outer-layer copper solids (F.Cu top, B.Cu bottom): pads, track segment
-/// capsules and via barrels. Zones, silkscreen and solder mask are not included.
+/// Copper solids for every copper layer (outer pads/tracks/vias plus inner-layer
+/// pads and tracks, positioned from the dielectric/copper stackup). Plated THT
+/// pads keep their drill hole (annular ring); NPTH pads have no copper layers.
+/// Zones, solder mask and silkscreen are not part of this function.
 fn copper_solids(project: &Project, library: &Library) -> Vec<BrepSolid> {
     let board = &project.board;
     let n = board.copper_count();
     if n < 2 {
         return Vec::new();
     }
-    let bottom = n - 1;
-    let layer_t = |idx: usize| -> f64 {
-        board
-            .copper_layers
-            .iter()
-            .find(|l| l.stack_index == idx)
-            .map(|l| l.thickness_mm)
-            .filter(|t| t.is_finite() && *t > 0.0)
-            .unwrap_or(0.035)
-            .min(2.0)
-    };
-    let t_top = layer_t(0);
-    let t_bot = layer_t(bottom);
-    let bt = if board.thickness_mm.is_finite() && board.thickness_mm > 0.05 {
-        board.thickness_mm
-    } else {
-        1.6
-    };
-    let (zt0, zt1) = (0.0, t_top);
-    let (zb0, zb1) = (-bt - t_bot, -bt);
+    let spans = copper_layer_spans(board);
     let color = [184u8, 115, 51];
     let mut out: Vec<BrepSolid> = Vec::new();
     let cname = |len: usize| format!("CU_{:04}", len + 1);
 
-    // Pads on outer layers (pads themselves are solid; drill holes are not cut).
+    // Pads on every copper layer in their `layers` list (SMD outer pads and plated
+    // THT pads on all layers); pads with a drill become annular rings.
     for pad in collect_pads(project, library) {
-        let on_top = pad.layers.contains(&0);
-        let on_bot = pad.layers.contains(&bottom);
-        if !on_top && !on_bot {
+        let mut layers: Vec<usize> = pad.layers.iter().copied().filter(|k| *k < n).collect();
+        layers.sort_unstable();
+        layers.dedup();
+        if layers.is_empty() {
             continue;
         }
-        let spans: Vec<(f64, f64)> = [(on_top, zt0, zt1), (on_bot, zb0, zb1)]
-            .into_iter()
-            .filter(|(on, _, _)| *on)
-            .map(|(_, a, b)| (a, b))
-            .collect();
-        for (z0, z1) in spans {
+        let drill_r = if pad.drill_mm.is_finite() && pad.drill_mm > 0.1 {
+            pad.drill_mm / 2.0
+        } else {
+            0.0
+        };
+        for k in layers {
+            let (z0, z1) = spans[k];
+            if z1 - z0 <= 1e-6 {
+                continue;
+            }
             if pad.is_circle && pad.radius > 1e-4 {
-                out.push(BrepSolid {
-                    name: cname(out.len()),
-                    color,
-                    kind: SolidKind::Cylinder {
-                        cx: pad.center.x,
-                        cy: pad.center.y,
-                        r: pad.radius,
+                if drill_r > 1e-4 && pad.radius > drill_r + 1e-4 {
+                    if let Some(s) = via_tube_solid(
+                        cname(out.len()),
+                        pad.center.x,
+                        pad.center.y,
+                        pad.radius,
+                        drill_r,
                         z0,
                         z1,
-                    },
-                });
+                        color,
+                        16,
+                    ) {
+                        out.push(s);
+                    }
+                } else {
+                    out.push(BrepSolid {
+                        name: cname(out.len()),
+                        color,
+                        kind: SolidKind::Cylinder {
+                            cx: pad.center.x,
+                            cy: pad.center.y,
+                            r: pad.radius,
+                            z0,
+                            z1,
+                        },
+                    });
+                }
             } else if pad.polygon.len() >= 3 {
-                if let Some(s) = prism_solid(cname(out.len()), &pad.polygon, z0, z1, color) {
+                if drill_r > 1e-4 {
+                    if let Some(s) = prism_solid_with_hole(
+                        cname(out.len()),
+                        &pad.polygon,
+                        pad.center.x,
+                        pad.center.y,
+                        drill_r,
+                        z0,
+                        z1,
+                        color,
+                    ) {
+                        out.push(s);
+                    }
+                } else if let Some(s) = prism_solid(cname(out.len()), &pad.polygon, z0, z1, color) {
                     out.push(s);
                 }
             }
         }
     }
-    // Tracks on outer layers as capsule prisms per segment.
+    // Tracks on every copper layer as capsule prisms per segment.
     for t in &board.tracks {
-        if !(t.width > 1e-4) {
+        if !(t.width > 1e-4) || t.layer >= n {
             continue;
         }
-        let span = if t.layer == 0 {
-            Some((zt0, zt1))
-        } else if t.layer == bottom {
-            Some((zb0, zb1))
-        } else {
-            None
-        };
-        let Some((z0, z1)) = span else { continue };
+        let (z0, z1) = spans[t.layer];
+        if z1 - z0 <= 1e-6 {
+            continue;
+        }
         for (a, b) in t.segments() {
             let poly = capsule_polygon(a, b, t.width / 2.0, 6);
             if let Some(s) = prism_solid(cname(out.len()), &poly, z0, z1, color) {
@@ -1507,13 +1635,13 @@ fn copper_solids(project: &Project, library: &Library) -> Vec<BrepSolid> {
         }
     }
     // Vias: plated copper barrel (tube with drill hole) spanning the outer surfaces.
+    let (z0, z1) = (spans[n - 1].0, spans[0].1);
     for v in &board.vias {
         let r_out = v.diameter / 2.0;
         let r_in = v.drill / 2.0;
         if r_out <= 1e-4 {
             continue;
         }
-        let (z0, z1) = (zb0, zt1);
         if r_out > r_in && r_in > 1e-4 {
             if let Some(s) = via_tube_solid(cname(out.len()), v.x, v.y, r_out, r_in, z0, z1, color, 16) {
                 out.push(s);

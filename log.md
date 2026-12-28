@@ -1950,3 +1950,29 @@
 - **Known limitations:** flat zero-thickness quads (no ink thickness), bitmap font only
   (non-ASCII skipped), horizontal reference labels at fixed SVG-style anchor, solder mask and
   keepout stay non-geometric.
+
+
+## 2026-12-28 ? Build 52 (v0.1.52): STEP inner-layer copper + THT pad drill holes
+
+- **Version:** `0.1.52` (build 52).
+- **Summary:**
+  - `copper_layer_spans(board)`: Z extents for every copper layer; top copper 0..t_top,
+    bottom -bt - t_bot..-bt, inner layers embedded inside the substrate at
+    `-(sum of preceding copper thicknesses + dielectric gaps)` where gaps come from
+    `BoardDoc.dielectrics` per `after_layer` (default an even share of
+    `thickness - sum(copper)` >= 0.01).
+  - `prism_solid_with_hole`: extruded polygon prism with 16-gon circular hole (top/bottom
+    faces with inner hole loops, outer walls, inward-pointing hole walls).
+  - `copper_solids` now exports every layer in a pad's `layers` list (SMD outer pads, plated
+    THT pads on all layers; NPTH pads have no layers), tracks on any copper layer via the
+    span table, via barrels across outer surfaces; THT pads with drill become annular rings
+    (`via_tube_solid` for circles, `prism_solid_with_hole` for polygons).
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-export/src/step.rs`, `crates/seda-export/tests/export.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 108 tests pass (new 4-layer inner copper + THT hole test).
+  - Manual: AF1400X `--copper` -> 2,921 solids, 72.0 MB, 3.1 s, 0 warnings; import 55,350
+    faces / 184,404 triangles / 0 skipped.
+- **Known limitations:** zones, solder mask and keepout still not exported; THT barrels
+  between layers not modeled (rings only; vias are full tubes); one solid per pad/track
+  segment/via/layer -> large files on big boards.

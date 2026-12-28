@@ -1120,3 +1120,77 @@ fn step_silkscreen_exports_refs_and_texts() {
     assert!(r1_label >= 6, "R1 reference label triangles above R1: {r1_label}");
     assert!(top_text >= 6, "TOP board text triangles: {top_text}");
 }
+
+
+#[test]
+fn step_copper_export_includes_inner_layers_and_tht_pad_holes() {
+    let (lib, mut project) = fixture();
+    seda_cad::set_copper_layers(&mut project, 4).unwrap();
+    project.board.thickness_mm = 0.98;
+    for after in 0..3usize {
+        project.board.dielectrics.push(seda_core::DielectricLayer {
+            after_layer: after,
+            thickness_mm: 0.28,
+            epsilon_r: 4.5,
+            material: "FR4".into(),
+        });
+    }
+    seda_cad::add_board_footprint(&mut project, &lib, "Conn_01x04", Some("J1"), 30.0, 8.0, 0.0, None, false).unwrap();
+    add_track(
+        &mut project,
+        "N1",
+        "In1.Cu",
+        Some(0.2),
+        vec![Point2::new(15.0, 25.0), Point2::new(25.0, 25.0)],
+    )
+    .unwrap();
+    let opts = StepOptions {
+        include_copper: true,
+        ..Default::default()
+    };
+    let out = board_step_with_options(&project, &lib, None, &opts);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    let (_, solids, missing) = validate_step(&out.step);
+    assert!(missing.is_empty());
+    for s in &solids {
+        assert_eq!(s.bad_edges, 0, "solid {} not closed", s.name);
+    }
+    // Inner-layer track prism on In1.Cu: z = -(0.035 + 0.28) - 0.035 .. -(0.035 + 0.28).
+    let in1 = solids
+        .iter()
+        .find(|s| s.faces == 16 && s.verts == 28 && (s.bbox[2] + 0.35).abs() < 0.003 && (s.bbox[5] + 0.315).abs() < 0.003)
+        .expect("In1.Cu track solid");
+    assert!((in1.bbox[0] - 14.9).abs() < 0.02 && (in1.bbox[3] - 25.1).abs() < 0.02, "{:?}", in1.bbox);
+    // THT pads keep their 1.0 mm drill hole on every layer:
+    // pin 1 is a 1.7 mm square (ring with hole: 22 faces), pins 2-4 are circles (tube: 34 faces).
+    for k in 0..4usize {
+        let (z0, z1) = match k {
+            0 => (0.0, 0.035),
+            1 => (-0.35, -0.315),
+            2 => (-0.665, -0.63),
+            _ => (-1.015, -0.98),
+        };
+        let rect_rings = solids
+            .iter()
+            .filter(|s| s.faces == 22 && (s.bbox[2] - z0).abs() < 0.003 && (s.bbox[5] - z1).abs() < 0.003)
+            .count();
+        let circ_rings = solids
+            .iter()
+            .filter(|s| s.faces == 34 && (s.bbox[2] - z0).abs() < 0.003 && (s.bbox[5] - z1).abs() < 0.003)
+            .count();
+        assert_eq!(rect_rings, 1, "rect THT ring on layer {k}");
+        assert_eq!(circ_rings, 3, "circle THT rings on layer {k}");
+    }
+    let rect = solids
+        .iter()
+        .find(|s| s.faces == 22 && s.bbox[2].abs() < 0.003)
+        .expect("top rect pad ring");
+    // J1 pin 1 pad centre = (30, 8 - 3.81) = (30, 4.19), 1.7 x 1.7 mm.
+    assert!((rect.bbox[0] - 29.15).abs() < 0.01 && (rect.bbox[3] - 30.85).abs() < 0.01, "{:?}", rect.bbox);
+    assert!((rect.bbox[1] - 3.34).abs() < 0.01 && (rect.bbox[4] - 5.04).abs() < 0.01, "{:?}", rect.bbox);
+    // Re-import: annuli/tubes on 4 layers mesh without skipped faces; bottom copper at z = -1.015.
+    let mesh = parse_step_mesh(&out.step).expect("parse inner copper STEP");
+    assert_eq!(mesh.skipped_faces, 0, "warnings: {:?}", mesh.warnings);
+    let bb = mesh.bbox.unwrap();
+    assert!((bb[2] + 1.015).abs() < 0.005, "min z {}", bb[2]);
+}
