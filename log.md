@@ -1747,3 +1747,49 @@
   overlapping sub-parts; no copper tracks/pads/vias/zones, silkscreen, solder mask, 3D text
   or keepout cutouts; external STL/OBJ must be closed 2-manifold; non-ASCII dropped from STEP
   names; straight cutout walls; STEP import not implemented in this build.
+
+
+## 2026-12-28 ? Build 46 (v0.1.46): STEP import (+ analytic STEP cylinders, Unicode STEP strings)
+
+- **Version:** `0.1.46` (build 46).
+- **Summary:**
+  - STEP import in `seda-export/src/step.rs`: Part 21 parser (comments, nested lists, complex
+    `( ... )` entities, strings with `''` and `\X2\...\X0\`/`\X\hh` decoding, `1.E-06`-style
+    reals); geometry resolution for `ADVANCED_FACE`, `FACE_OUTER_BOUND`/`FACE_BOUND`,
+    `EDGE_LOOP`/`ORIENTED_EDGE`/`EDGE_CURVE` with `LINE`/`CIRCLE` (plus `SURFACE_CURVE`,
+    `SEAM_CURVE`, `INTERSECTION_CURVE`, `TRIMMED_CURVE` wrappers), `VERTEX_POINT`,
+    `CARTESIAN_POINT`, `DIRECTION`, `AXIS2_PLACEMENT_3D`; circular arcs sampled at <=10 deg.
+  - Planar faces: 2D projection, outer loop chosen from `FACE_OUTER_BOUND` or largest area,
+    hole bridging (rightmost hole vertex -> visible outer vertex) + ear clipping with
+    degenerate-spike cleanup; `same_sense` handled.
+  - `CYLINDRICAL_SURFACE` walls: axial span from loop vertices, full-circle detection from
+    closed `CIRCLE` edges or angular gap analysis, tessellated at 15 deg steps.
+  - `parse_step_mesh` -> `StepMesh { triangles, solids, faces, skipped_faces, cylinders, names,
+    bbox, warnings }`; unsupported surface types counted per type; `load_step_mesh`;
+    `mesh_to_ascii_stl`, `mesh_to_obj`.
+  - 3D preview/STEP export external models: `.step`/`.stp` now accepted in
+    `image::load_mesh_triangles` (shares the parser).
+  - CLI top-level `seda step-import <file.step> [--out mesh.stl|obj]`; MCP tool
+    `seda_step_import` (57 tools, project not required).
+  - STEP export improvements: `MeshSink::cylinder` lets `PartCollector` record analytic
+    cylinders; `write_cylinder_solid` emits `CYLINDRICAL_SURFACE` + full `CIRCLE` cap edges
+    (EDGE_CURVE start=end) + seam line; non-ASCII identifiers/titles encoded as Part 21
+    `\X2\...\X0\` UTF-16 escapes (`step_string`).
+  - Tests: KiCad/OCCT generated STEP fixture `crates/seda-export/tests/data/kicad_board.step`.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-export/src/step.rs`, `crates/seda-export/src/image.rs`,
+  `crates/seda-export/src/lib.rs`, `crates/seda-export/tests/export.rs`,
+  `crates/seda-export/tests/data/kicad_board.step` (new),
+  `crates/seda-cli/src/main.rs`, `crates/seda-cli/src/mcp.rs`,
+  `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 99 tests pass (5 new export tests incl. roundtrip area check,
+    KiCad OCCT fixture, analytic cylinder export+import, Unicode escapes, `.step` preview/export).
+  - CLI `step-import` STL/OBJ outputs verified; MCP `seda_step_import` verified (57 tools).
+  - Manual: AF1400X STEP -> 1626 faces / 1632 triangles / 0 skipped in 0.14 s; KiCad board STEP
+    -> 12 triangles.
+- **Known limitations:** STEP import handles PLANE and CYLINDRICAL_SURFACE faces with
+  LINE/CIRCLE edges only (cones/spheres/tori/B-spline skipped and reported), fixed-angle
+  tessellation, mesh-only output; STEP export has no assembly hierarchy, no boolean union, no
+  copper/silkscreen/mask/text/keepout geometry, open external shells skipped, straight cutout
+  walls, current UTC timestamp in header.

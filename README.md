@@ -189,8 +189,18 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   dimple, header plastic + gold pins, USB-C shell + slot, cylinder + pin block, box), else a
   pad-extent fallback box. Every solid carries a `COLOUR_RGB` presentation style;
   `--board-only` emits just the PCB substrate, and warnings report skipped non-closed meshes.
+  Cylinders (pin-1 dimple, cylinder bodies) are exported as analytic `CYLINDRICAL_SURFACE`
+  solids with full-circle `CIRCLE` cap edges and a seam line, and non-ASCII identifiers/titles
+  use Part 21 `\X2\...\X0\` UTF-16 escapes instead of being dropped.
+- **STEP 3D import (build 46+)**: `seda step-import file.step [--out mesh.stl|obj]` and MCP
+  `seda_step_import` tessellate STEP files (`PLANE` faces with `LINE`/`CIRCLE` edges, hole
+  loops with bridge insertion + ear clipping, `CYLINDRICAL_SURFACE` walls, `SURFACE_CURVE` /
+  `SEAM_CURVE` wrapper curves as written by OCCT/KiCad) into a triangle mesh with a
+  solids/faces/cylinders/skipped-faces/bbox/names summary and optional ASCII STL or OBJ output.
+  External footprint models may now be `.step`/`.stp` as well: the 3D PNG preview and STEP
+  export read them through the same importer.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.45`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.46`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -304,7 +314,7 @@ blinky/
 | PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board rules [--min-track-width M] [--min-clearance M] [--min-via-diameter M] [--min-via-drill M] [--hole-clearance M] [--copper-edge-clearance M] [--min-annular-ring M] [--hole-to-board-edge M]` (show/update DRC rules), `board waiver list \| add --check C --contains S [--reason R] \| remove ID` (audited DRC waivers), `board netclass list \| set NAME [--width --clearance --via-diameter --via-drill --nets "A,B" --patterns "USB_*,CC[12]" --max-length MM --max-skew MM --impedance-ohm OHM --impedance-tolerance-pct PCT] \| remove NAME` (netclass management; nets are assigned exclusively, wildcard patterns are matched in class order after explicit nets, optional max-length/skew limits are DRC-enforced, and Default cannot be removed), `board stats` (design-quality metrics, net lengths, layer usage, DRC summary), `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board set REF [--value V] [--mpn M]` (value mirrors to the schematic symbol), `board remove-footprint REF` (locked footprints must be unlocked), `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf`, `board step --out file.step [--board-only]` (AP214 3D assembly STEP) |
 | Skills | `skill list`, `skill show <id>`, `skill add <file>`, `skill apply <id>`, `skill disable <id>`, `skill remove <id>`, `skill check` |
 | Routing | `route [--optimize] [--place] [--joint] [--place-candidates N] [--refine N] [--place-iterations N] [--incremental --nets "A,B" | --footprint REF] [--grid] [--passes] [--attempts] [--seed] [--via-cost] [--via-costs] [--net-weight NET=W] [--neck-down-width] [--auto-neck-down] [--objective] [--neck-caps] [--spcb PATH] [--drc]` |
-| Export | `gerber [--out DIR] [--zone-step MM]` (Gerber + Excellon, copper zone fill), `package [--out DIR] [--zone-step MM]` (complete manufacturing package: gerbers, BOM/CPL, PDFs, PNGs, `manifest.json`, `gerbers.zip`, `package.zip`), `sch render`, `board render` (SVG) |
+| Export | `gerber [--out DIR] [--zone-step MM]` (Gerber + Excellon, copper zone fill), `package [--out DIR] [--zone-step MM]` (complete manufacturing package: gerbers, BOM/CPL, PDFs, PNGs, `manifest.json`, `gerbers.zip`, `package.zip`), `sch render`, `board render` (SVG), `step-import <file.step> [--out mesh.stl\|obj]` (STEP B-rep tessellation summary + optional STL/OBJ) |
 | AI assistant | `ai status`, `ai setup --base-url URL --model NAME [--path P] [--api-key K\|--clear-api-key] [--temperature T] [--max-tokens N] [--timeout-secs N] [--system-prompt S\|--clear-system-prompt] [--reset]`, `ai ask [--text] [PROMPT...]` (stdin if no prompt; exit 2 + `{ok:false,error}` on failure), `ai chat` (stdin REPL; `/clear`, `/status`, `/exit`), `ai models` (`GET <root>/models`; exit 2 + `{ok:false,error}` on failure), `ai prompt`, `apply-actions --file actions.json` (apply explicit edit action batch / AI proposal object and save; all-or-nothing, max 20 actions) |
 | Interfaces | `serve [--host 127.0.0.1] [--port 8765] [--no-open]`, `mcp` |
 
@@ -369,7 +379,7 @@ stdout; diagnostics go to stderr.
     schematic/PCB/BOM (0 pin/pad problems).
 - **3D body metadata** on footprints (`body`): `kind` (`box`, `chip`, `led`, `ic`, `header`,
   `usbc`, `cylinder`), `size_mm` `[x,y,z]`, `offset_mm` `[x,y]`, optional `color` `#rrggbb`,
-  optional `pins`. External 3D meshes: `model` path (ASCII/binary STL or OBJ, units mm, origin
+  optional `pins`. External 3D meshes: `model` path (ASCII/binary STL, OBJ or STEP, units mm, origin
   at footprint origin, z=0 at board top) + optional `model_scale`; relative paths resolve
   against the project directory, then the library file directory.
 - Dense fine-pitch parts: `USB_C_16P` uses 0.22 mm wide pads on 0.5 mm pitch; with the default
@@ -461,7 +471,7 @@ not touch files/history until a later save.
   and are not double-saved by the command pipeline). All editor commands, CLI/MCP mutations,
   `apply-actions` and AI-proposal **Apply** share the same save path, so any applied change can
   be undone.
-- MCP `seda_undo` / `seda_redo` expose the same operations (56 tools total). History snapshots
+- MCP `seda_undo` / `seda_redo` expose the same operations (57 tools total). History snapshots
   are plaintext native project JSON inside the project folder; deleting `.seda/history` simply
   clears undo/redo availability.
 
@@ -706,14 +716,30 @@ and are cross-platform.
   names or the project name uses the same embedded-font path as the schematic PDF.
 - **3D STEP assembly - `seda board step --out file.step [--board-only]`**: ISO-10303-21
   AP214 ASCII STEP with `MANIFOLD_SOLID_BREP` solids built from planar `ADVANCED_FACE`s
-  (`PLANE` surfaces, `FACE_OUTER_BOUND` / `FACE_BOUND` loops of `EDGE_CURVE` + `LINE` edges),
+  (`PLANE` surfaces, `FACE_OUTER_BOUND` / `FACE_BOUND` loops of `EDGE_CURVE` + `LINE` edges)
+  and analytic cylinders (`CYLINDRICAL_SURFACE` + `CIRCLE` full-circle edges + seam line),
   `CLOSED_SHELL`s, an `ADVANCED_BREP_SHAPE_REPRESENTATION` in a 3D unit context
   (`SI_UNIT(.MILLI.,.METRE.)`) and per-solid `COLOUR_RGB` presentation styles. Board top is
   z = 0, substrate spans z = -thickness..0, component bodies sit above it; vertices/edges are
   shared within each solid (closed and consistently oriented). Component geometry comes from
-  an external STL/OBJ model (closed manifold meshes only), the library procedural body, or a
-  pad-extent fallback box - the same shapes as the 3D PNG preview. `--board-only` skips
-  components. `--out` is required (`seda save` does not write `out/board.step`).
+  an external STL/OBJ/STEP model (closed manifold meshes only), the library procedural body,
+  or a pad-extent fallback box - the same shapes as the 3D PNG preview. Non-ASCII names use
+  `\X2\...\X0\` Part 21 escapes. `--board-only` skips components. `--out` is required
+  (`seda save` does not write `out/board.step`).
+- **STEP import - `seda step-import file.step [--out mesh.stl|obj]`**: parses the Part 21 DATA
+  section (multi-line entities, complex entities, strings/escapes), reads `ADVANCED_FACE`
+  bounds (`FACE_OUTER_BOUND`/`FACE_BOUND`), `EDGE_LOOP`/`ORIENTED_EDGE`/`EDGE_CURVE` with
+  `LINE`/`CIRCLE` geometry (`SURFACE_CURVE`, `SEAM_CURVE`, `INTERSECTION_CURVE`,
+  `TRIMMED_CURVE` wrappers resolved to their 3D basis curve), `VERTEX_POINT`/
+  `CARTESIAN_POINT`, `AXIS2_PLACEMENT_3D`. Planar faces are projected and triangulated with
+  hole bridging (rightmost-vertex visibility) + ear clipping; circular edges are sampled with
+  at most 10 degree chords; `CYLINDRICAL_SURFACE` walls are tessellated at 15 degree steps
+  between their axial bounds (full circles from closed `CIRCLE` edges, partial arcs from the
+  angular span of loop vertices). Prints `{ok, file, solids, faces, cylinders, skipped_faces,
+  triangles, names, bbox, warnings, mesh}`; `--out` writes ASCII STL or Wavefront OBJ (`.obj`).
+  Unsupported surface types (cones, spheres, tori, B-spline/NURBS) are skipped, counted and
+  listed in `warnings`. `.step`/`.stp` footprint models use the same parser in the 3D preview
+  and STEP export.
 - **2D PCB image — `seda board image --view 2d --out board_2d.png [--width 1200 --height 900]`**:
   top-down RGB PNG with board outline/cutouts, copper tracks (layer colours), pads (SMD/THT),
   vias, courtyard outlines, 5×7 bitmap reference designators and board texts.
@@ -726,7 +752,7 @@ and are cross-platform.
   raised lead/solder boxes and pin-1 dimple, pin headers with dark plastic base + gold posts,
   USB-C metal shell with dark opening slot, cylinders, and generic boxes; footprint `body`
   metadata supplies dimensions/offset/colour. If a footprint has an external STL/OBJ `model`
-  file, its triangles are rendered in footprint-local coordinates (scale via `model_scale`)
+  file (STL, OBJ or STEP), its triangles are rendered in footprint-local coordinates (scale via `model_scale`)
   instead of the procedural body. Fallback for footprints without metadata is a pad-extent
   box. Bottom-side footprints render in darker colours; silkscreen text is not rendered in 3D.
 - **Excel BOM — `seda bom --format xlsx [--out bom.xlsx]`** (also `out/bom.xlsx` on save):
@@ -948,7 +974,9 @@ and are cross-platform.
   errors near the lower-right canvas corner; errors are also highlighted in the status bar.
 - `seda_render` supports targets `pcb`/`schematic` (SVG), `pcb_2d`/`pcb_3d` (PNG, optional
   `width`/`height`), `schematic_pdf`, `placement_pdf`, `step` (AP214 3D board assembly STEP)
-  and `pos_csv` (CPL CSV with optional `format`/`smd_only`); `seda_bom` accepts `format: "xlsx"` (defaults to `out/bom.xlsx`) and
+  and `pos_csv` (CPL CSV with optional `format`/`smd_only`); `seda_step_import` (`file`, optional
+  `out`) tessellates a STEP file into a mesh summary and optional STL/OBJ without requiring a
+  project; `seda_bom` accepts `format: "xlsx"` (defaults to `out/bom.xlsx`) and
   `"jlc"` (defaults to `out/bom_jlc.csv`) when `out` is omitted.
 - `seda_package` MCP tool builds the complete manufacturing package (same as CLI `package`).
 - AI MCP tools: `seda_ai_status` (redacted config summary), `seda_ai_setup` (same fields as
@@ -992,12 +1020,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.45, build 45)
-cargo test --workspace       # 94 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.46, build 46)
+cargo test --workspace       # 99 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 45 = `0.1.45`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 46 = `0.1.46`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -1032,6 +1060,26 @@ cargo test --workspace       # 94 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.46 (build 46) STEP import, analytic cylinder surfaces and Unicode STEP identifiers validation:**
+  `cargo test --workspace` 99 tests pass (5 new `seda-export/tests/export.rs` tests:
+  `step_roundtrip_board_with_cutout_area_and_hole_triangulation` - board with 10x10 cutout
+  exported and re-imported: 1 solid, 10 faces, surface area 4984 mm2 (2*(2400-100) +
+  2*(60+40)*1.6 + 4*10*1.6) within 0.05, bbox 60x40x1.6; `step_import_parses_kicad_occt_board_file`
+  - 17 KB `kicad-cli pcb export step` (OCCT 7.9) fixture with `SURFACE_CURVE`/`PCURVE` edges
+  -> 1 solid, 6 faces, 12 triangles, bbox 0..40 / -30..0 / 0..1.51, area matches 40x30x1.51
+  box; `step_cylinder_body_is_analytic_solid_and_roundtrips` - custom cylinder body exports
+  `CYLINDRICAL_SURFACE` (1) + `CIRCLE` edges, closed-shell validator passes (3 faces, 3 edges,
+  2 seam vertices), re-import reports 1 cylinder, 3 solids, total area 5154.9 mm2 (board +
+  analytic cylinder + pin block) within 0.6; `step_non_ascii_project_name_uses_part21_unicode_escape`
+  - `\X2\B4DCB860\X0\FC.step` in `FILE_NAME` and `PRODUCT`, file still parses;
+  `step_model_is_used_by_3d_preview_and_step_export` - `.step` model rendered in 3D PNG and
+  emitted as closed 12-face R1 solid at the footprint position). CLI test extended:
+  `step-import` on exported assembly -> STL and OBJ outputs, solids/triangles match; MCP test
+  extended: `seda_step_import` tool (57 tools) writes STL from rendered step.step (1 solid,
+  12 triangles). Existing STEP export tests still pass with closed-circle validator support.
+  - Manual: AF1400X STEP (136 solids, 1.3 MB) -> `step-import`: 1626 faces, 1632 triangles,
+    0 skipped, 0.14 s; KiCad 17 KB board STEP -> 12 triangles; own 4-solid roundtrip -> 42
+    faces / 48 triangles / 4 names.
 - **v0.1.45 (build 45) STEP 3D assembly export validation:**
   `cargo test --workspace` 94 tests pass (3 new `seda-export/tests/export.rs` tests with an
   independent STEP DATA parser/validator that resolves every `#id` reference and checks each
@@ -1257,7 +1305,7 @@ cargo test --workspace       # 94 tests
   reserved `Default` removal rejected); action test covers `set_netclass`/`remove_netclass`;
   CLI workflow checks `board netclass list/set/remove`; HTTP test checks `set_netclass`/
   `remove_netclass` commands and `/api/state` `board.netclasses`; MCP test adds
-  `seda_board_netclass` (56 tools) list/set/remove and checks saved revision.
+  `seda_board_netclass` (57 tools) list/set/remove and checks saved revision.
 - **v0.1.25 (build 25) project archive export/import validation:** `cargo test` 66 tests pass.
   New `seda-export` zip unit test round-trips `stored_zip`/`read_stored_zip` and rejects
   truncated/corrupted (CRC) archives. New CLI test `project_archive_export_import_roundtrip`:
@@ -1586,8 +1634,8 @@ cargo test --workspace       # 94 tests
   Complex schematics are fit to one A4 landscape page (no auto page split).
   3D preview is an approximate z-buffer render: board substrate uses the triangulated outline
   polygon (cutouts shown as dark overlays rather than true holes), procedural bodies are
-  simplified, silkscreen text is not rendered, and external models support STL/OBJ (not STEP)
-  in footprint-local mm coordinates. PNG output uses uncompressed stored blocks (larger file
+  simplified, silkscreen text is not rendered, and external models support STL, OBJ and STEP
+  (planar + cylindrical faces) in footprint-local mm coordinates. PNG output uses uncompressed stored blocks (larger file
   size); XLSX stays stored for zip-compatibility, while `gerbers.zip`/`package.zip`/project
   archives are compressed with deflate (stored when smaller) and transparently use ZIP64 for
   large/64K+ entry archives (in-memory build, so >4 GB archives still need memory); stored
@@ -1596,16 +1644,21 @@ cargo test --workspace       # 94 tests
   unencrypted (manifest hashes provide integrity, not secrecy) and cannot merge into an
   existing non-empty directory; symlinks, `out/`, `.seda/history` and `.seda/ai.json` are
   excluded from exports.
-- STEP export writes planar B-rep solids only: no curved surfaces (cylinders are polygonal
-  prisms, e.g. 18-sided), no assembly/product hierarchy (one product with a flat list of
-  solids; solid names carry the reference designator), no boolean union of overlapping
-  sub-parts (e.g. IC lead blocks inside the molded body stay separate solids), no copper
-  tracks/pads/vias/zones, silkscreen, solder mask, 3D text or keepout cutouts; external
-  STL/OBJ models must be closed 2-manifold meshes (open shells are skipped with a warning and
-  the footprint contributes no solid), non-ASCII characters are dropped from STEP identifiers,
-  the header uses the current UTC timestamp, and cutout walls are straight (no stepped or
-  plated edges). STEP import (reading `.step` component models / mesh conversion) is not
-  implemented yet; external 3D models in the preview still accept STL/OBJ only.
+- STEP export uses planar B-rep solids plus analytic `CYLINDRICAL_SURFACE` cylinders (the
+  only curved shapes the procedural bodies need): there are no cone/sphere/torus/B-spline
+  surfaces, no assembly/product hierarchy (one product with a flat list of solids; solid names
+  carry the reference designator), no boolean union of overlapping sub-parts (e.g. chip end
+  caps and IC lead blocks stay separate solids), no copper tracks/pads/vias/zones, silkscreen,
+  solder mask, 3D text or keepout cutouts; external STL/OBJ/STEP models must be closed
+  2-manifold meshes (open shells are skipped with a warning and the footprint contributes no
+  solid), the header uses the current UTC timestamp, and cutout walls are straight (no stepped
+  or plated edges). STEP import tessellates `PLANE` and `CYLINDRICAL_SURFACE` faces with
+  `LINE`/`CIRCLE` edge curves; faces on other surfaces (cones, spheres, tori, B-spline/NURBS)
+  are skipped and reported (`skipped_faces`, `warnings`), hole triangulation assumes simple
+  non-overlapping planar loops, circle/cylinder tessellation is fixed-angle (10-15 degrees, no
+  chord tolerance control), `TRIMMED_CURVE` bounds come from the edge vertices, and imported
+  STEP geometry is converted to a triangle mesh only (B-rep topology/hierarchy/colors are not
+  preserved; all `MANIFOLD_SOLID_BREP` solids are read regardless of product structure).
 - Built-in `STM32F103C8T6` and `USB_C_16P` footprints are simplified library placeholders
   (pin/pad mapping, courtyard and basic geometry); verify the exact land pattern against the
   manufacturer datasheet before manufacturing.

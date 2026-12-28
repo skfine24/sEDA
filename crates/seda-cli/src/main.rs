@@ -31,8 +31,8 @@ use seda_cad::{
 };
 use seda_core::{PartDef, Project};
 use seda_export::{
-    board_png_2d, board_png_3d_with_base, board_step, bom_to_xlsx, deflated_zip, placement_pdf,
-    pos_to_csv, schematic_pdf,
+    board_png_2d, board_png_3d_with_base, board_step, bom_to_xlsx, deflated_zip, load_step_mesh,
+    mesh_to_ascii_stl, mesh_to_obj, placement_pdf, pos_to_csv, schematic_pdf,
 };
 use seda_gerber::{export_gerber_with_options, GerberOptions};
 use seda_kicad::{write_kicad_pcb, write_kicad_pro};
@@ -108,6 +108,8 @@ enum Commands {
     ApplyActions(ApplyActionsArgs),
     /// Export/import a portable project archive (stored ZIP with native project sources).
     Archive(ArchiveArgs),
+    /// Tessellate a STEP 3D file (planar/cylindrical B-rep) to a mesh summary and optional STL/OBJ.
+    StepImport(StepImportArgs),
     /// Serve the embedded Web schematic/PCB editor.
     Serve(ServeArgs),
     /// Run the dedicated MCP stdio server.
@@ -125,6 +127,15 @@ struct NewArgs {
     width: f64,
     #[arg(long, default_value_t = 40.0)]
     height: f64,
+}
+
+#[derive(Args)]
+struct StepImportArgs {
+    /// Source STEP file (ISO-10303-21; planar and cylindrical B-rep faces are tessellated).
+    file: PathBuf,
+    /// Optional output mesh path (.stl writes ASCII STL, .obj writes Wavefront OBJ).
+    #[arg(long)]
+    out: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -835,6 +846,7 @@ fn dispatch(cli: Cli) -> Result<i32, String> {
         Commands::Ai(a) => cmd_ai(&cli.project, a),
         Commands::ApplyActions(a) => cmd_apply_actions(&cli.project, a, cli.no_save),
         Commands::Archive(a) => cmd_archive(&cli.project, a),
+        Commands::StepImport(a) => cmd_step_import(a),
         Commands::Serve(a) => {
             let ctx = load_project(&cli.project)?;
             serve::cmd_serve(ctx.dir, a.host, a.port, a.no_open)
@@ -2720,6 +2732,44 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
 // ---------------------------------------------------------------------------
 // Gerber
 // ---------------------------------------------------------------------------
+
+fn cmd_step_import(args: StepImportArgs) -> Result<i32, String> {
+    let mesh = load_step_mesh(&args.file)?;
+    let stem = args
+        .file
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("step_mesh");
+    let mut mesh_out: Option<Value> = None;
+    if let Some(out) = &args.out {
+        let ext = out
+            .extension()
+            .and_then(|s| s.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default();
+        let (format, bytes) = if ext == "obj" {
+            ("obj", mesh_to_obj(&mesh.triangles).into_bytes())
+        } else {
+            ("stl", mesh_to_ascii_stl(&mesh.triangles, stem).into_bytes())
+        };
+        write_bytes_file(out, &bytes)?;
+        mesh_out = Some(json!({"out": out, "format": format, "bytes": bytes.len()}));
+    }
+    print_json(&json!({
+        "ok": true,
+        "file": args.file,
+        "solids": mesh.solids,
+        "faces": mesh.faces,
+        "cylinders": mesh.cylinders,
+        "skipped_faces": mesh.skipped_faces,
+        "triangles": mesh.triangles.len(),
+        "names": mesh.names,
+        "bbox": mesh.bbox.map(|b| b.to_vec()),
+        "warnings": mesh.warnings,
+        "mesh": mesh_out,
+    }))?;
+    Ok(0)
+}
 
 fn cmd_gerber(project_path: &Path, args: GerberArgs) -> Result<i32, String> {
     let ctx = load_project(project_path)?;

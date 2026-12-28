@@ -545,6 +545,30 @@ fn full_headless_workflow_from_schematic_to_gerber() {
     assert_eq!(r["components"], 0);
     let only_text = std::fs::read_to_string(&step_only).unwrap();
     assert_eq!(only_text.matches("MANIFOLD_SOLID_BREP(").count(), 1);
+    // STEP import: tessellate the exported assembly STEP to ASCII STL (no project needed).
+    let stl_out = project.join("out").join("board_mesh.stl");
+    let (code, imp, _) = run(
+        None,
+        &["step-import", step_out.to_str().unwrap(), "--out", stl_out.to_str().unwrap()],
+    );
+    assert_eq!(code, 0, "{imp}");
+    assert_eq!(imp["ok"], true);
+    assert_eq!(imp["solids"].as_u64().unwrap(), solids_n);
+    assert!(imp["triangles"].as_u64().unwrap() >= solids_n * 12);
+    assert_eq!(imp["skipped_faces"], 0);
+    assert_eq!(imp["mesh"]["format"], "stl");
+    let stl = std::fs::read_to_string(&stl_out).unwrap();
+    assert!(stl.starts_with("solid "));
+    assert!(stl.contains("facet normal") && stl.contains("endsolid"));
+    let obj_out = project.join("out").join("board_mesh.obj");
+    let (code, imp2, _) = run(
+        None,
+        &["step-import", step_out.to_str().unwrap(), "--out", obj_out.to_str().unwrap()],
+    );
+    assert_eq!(code, 0, "{imp2}");
+    assert_eq!(imp2["mesh"]["format"], "obj");
+    let obj = std::fs::read_to_string(&obj_out).unwrap();
+    assert!(obj.starts_with("v ") && obj.contains("\nf "));
 
     // 2D and 3D PCB PNG images
     for view in ["2d", "3d"] {
@@ -722,6 +746,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         json!({"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"seda_board_netclass","arguments":{"project": project_s, "action": "set", "name": "POWER", "width": 0.5, "clearance": 0.3, "nets": "VCC, GND"}}}),
         json!({"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"seda_board_netclass","arguments":{"project": project_s, "action": "remove", "name": "POWER"}}}),
         json!({"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"name":"seda_render","arguments":{"project": project_s, "target": "step"}}}),
+        json!({"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"seda_step_import","arguments":{"file": project.join("out").join("step.step").to_string_lossy().to_string(), "out": dir.join("mcp_mesh.stl").to_string_lossy().to_string()}}}),
     ];
     for req in &requests {
         writeln!(stdin, "{req}").unwrap();
@@ -737,7 +762,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     }
     let status = child.wait().unwrap();
     assert!(status.success());
-    assert_eq!(responses.len(), 23, "notification must not get a response");
+    assert_eq!(responses.len(), 24, "notification must not get a response");
     assert_eq!(responses[0]["result"]["serverInfo"]["name"], "seda");
     let tools = responses[1]["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
@@ -774,10 +799,11 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         "seda_kicad_import_sch",
         "seda_library_verify",
         "seda_skill_apply",
+        "seda_step_import",
     ] {
         assert!(names.contains(&expected), "missing tool {expected}");
     }
-    assert_eq!(tools.len(), 56, "MCP tool count");
+    assert_eq!(tools.len(), 57, "MCP tool count");
     assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));
     assert_eq!(responses[2]["result"]["isError"], false);
     assert_eq!(responses[2]["result"]["structuredContent"]["ok"], true);
@@ -881,6 +907,18 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     assert!(step_text.starts_with("ISO-10303-21;"));
     assert!(step_text.contains("MANIFOLD_SOLID_BREP("));
     assert!(step_text.contains("END-ISO-10303-21;"));
+    // STEP import tool: tessellate the rendered step.step (board only) and write STL.
+    assert_eq!(responses[23]["result"]["isError"], false, "{:?}", responses[23]);
+    let imp = &responses[23]["result"]["structuredContent"]["output"];
+    assert_eq!(imp["ok"], true);
+    assert_eq!(imp["solids"], 1);
+    assert_eq!(imp["triangles"], 12);
+    assert_eq!(imp["skipped_faces"], 0);
+    assert_eq!(imp["mesh"]["format"], "stl");
+    let mesh_path = imp["mesh"]["out"].as_str().unwrap();
+    let stl = std::fs::read_to_string(mesh_path).unwrap();
+    assert!(stl.starts_with("solid "));
+    assert!(stl.contains("facet normal") && stl.contains("endsolid"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

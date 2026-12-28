@@ -1,11 +1,19 @@
-//! STEP (ISO 10303-21, AP214 `AUTOMOTIVE_DESIGN`) 3D export of the board
-//! assembly: the board substrate (extruded outline with cutouts) and component
-//! bodies as closed planar B-rep solids (`MANIFOLD_SOLID_BREP`, `ADVANCED_FACE`
-//! with `PLANE` surfaces and `LINE` edges), in millimetres with the board top
-//! at z = 0 and the substrate spanning z = -thickness..0 (the same convention
-//! as the 3D PNG preview and external STL/OBJ component models).
+//! STEP (ISO 10303-21, AP214 `AUTOMOTIVE_DESIGN`) 3D export and import.
+//!
+//! Export: the board substrate (extruded outline with cutouts) and component
+//! bodies as closed B-rep solids (`MANIFOLD_SOLID_BREP`), using planar
+//! `ADVANCED_FACE`s (`PLANE` surfaces with `LINE` edges) plus analytic
+//! `CYLINDRICAL_SURFACE` solids (`CIRCLE` edges + seam line) for cylinders, in
+//! millimetres with the board top at z = 0 and the substrate spanning
+//! z = -thickness..0 (the same convention as the 3D PNG preview and external
+//! STL/OBJ component models).
+//!
+//! Import: reads planar and cylindrical B-rep faces from STEP files
+//! (`LINE`/`CIRCLE` edge curves, including `SURFACE_CURVE`/`SEAM_CURVE`
+//! wrappers as written by OCCT/KiCad) and tessellates them into triangles,
+//! used for `.step`/`.stp` component 3D models and mesh conversion.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -39,20 +47,59 @@ struct Face {
 }
 
 #[derive(Debug, Clone)]
+enum SolidKind {
+    /// Closed shell of planar faces.
+    Faces(Vec<Face>),
+    /// Closed analytic cylinder (axis +Z): bottom/top circular planes and a
+    /// `CYLINDRICAL_SURFACE` lateral face with a seam line.
+    Cylinder { cx: f64, cy: f64, r: f64, z0: f64, z1: f64 },
+}
+
+#[derive(Debug, Clone)]
 struct BrepSolid {
     name: String,
     color: [u8; 3],
-    faces: Vec<Face>,
+    kind: SolidKind,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct CylinderPrim {
+    cx: f32,
+    cy: f32,
+    radius: f32,
+    z0: f32,
+    z1: f32,
+    color: [u8; 3],
 }
 
 #[derive(Default)]
 struct PartCollector {
     tris: Vec<TriColor>,
+    cylinders: Vec<CylinderPrim>,
 }
 
 impl MeshSink for PartCollector {
     fn tri(&mut self, p: [[f32; 3]; 3], color: [u8; 3]) {
         self.tris.push((p, color));
+    }
+    fn cylinder(
+        &mut self,
+        cx: f32,
+        cy: f32,
+        radius: f32,
+        z0: f32,
+        z1: f32,
+        color: [u8; 3],
+        _segments: usize,
+    ) {
+        self.cylinders.push(CylinderPrim {
+            cx,
+            cy,
+            radius,
+            z0,
+            z1,
+            color,
+        });
     }
 }
 
@@ -231,7 +278,7 @@ fn board_solid(board: &BoardDoc) -> BrepSolid {
     BrepSolid {
         name: "PCB".into(),
         color: [24, 92, 63],
-        faces,
+        kind: SolidKind::Faces(faces),
     }
 }
 
@@ -403,10 +450,24 @@ fn triangle_solids(name: &str, tris: &[TriColor], warnings: &mut Vec<String>) ->
         out.push(BrepSolid {
             name: solid_name,
             color,
-            faces: faces_out,
+            kind: SolidKind::Faces(faces_out),
         });
     }
     out
+}
+
+fn cyl_solid(name: String, c: &CylinderPrim) -> BrepSolid {
+    BrepSolid {
+        name,
+        color: c.color,
+        kind: SolidKind::Cylinder {
+            cx: c.cx as f64,
+            cy: c.cy as f64,
+            r: c.radius as f64,
+            z0: c.z0 as f64,
+            z1: c.z1 as f64,
+        },
+    }
 }
 
 fn box_triangles(
@@ -460,27 +521,40 @@ fn real(v: f64) -> String {
     s
 }
 
-/// Sanitize a string for a Part 21 single-quoted literal (ASCII printable only).
-fn step_ascii(s: &str) -> String {
-    let out: String = s
-        .chars()
-        .map(|c| {
-            let u = c as u32;
-            if (0x20..=0x7e).contains(&u) && c != '\'' {
-                c
-            } else if c == '\'' {
-                '_'
-            } else {
-                ' '
-            }
-        })
-        .collect();
-    let out = out.split_whitespace().collect::<Vec<_>>().join(" ");
-    if out.is_empty() {
-        "item".into()
-    } else {
-        out
+/// Encode a string as a Part 21 string literal body (without the surrounding
+/// quotes): apostrophes are doubled and non-ASCII runs use the `\X2\...\X0\`
+/// UTF-16 escape.
+fn step_string(s: &str) -> String {
+    let mut out = String::new();
+    let mut wide: Vec<u16> = Vec::new();
+    fn flush(wide: &mut Vec<u16>, out: &mut String) {
+        if wide.is_empty() {
+            return;
+        }
+        out.push_str("\\X2\\");
+        for u in wide.drain(..) {
+            let _ = write!(out, "{u:04X}");
+        }
+        out.push_str("\\X0\\");
     }
+    for ch in s.chars() {
+        let u = ch as u32;
+        if (0x20..=0x7e).contains(&u) {
+            flush(&mut wide, &mut out);
+            if ch == '\'' {
+                out.push_str("''");
+            } else {
+                out.push(ch);
+            }
+        } else {
+            let mut buf = [0u16; 2];
+            for unit in ch.encode_utf16(&mut buf) {
+                wide.push(*unit);
+            }
+        }
+    }
+    flush(&mut wide, &mut out);
+    out
 }
 
 fn perpendicular_ref(n: [f64; 3]) -> [f64; 3] {
@@ -560,11 +634,7 @@ struct SolidCtx {
     edges: BTreeMap<(usize, usize), usize>,
 }
 
-fn vertex_for(
-    w: &mut StepWriter,
-    ctx: &mut SolidCtx,
-    p: [f64; 3],
-) -> (usize, usize) {
+fn vertex_for(w: &mut StepWriter, ctx: &mut SolidCtx, p: [f64; 3]) -> (usize, usize) {
     let key = (
         (p[0] * 1e4).round() as i64,
         (p[1] * 1e4).round() as i64,
@@ -604,20 +674,18 @@ fn edge_for(
     let dir = w.direction(dir_v);
     let vector = w.add(format!("VECTOR('',#{dir},1.)"));
     let line = w.add(format!("LINE('',#{p_start},#{vector})"));
-    let ec = w.add(format!(
-        "EDGE_CURVE('',#{v_start},#{v_end},#{line},.T.)"
-    ));
+    let ec = w.add(format!("EDGE_CURVE('',#{v_start},#{v_end},#{line},.T.)"));
     ctx.edges.insert(key, ec);
     Some((ec, forward))
 }
 
-fn write_solid(w: &mut StepWriter, solid: &BrepSolid) -> usize {
+fn write_planar_solid(w: &mut StepWriter, name: &str, faces: &[Face]) -> usize {
     let mut ctx = SolidCtx {
         vertices: BTreeMap::new(),
         edges: BTreeMap::new(),
     };
     let mut face_ids: Vec<usize> = Vec::new();
-    for face in &solid.faces {
+    for face in faces {
         let outer = clean_loop_f64(&face.outer);
         if outer.len() < 3 {
             continue;
@@ -643,11 +711,7 @@ fn write_solid(w: &mut StepWriter, solid: &BrepSolid) -> usize {
             }
         }
         if oriented.len() >= 3 {
-            let list = oriented
-                .iter()
-                .map(|id| format!("#{id}"))
-                .collect::<Vec<_>>()
-                .join(",");
+            let list = oriented.iter().map(|id| format!("#{id}")).collect::<Vec<_>>().join(",");
             let lp = w.add(format!("EDGE_LOOP('',({list}))"));
             bound_ids.push(w.add(format!("FACE_OUTER_BOUND('',#{lp},.T.)")));
         }
@@ -667,11 +731,7 @@ fn write_solid(w: &mut StepWriter, solid: &BrepSolid) -> usize {
                 }
             }
             if oriented.len() >= 3 {
-                let list = oriented
-                    .iter()
-                    .map(|id| format!("#{id}"))
-                    .collect::<Vec<_>>()
-                    .join(",");
+                let list = oriented.iter().map(|id| format!("#{id}")).collect::<Vec<_>>().join(",");
                 let lp = w.add(format!("EDGE_LOOP('',({list}))"));
                 bound_ids.push(w.add(format!("FACE_BOUND('',#{lp},.T.)")));
             }
@@ -679,21 +739,75 @@ fn write_solid(w: &mut StepWriter, solid: &BrepSolid) -> usize {
         if bound_ids.is_empty() {
             continue;
         }
-        let bounds = bound_ids
-            .iter()
-            .map(|id| format!("#{id}"))
-            .collect::<Vec<_>>()
-            .join(",");
+        let bounds = bound_ids.iter().map(|id| format!("#{id}")).collect::<Vec<_>>().join(",");
         face_ids.push(w.add(format!("ADVANCED_FACE('',({bounds}),#{plane},.T.)")));
     }
-    let list = face_ids
-        .iter()
-        .map(|id| format!("#{id}"))
-        .collect::<Vec<_>>()
-        .join(",");
+    let list = face_ids.iter().map(|id| format!("#{id}")).collect::<Vec<_>>().join(",");
     let shell = w.add(format!("CLOSED_SHELL('',({list}))"));
-    let name = step_ascii(&solid.name);
-    w.add(format!("MANIFOLD_SOLID_BREP('{name}',#{shell})"))
+    w.add(format!("MANIFOLD_SOLID_BREP('{}',#{shell})", step_string(name)))
+}
+
+/// Analytic cylinder along +Z: two planar circular caps (outer bound = a single
+/// full-circle edge) and a `CYLINDRICAL_SURFACE` lateral face whose seam line
+/// appears twice (up and down) in its edge loop.
+fn write_cylinder_solid(w: &mut StepWriter, name: &str, cx: f64, cy: f64, r: f64, z0: f64, z1: f64) -> usize {
+    let pb = [cx + r, cy, z0];
+    let pt = [cx + r, cy, z1];
+    let pbid = w.point(pb);
+    let vb = w.add(format!("VERTEX_POINT('',#{pbid})"));
+    let ptid = w.point(pt);
+    let vt = w.add(format!("VERTEX_POINT('',#{ptid})"));
+    // Bottom and top full circles (CCW around +Z, starting at the seam vertex).
+    let ax_b = w.axis2([cx, cy, z0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let circ_b = w.add(format!("CIRCLE('',#{ax_b},{})", real(r)));
+    let ec_b = w.add(format!("EDGE_CURVE('',#{vb},#{vb},#{circ_b},.T.)"));
+    let ax_t = w.axis2([cx, cy, z1], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let circ_t = w.add(format!("CIRCLE('',#{ax_t},{})", real(r)));
+    let ec_t = w.add(format!("EDGE_CURVE('',#{vt},#{vt},#{circ_t},.T.)"));
+    // Seam line along the surface from bottom to top.
+    let up = w.direction([0.0, 0.0, 1.0]);
+    let up_vec = w.add(format!("VECTOR('',#{up},1.)"));
+    let seam_line = w.add(format!("LINE('',#{pbid},#{up_vec})"));
+    let seam = w.add(format!("EDGE_CURVE('',#{vb},#{vt},#{seam_line},.T.)"));
+
+    // Lateral face: bottom circle CCW, seam up, top circle CW, seam down.
+    let oe1 = w.add(format!("ORIENTED_EDGE('',*,*,#{ec_b},.T.)"));
+    let oe2 = w.add(format!("ORIENTED_EDGE('',*,*,#{seam},.T.)"));
+    let oe3 = w.add(format!("ORIENTED_EDGE('',*,*,#{ec_t},.F.)"));
+    let oe4 = w.add(format!("ORIENTED_EDGE('',*,*,#{seam},.F.)"));
+    let lat_loop = w.add(format!("EDGE_LOOP('',(#{oe1},#{oe2},#{oe3},#{oe4}))"));
+    let lat_bound = w.add(format!("FACE_OUTER_BOUND('',#{lat_loop},.T.)"));
+    let ax_cyl = w.axis2([cx, cy, z0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let cyl_surf = w.add(format!("CYLINDRICAL_SURFACE('',#{ax_cyl},{})", real(r)));
+    let f_lat = w.add(format!("ADVANCED_FACE('',(#{lat_bound}),#{cyl_surf},.T.)"));
+
+    // Bottom cap: plane normal -Z, circle traversed clockwise seen from +Z.
+    let oe_b = w.add(format!("ORIENTED_EDGE('',*,*,#{ec_b},.F.)"));
+    let lp_b = w.add(format!("EDGE_LOOP('',(#{oe_b}))"));
+    let bd_b = w.add(format!("FACE_OUTER_BOUND('',#{lp_b},.T.)"));
+    let ax_plb = w.axis2([cx, cy, z0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]);
+    let pl_b = w.add(format!("PLANE('',#{ax_plb})"));
+    let f_b = w.add(format!("ADVANCED_FACE('',(#{bd_b}),#{pl_b},.T.)"));
+
+    // Top cap: plane normal +Z, circle traversed counter-clockwise seen from +Z.
+    let oe_t = w.add(format!("ORIENTED_EDGE('',*,*,#{ec_t},.T.)"));
+    let lp_t = w.add(format!("EDGE_LOOP('',(#{oe_t}))"));
+    let bd_t = w.add(format!("FACE_OUTER_BOUND('',#{lp_t},.T.)"));
+    let ax_plt = w.axis2([cx, cy, z1], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let pl_t = w.add(format!("PLANE('',#{ax_plt})"));
+    let f_t = w.add(format!("ADVANCED_FACE('',(#{bd_t}),#{pl_t},.T.)"));
+
+    let shell = w.add(format!("CLOSED_SHELL('',(#{f_lat},#{f_b},#{f_t}))"));
+    w.add(format!("MANIFOLD_SOLID_BREP('{}',#{shell})", step_string(name)))
+}
+
+fn write_solid(w: &mut StepWriter, solid: &BrepSolid) -> usize {
+    match &solid.kind {
+        SolidKind::Faces(faces) => write_planar_solid(w, &solid.name, faces),
+        SolidKind::Cylinder { cx, cy, r, z0, z1 } => {
+            write_cylinder_solid(w, &solid.name, *cx, *cy, *r, *z0, *z1)
+        }
+    }
 }
 
 fn utc_timestamp() -> String {
@@ -719,22 +833,19 @@ fn utc_timestamp() -> String {
 }
 
 fn finish_step(project_name: &str, w: StepWriter) -> String {
-    let name = step_ascii(&format!("{project_name}.step"));
-    let title = step_ascii(&format!("{project_name} board assembly"));
+    let file_name = step_string(&format!("{project_name}.step"));
+    let title = step_string(&format!("{project_name} board assembly"));
     let mut out = String::new();
     let _ = writeln!(out, "ISO-10303-21;");
     let _ = writeln!(out, "HEADER;");
     let _ = writeln!(out, "FILE_DESCRIPTION(('{title}'),'2;1');");
     let _ = writeln!(
         out,
-        "FILE_NAME('{name}','{}',('sEDA'),(''),'sEDA {}','sEDA','');",
+        "FILE_NAME('{file_name}','{}',('sEDA'),(''),'sEDA {}','sEDA','');",
         utc_timestamp(),
         env!("CARGO_PKG_VERSION")
     );
-    let _ = writeln!(
-        out,
-        "FILE_SCHEMA(('AUTOMOTIVE_DESIGN {{ 1 0 10303 214 1 1 1 1 }}'));"
-    );
+    let _ = writeln!(out, "FILE_SCHEMA(('AUTOMOTIVE_DESIGN {{ 1 0 10303 214 1 1 1 1 }}'));");
     let _ = writeln!(out, "ENDSEC;");
     let _ = writeln!(out, "DATA;");
     for (i, e) in w.entities.iter().enumerate() {
@@ -746,15 +857,16 @@ fn finish_step(project_name: &str, w: StepWriter) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// Public entry point
+// Public export entry point
 // ---------------------------------------------------------------------------
 
 /// Export the board assembly (substrate + component bodies) as an AP214 STEP
-/// file using closed planar B-rep solids in millimetres.
+/// file using closed B-rep solids (planar faces and analytic cylinders) in
+/// millimetres.
 ///
-/// Components use (in order) an external STL/OBJ model attached to the
+/// Components use (in order) an external STL/OBJ/STEP model attached to the
 /// footprint (`fp.model`), the library footprint's procedural 3D body, or a
-/// pad-extent fallback box — matching the 3D PNG preview. `board_only` skips
+/// pad-extent fallback box - matching the 3D PNG preview. `board_only` skips
 /// all component solids.
 pub fn board_step(
     project: &Project,
@@ -804,6 +916,14 @@ pub fn board_step(
                 if let Some(body) = fp_def.and_then(|f| f.body.as_ref()) {
                     let mut collector = PartCollector::default();
                     render_component_body(&mut collector, fp, body);
+                    for (ci, cyl) in collector.cylinders.iter().enumerate() {
+                        let cname = if collector.cylinders.len() == 1 && collector.tris.is_empty() {
+                            fp.reference.clone()
+                        } else {
+                            format!("{}_cyl{}", fp.reference, ci + 1)
+                        };
+                        fp_solids.push(cyl_solid(cname, cyl));
+                    }
                     fp_solids.extend(triangle_solids(&fp.reference, &collector.tris, &mut warnings));
                 } else if let Some((x0, y0, x1, y1, h)) = fallback_body_box(fp) {
                     let top = if fp.side == Side::Top {
@@ -837,7 +957,7 @@ pub fn board_step(
         "( GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#{unc})) GLOBAL_UNIT_ASSIGNED_CONTEXT((#{len_unit},#{ang_unit},#{sol_unit})) REPRESENTATION_CONTEXT('sEDA','3D') )"
     ));
     let prod_ctx = w.add(format!("PRODUCT_CONTEXT('',#{app},'mechanical')"));
-    let pname = step_ascii(&project.name);
+    let pname = step_string(&project.name);
     let product = w.add(format!("PRODUCT('{pname}','{pname}','',(#{prod_ctx}))"));
     let pdf = w.add(format!("PRODUCT_DEFINITION_FORMATION('','',#{product})"));
     let pd_ctx = w.add(format!("PRODUCT_DEFINITION_CONTEXT('part definition',#{app},'design')"));
@@ -848,14 +968,8 @@ pub fn board_step(
     let solid_ids: Vec<usize> = solids.iter().map(|s| write_solid(&mut w, s)).collect();
     let mut rep_items = vec![origin_axis];
     rep_items.extend(solid_ids.iter().copied());
-    let items = rep_items
-        .iter()
-        .map(|id| format!("#{id}"))
-        .collect::<Vec<_>>()
-        .join(",");
-    let shape_rep = w.add(format!(
-        "ADVANCED_BREP_SHAPE_REPRESENTATION('',({items}),#{ctx})"
-    ));
+    let items = rep_items.iter().map(|id| format!("#{id}")).collect::<Vec<_>>().join(",");
+    let shape_rep = w.add(format!("ADVANCED_BREP_SHAPE_REPRESENTATION('',({items}),#{ctx})"));
     let _sdr = w.add(format!("SHAPE_DEFINITION_REPRESENTATION(#{pds},#{shape_rep})"));
     let _prpc = w.add(format!("PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#{product}))"));
 
@@ -877,11 +991,7 @@ pub fn board_step(
         styled.push(w.add(format!("STYLED_ITEM('color',(#{psa}),#{sid})")));
     }
     if !styled.is_empty() {
-        let list = styled
-            .iter()
-            .map(|id| format!("#{id}"))
-            .collect::<Vec<_>>()
-            .join(",");
+        let list = styled.iter().map(|id| format!("#{id}")).collect::<Vec<_>>().join(",");
         w.add(format!(
             "MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',({list}),#{ctx})"
         ));
@@ -896,3 +1006,1164 @@ pub fn board_step(
     }
 }
 
+// ---------------------------------------------------------------------------
+// STEP Part 21 reader -> triangle mesh
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+enum Val {
+    Ref(usize),
+    Str(String),
+    Num(f64),
+    Enum(String),
+    List(Vec<Val>),
+    Null,
+    Star,
+    Typed(String, Vec<Val>),
+}
+
+type EntMap = BTreeMap<usize, (String, Vec<Val>)>;
+
+struct P21<'a> {
+    s: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> P21<'a> {
+    fn new(s: &'a [u8], pos: usize) -> Self {
+        Self { s, pos }
+    }
+    fn cur_opt(&self) -> Option<u8> {
+        self.s.get(self.pos).copied()
+    }
+    fn skip_ws(&mut self) {
+        loop {
+            while let Some(c) = self.cur_opt() {
+                if c.is_ascii_whitespace() {
+                    self.pos += 1;
+                } else {
+                    break;
+                }
+            }
+            if self.s[self.pos..].starts_with(b"/*") {
+                match self.s[self.pos + 2..].windows(2).position(|w| w == b"*/") {
+                    Some(i) => self.pos += 2 + i + 2,
+                    None => {
+                        self.pos = self.s.len();
+                        return;
+                    }
+                }
+            } else {
+                break;
+            }
+        }
+    }
+    fn expect(&mut self, b: u8) -> Result<(), String> {
+        self.skip_ws();
+        if self.cur_opt() == Some(b) {
+            self.pos += 1;
+            Ok(())
+        } else {
+            Err(format!("STEP syntax error: expected '{}' at byte {}", b as char, self.pos))
+        }
+    }
+    fn read_uint(&mut self) -> Result<usize, String> {
+        let start = self.pos;
+        while let Some(c) = self.cur_opt() {
+            if c.is_ascii_digit() {
+                self.pos += 1;
+            } else {
+                break;
+            }
+        }
+        if self.pos == start {
+            return Err(format!("STEP syntax error: expected integer at byte {}", self.pos));
+        }
+        std::str::from_utf8(&self.s[start..self.pos])
+            .unwrap_or("")
+            .parse::<usize>()
+            .map_err(|_| "invalid STEP integer".to_string())
+    }
+    fn parse_arg_list(&mut self) -> Result<Vec<Val>, String> {
+        let mut out = Vec::new();
+        self.skip_ws();
+        if self.cur_opt() == Some(b')') {
+            self.pos += 1;
+            return Ok(out);
+        }
+        loop {
+            let v = self.parse_val()?;
+            out.push(v);
+            self.skip_ws();
+            match self.cur_opt() {
+                Some(b',') => {
+                    self.pos += 1;
+                }
+                Some(b')') => {
+                    self.pos += 1;
+                    return Ok(out);
+                }
+                other => {
+                    return Err(format!(
+                        "STEP syntax error: expected ',' or ')' at byte {} (got {:?})",
+                        self.pos,
+                        other.map(|c| c as char)
+                    ))
+                }
+            }
+        }
+    }
+    /// Complex-entity value list `( A() B() ... )`: values may be separated by
+    /// whitespace or commas (unlike regular argument lists).
+    fn parse_complex_list(&mut self) -> Result<Vec<Val>, String> {
+        let mut out = Vec::new();
+        loop {
+            self.skip_ws();
+            match self.cur_opt() {
+                Some(b')') => {
+                    self.pos += 1;
+                    return Ok(out);
+                }
+                None => return Err("unterminated STEP complex entity".into()),
+                _ => {}
+            }
+            out.push(self.parse_val()?);
+            self.skip_ws();
+            if self.cur_opt() == Some(b',') {
+                self.pos += 1;
+            }
+        }
+    }
+    fn parse_val(&mut self) -> Result<Val, String> {
+        self.skip_ws();
+        let c = self.cur_opt().ok_or("unexpected end of STEP data")?;
+        match c {
+            b'#' => {
+                self.pos += 1;
+                Ok(Val::Ref(self.read_uint()?))
+            }
+            b'(' => {
+                self.pos += 1;
+                Ok(Val::List(self.parse_arg_list()?))
+            }
+            b'\'' => {
+                self.pos += 1;
+                let mut raw = String::new();
+                loop {
+                    let ch = self.cur_opt().ok_or("unterminated STEP string")?;
+                    self.pos += 1;
+                    if ch == b'\'' {
+                        if self.cur_opt() == Some(b'\'') {
+                            raw.push('\'');
+                            self.pos += 1;
+                        } else {
+                            break;
+                        }
+                    } else {
+                        raw.push(ch as char);
+                    }
+                }
+                Ok(Val::Str(decode_p21_string(&raw)))
+            }
+            b'$' => {
+                self.pos += 1;
+                Ok(Val::Null)
+            }
+            b'*' => {
+                self.pos += 1;
+                Ok(Val::Star)
+            }
+            b'.' => {
+                self.pos += 1;
+                let mut e = String::new();
+                while let Some(ch) = self.cur_opt() {
+                    self.pos += 1;
+                    if ch == b'.' {
+                        break;
+                    }
+                    e.push(ch as char);
+                }
+                Ok(Val::Enum(e))
+            }
+            b'0'..=b'9' | b'+' | b'-' => {
+                let start = self.pos;
+                while let Some(ch) = self.cur_opt() {
+                    if ch.is_ascii_digit() || matches!(ch, b'+' | b'-' | b'.' | b'e' | b'E') {
+                        self.pos += 1;
+                    } else {
+                        break;
+                    }
+                }
+                let tok = std::str::from_utf8(&self.s[start..self.pos]).unwrap_or("");
+                parse_step_real(tok)
+                    .map(Val::Num)
+                    .ok_or_else(|| format!("bad STEP number '{tok}'"))
+            }
+            ch if ch.is_ascii_alphabetic() || ch == b'_' => {
+                let start = self.pos;
+                while let Some(ch) = self.cur_opt() {
+                    if ch.is_ascii_alphanumeric() || ch == b'_' {
+                        self.pos += 1;
+                    } else {
+                        break;
+                    }
+                }
+                let name = std::str::from_utf8(&self.s[start..self.pos])
+                    .unwrap_or("")
+                    .to_string();
+                self.skip_ws();
+                if self.cur_opt() == Some(b'(') {
+                    self.pos += 1;
+                    let args = self.parse_arg_list()?;
+                    Ok(Val::Typed(name, args))
+                } else {
+                    Ok(Val::Enum(name))
+                }
+            }
+            other => Err(format!(
+                "unexpected character '{}' in STEP data at byte {}",
+                other as char, self.pos
+            )),
+        }
+    }
+}
+
+fn parse_step_real(tok: &str) -> Option<f64> {
+    let mut t = tok.trim().to_string();
+    t = t.replace(".E", "E").replace(".e", "e");
+    if t.starts_with('.') {
+        t.insert(0, '0');
+    } else if t.starts_with("-.") || t.starts_with("+.") {
+        t.insert(1, '0');
+    }
+    if t.ends_with('.') {
+        t.push('0');
+    }
+    t.parse::<f64>().ok()
+}
+
+/// Decode Part 21 string escapes (`''`, `\X2\...\X0\` UTF-16 and `\X\hh`).
+fn decode_p21_string(raw: &str) -> String {
+    let mut out = String::new();
+    let mut i = 0;
+    while i < raw.len() {
+        let rest = &raw[i..];
+        if rest.starts_with("\\X2\\") {
+            let after = &rest[4..];
+            if let Some(end) = after.find("\\X0\\") {
+                let hex = &after[..end];
+                let mut units: Vec<u16> = Vec::new();
+                let mut j = 0;
+                while j + 4 <= hex.len() {
+                    if let Ok(u) = u16::from_str_radix(&hex[j..j + 4], 16) {
+                        units.push(u);
+                    }
+                    j += 4;
+                }
+                out.push_str(&String::from_utf16_lossy(&units));
+                i += 4 + end + 4;
+                continue;
+            }
+        } else if rest.starts_with("\\X\\") && rest.len() >= 5 {
+            if let Ok(b) = u8::from_str_radix(&rest[3..5], 16) {
+                out.push(b as char);
+                i += 5;
+                continue;
+            }
+        } else if rest.starts_with("\\\\") {
+            out.push('\\');
+            i += 2;
+            continue;
+        }
+        let ch = rest.chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn parse_part21(text: &str) -> Result<EntMap, String> {
+    let bytes = text.as_bytes();
+    let start = text
+        .find("DATA;")
+        .ok_or("STEP file has no DATA section")?
+        + 5;
+    let mut p = P21::new(bytes, start);
+    let mut ents = EntMap::new();
+    loop {
+        p.skip_ws();
+        if p.pos >= p.s.len() {
+            break;
+        }
+        if p.s[p.pos..].starts_with(b"ENDSEC;") {
+            break;
+        }
+        p.expect(b'#')?;
+        let id = p.read_uint()?;
+        p.skip_ws();
+        p.expect(b'=')?;
+        p.skip_ws();
+        let val = if p.cur_opt() == Some(b'(') {
+            p.pos += 1;
+            Val::List(p.parse_complex_list()?)
+        } else {
+            p.parse_val()?
+        };
+        p.skip_ws();
+        p.expect(b';')?;
+        match val {
+            Val::Typed(kind, args) => {
+                ents.insert(id, (kind, args));
+            }
+            Val::List(items) => {
+                ents.insert(id, ("(COMPLEX)".into(), items));
+            }
+            _ => {}
+        }
+    }
+    if ents.is_empty() {
+        return Err("STEP DATA section has no entities".into());
+    }
+    Ok(ents)
+}
+
+fn vref(v: &Val) -> Option<usize> {
+    if let Val::Ref(r) = v {
+        Some(*r)
+    } else {
+        None
+    }
+}
+fn vlist(v: &Val) -> Option<&[Val]> {
+    if let Val::List(l) = v {
+        Some(l)
+    } else {
+        None
+    }
+}
+fn vnum(v: &Val) -> Option<f64> {
+    if let Val::Num(n) = v {
+        Some(*n)
+    } else {
+        None
+    }
+}
+fn vbool(v: &Val) -> Option<bool> {
+    if let Val::Enum(e) = v {
+        match e.as_str() {
+            "T" => Some(true),
+            "F" => Some(false),
+            _ => None,
+        }
+    } else {
+        None
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Ax {
+    origin: [f64; 3],
+    axis: [f64; 3],
+    x: [f64; 3],
+}
+
+fn step_pt(ents: &EntMap, id: usize) -> Option<[f64; 3]> {
+    let (k, args) = ents.get(&id)?;
+    if k != "CARTESIAN_POINT" {
+        return None;
+    }
+    let l = vlist(args.get(1)?)?;
+    if l.len() < 3 {
+        return None;
+    }
+    Some([vnum(&l[0])?, vnum(&l[1])?, vnum(&l[2])?])
+}
+
+fn step_dir(ents: &EntMap, v: &Val) -> Option<[f64; 3]> {
+    let id = vref(v)?;
+    let (k, args) = ents.get(&id)?;
+    if k != "DIRECTION" {
+        return None;
+    }
+    let l = vlist(args.get(1)?)?;
+    if l.len() < 3 {
+        return None;
+    }
+    let d = [vnum(&l[0])?, vnum(&l[1])?, vnum(&l[2])?];
+    let n = norm3(d);
+    if n < 1e-12 {
+        None
+    } else {
+        Some([d[0] / n, d[1] / n, d[2] / n])
+    }
+}
+
+fn step_axis(ents: &EntMap, id: usize) -> Option<Ax> {
+    let (k, args) = ents.get(&id)?;
+    if k != "AXIS2_PLACEMENT_3D" {
+        return None;
+    }
+    let origin = step_pt(ents, vref(args.get(1)?)?)?;
+    let axis = args.get(2).and_then(|v| step_dir(ents, v)).unwrap_or([0.0, 0.0, 1.0]);
+    let x0 = args
+        .get(3)
+        .and_then(|v| step_dir(ents, v))
+        .unwrap_or_else(|| perpendicular_ref(axis));
+    let d = dot3(x0, axis);
+    let x = normalize3([x0[0] - axis[0] * d, x0[1] - axis[1] * d, x0[2] - axis[2] * d]);
+    Some(Ax { origin, axis, x })
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Curve {
+    Line,
+    Circle { ax: Ax, r: f64 },
+}
+
+fn curve_of(ents: &EntMap, id: usize, depth: usize) -> Option<Curve> {
+    if depth > 6 {
+        return None;
+    }
+    let (k, args) = ents.get(&id)?;
+    match k.as_str() {
+        "LINE" => Some(Curve::Line),
+        "CIRCLE" => {
+            let ax = step_axis(ents, vref(args.get(1)?)?)?;
+            let r = vnum(args.get(2)?)?;
+            if r > 1e-9 {
+                Some(Curve::Circle { ax, r })
+            } else {
+                None
+            }
+        }
+        "SURFACE_CURVE" | "SEAM_CURVE" | "INTERSECTION_CURVE" | "TRIMMED_CURVE" => {
+            curve_of(ents, vref(args.get(1)?)?, depth + 1)
+        }
+        _ => None,
+    }
+}
+
+fn vertex_pt(ents: &EntMap, vid: usize) -> Option<[f64; 3]> {
+    let (k, args) = ents.get(&vid)?;
+    if k != "VERTEX_POINT" {
+        return None;
+    }
+    step_pt(ents, vref(args.get(1)?)?)
+}
+
+fn sample_arc(ax: &Ax, r: f64, start: [f64; 3], end: [f64; 3], ccw: bool) -> Vec<[f64; 3]> {
+    let n = ax.axis;
+    let x = ax.x;
+    let y = cross3(n, x);
+    let ang = |p: [f64; 3]| -> f64 {
+        let d = sub3(p, ax.origin);
+        dot3(d, y).atan2(dot3(d, x))
+    };
+    let a0 = ang(start);
+    let tau = std::f64::consts::TAU;
+    let full = norm3(sub3(start, end)) < 1e-5;
+    let mut delta = if ccw {
+        (ang(end) - a0).rem_euclid(tau)
+    } else {
+        (a0 - ang(end)).rem_euclid(tau)
+    };
+    if full || delta < 1e-9 {
+        delta = tau;
+    }
+    let segs = ((delta / (std::f64::consts::PI / 18.0)).ceil() as usize)
+        .clamp(2, 180);
+    let mut out = Vec::with_capacity(segs + 1);
+    for i in 0..=segs {
+        let t = a0 + if ccw { 1.0 } else { -1.0 } * delta * (i as f64 / segs as f64);
+        let (ct, st) = (t.cos(), t.sin());
+        out.push([
+            ax.origin[0] + r * (x[0] * ct + y[0] * st),
+            ax.origin[1] + r * (x[1] * ct + y[1] * st),
+            ax.origin[2] + r * (x[2] * ct + y[2] * st),
+        ]);
+    }
+    out
+}
+
+fn loop_has_full_circle(ents: &EntMap, loop_id: usize) -> bool {
+    let Some((k, args)) = ents.get(&loop_id) else { return false };
+    if k != "EDGE_LOOP" {
+        return false;
+    }
+    let Some(list) = args.get(1).and_then(vlist) else { return false };
+    for oe in list {
+        let Some(oid) = vref(oe) else { continue };
+        let Some((ok, oa)) = ents.get(&oid) else { continue };
+        if ok != "ORIENTED_EDGE" {
+            continue;
+        }
+        let Some(ec_id) = oa.iter().filter_map(vref).next() else { continue };
+        let Some((ek, ea)) = ents.get(&ec_id) else { continue };
+        if ek != "EDGE_CURVE" {
+            continue;
+        }
+        let (Some(sv), Some(ev), Some(gid)) = (
+            ea.get(1).and_then(vref),
+            ea.get(2).and_then(vref),
+            ea.get(3).and_then(vref),
+        ) else {
+            continue;
+        };
+        if sv == ev {
+            if let Some(Curve::Circle { .. }) = curve_of(ents, gid, 0) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn loop_polyline(ets: &EntMap, loop_id: usize) -> Result<Vec<[f64; 3]>, String> {
+    let (k, args) = ets.get(&loop_id).ok_or("missing edge loop")?;
+    if k != "EDGE_LOOP" {
+        return Err(format!("unsupported loop entity {k}"));
+    }
+    let list = args
+        .get(1)
+        .and_then(vlist)
+        .ok_or("EDGE_LOOP without edges")?;
+    let mut poly: Vec<[f64; 3]> = Vec::new();
+    for oe in list {
+        let oid = vref(oe).ok_or("bad oriented edge reference")?;
+        let (ok, oa) = ets.get(&oid).ok_or("missing oriented edge")?;
+        if ok != "ORIENTED_EDGE" {
+            return Err(format!("unexpected {ok} in edge loop"));
+        }
+        let ec_id = oa
+            .iter()
+            .filter_map(vref)
+            .next()
+            .ok_or("oriented edge without edge element")?;
+        let orient = oa.last().and_then(vbool).unwrap_or(true);
+        let (ek, ea) = ets.get(&ec_id).ok_or("missing edge curve")?;
+        if ek != "EDGE_CURVE" {
+            return Err(format!("unexpected {ek} as oriented edge element"));
+        }
+        let sv = ea.get(1).and_then(vref).ok_or("edge start vertex")?;
+        let ev = ea.get(2).and_then(vref).ok_or("edge end vertex")?;
+        let geom_id = ea.get(3).and_then(vref).ok_or("edge geometry")?;
+        let same_sense = ea.get(4).and_then(vbool).unwrap_or(true);
+        let mut start = vertex_pt(ets, sv).ok_or("bad start vertex point")?;
+        let mut end = vertex_pt(ets, ev).ok_or("bad end vertex point")?;
+        if !orient {
+            std::mem::swap(&mut start, &mut end);
+        }
+        let effective = if orient { same_sense } else { !same_sense };
+        let curve = curve_of(ets, geom_id, 0)
+            .ok_or_else(|| "unsupported edge curve type".to_string())?;
+        let start_matches = poly
+            .last()
+            .map_or(true, |p| norm3(sub3(*p, start)) < 1e-5);
+        if !start_matches {
+            poly.push(start);
+        }
+        match curve {
+            Curve::Line => poly.push(end),
+            Curve::Circle { ax, r } => {
+                if poly.is_empty() {
+                    poly.push(start);
+                }
+                let pts = sample_arc(&ax, r, start, end, effective);
+                poly.extend_from_slice(&pts[1..]);
+            }
+        }
+    }
+    if poly.len() > 1 && norm3(sub3(poly[0], *poly.last().unwrap())) < 1e-5 {
+        poly.pop();
+    }
+    // Remove consecutive duplicates.
+    let mut out: Vec<[f64; 3]> = Vec::with_capacity(poly.len());
+    for p in poly {
+        if let Some(last) = out.last() {
+            if norm3(sub3(*last, p)) < 1e-6 {
+                continue;
+            }
+        }
+        out.push(p);
+    }
+    if out.len() > 1 && norm3(sub3(out[0], *out.last().unwrap())) < 1e-6 {
+        out.pop();
+    }
+    if out.len() < 3 {
+        return Err("degenerate loop".into());
+    }
+    Ok(out)
+}
+
+// ---------------------------------------------------------------------------
+// 2D polygon triangulation with holes (ear clipping + bridge insertion)
+// ---------------------------------------------------------------------------
+
+fn poly_area2(p: &[[f64; 2]]) -> f64 {
+    let mut s = 0.0;
+    for i in 0..p.len() {
+        let a = p[i];
+        let b = p[(i + 1) % p.len()];
+        s += a[0] * b[1] - b[0] * a[1];
+    }
+    s / 2.0
+}
+
+fn near2(a: [f64; 2], b: [f64; 2]) -> bool {
+    (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9
+}
+
+fn point_in_poly2(p: [f64; 2], poly: &[[f64; 2]]) -> bool {
+    let mut inside = false;
+    let n = poly.len();
+    for i in 0..n {
+        let a = poly[i];
+        let b = poly[(i + 1) % n];
+        if (a[1] > p[1]) != (b[1] > p[1]) {
+            let x = a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
+            if p[0] < x {
+                inside = !inside;
+            }
+        }
+    }
+    inside
+}
+
+fn point_in_tri2(p: [f64; 2], a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> bool {
+    let o = |u: [f64; 2], v: [f64; 2], w: [f64; 2]| {
+        (v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0])
+    };
+    let d1 = o(a, b, p);
+    let d2 = o(b, c, p);
+    let d3 = o(c, a, p);
+    let neg = d1 < -1e-10 || d2 < -1e-10 || d3 < -1e-10;
+    let pos = d1 > 1e-10 || d2 > 1e-10 || d3 > 1e-10;
+    !(neg && pos)
+}
+
+fn seg_proper_intersect(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
+    let o = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| {
+        (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    };
+    let o1 = o(a, b, c);
+    let o2 = o(a, b, d);
+    let o3 = o(c, d, a);
+    let o4 = o(c, d, b);
+    let e = 1e-11;
+    ((o1 > e && o2 < -e) || (o1 < -e && o2 > e)) && ((o3 > e && o4 < -e) || (o3 < -e && o4 > e))
+}
+
+fn ear_clip(poly: &[[f64; 2]]) -> Vec<[[f64; 2]; 3]> {
+    let mut idx: Vec<usize> = (0..poly.len()).collect();
+    let mut tris: Vec<[[f64; 2]; 3]> = Vec::new();
+    let mut guard = 0usize;
+    while idx.len() > 3 && guard < poly.len() * poly.len() + 32 {
+        guard += 1;
+        let mut clipped = false;
+        for i in 0..idx.len() {
+            let ip = idx[(i + idx.len() - 1) % idx.len()];
+            let ic = idx[i];
+            let inx = idx[(i + 1) % idx.len()];
+            let (a, b, c) = (poly[ip], poly[ic], poly[inx]);
+            let cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+            if cross <= 1e-12 {
+                continue;
+            }
+            let mut inside = false;
+            for &j in &idx {
+                if j == ip || j == ic || j == inx {
+                    continue;
+                }
+                let p = poly[j];
+                if near2(p, a) || near2(p, b) || near2(p, c) {
+                    continue;
+                }
+                if point_in_tri2(p, a, b, c) {
+                    inside = true;
+                    break;
+                }
+            }
+            if inside {
+                continue;
+            }
+            tris.push([a, b, c]);
+            idx.remove(i);
+            clipped = true;
+            break;
+        }
+        if !clipped {
+            // Drop duplicate / collinear spikes and retry.
+            let mut removed = false;
+            for i in 0..idx.len() {
+                let ip = idx[(i + idx.len() - 1) % idx.len()];
+                let ic = idx[i];
+                let inx = idx[(i + 1) % idx.len()];
+                let (a, b, c) = (poly[ip], poly[ic], poly[inx]);
+                let cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+                if near2(a, b) || near2(b, c) || cross.abs() <= 1e-12 {
+                    idx.remove(i);
+                    removed = true;
+                    break;
+                }
+            }
+            if !removed {
+                break;
+            }
+        }
+    }
+    if idx.len() == 3 {
+        let (a, b, c) = (poly[idx[0]], poly[idx[1]], poly[idx[2]]);
+        let cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        if cross > 1e-12 {
+            tris.push([a, b, c]);
+        }
+    } else if idx.len() > 3 {
+        for k in 1..idx.len() - 1 {
+            tris.push([poly[idx[0]], poly[idx[k]], poly[idx[k + 1]]]);
+        }
+    }
+    tris
+}
+
+fn triangulate_with_holes(mut outer: Vec<[f64; 2]>, mut holes: Vec<Vec<[f64; 2]>>) -> Vec<[[f64; 2]; 3]> {
+    if outer.len() < 3 {
+        return Vec::new();
+    }
+    if poly_area2(&outer) < 0.0 {
+        outer.reverse();
+    }
+    for h in &mut holes {
+        if poly_area2(h) > 0.0 {
+            h.reverse();
+        }
+    }
+    let max_x = |p: &[[f64; 2]]| p.iter().map(|q| q[0]).fold(f64::NEG_INFINITY, f64::max);
+    holes.sort_by(|a, b| max_x(b).partial_cmp(&max_x(a)).unwrap_or(std::cmp::Ordering::Equal));
+    let mut poly = outer;
+    for hole in holes {
+        if hole.len() < 3 {
+            continue;
+        }
+        let hi = (0..hole.len())
+            .max_by(|&a, &b| hole[a][0].partial_cmp(&hole[b][0]).unwrap_or(std::cmp::Ordering::Equal))
+            .unwrap_or(0);
+        let h = hole[hi];
+        let mut best: Option<(usize, f64)> = None;
+        for (vi, &v) in poly.iter().enumerate() {
+            if near2(h, v) {
+                continue;
+            }
+            let mut ok = true;
+            let n = poly.len();
+            for i in 0..n {
+                if i == vi || (i + 1) % n == vi {
+                    continue;
+                }
+                if seg_proper_intersect(h, v, poly[i], poly[(i + 1) % n]) {
+                    ok = false;
+                    break;
+                }
+            }
+            if ok {
+                let m = hole.len();
+                for i in 0..m {
+                    if i == hi || (i + 1) % m == hi {
+                        continue;
+                    }
+                    if seg_proper_intersect(h, v, hole[i], hole[(i + 1) % m]) {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            if !ok {
+                continue;
+            }
+            let mid = [(h[0] + v[0]) / 2.0, (h[1] + v[1]) / 2.0];
+            if !point_in_poly2(mid, &poly) || point_in_poly2(mid, &hole) {
+                continue;
+            }
+            let d = (h[0] - v[0]).powi(2) + (h[1] - v[1]).powi(2);
+            if best.map_or(true, |(_, bd)| d < bd) {
+                best = Some((vi, d));
+            }
+        }
+        let Some((vi, _)) = best else { continue };
+        let mut np = Vec::with_capacity(poly.len() + hole.len() + 2);
+        np.extend_from_slice(&poly[..=vi]);
+        for k in 0..hole.len() {
+            np.push(hole[(hi + k) % hole.len()]);
+        }
+        np.push(hole[hi]);
+        np.push(poly[vi]);
+        np.extend_from_slice(&poly[vi + 1..]);
+        poly = np;
+    }
+    ear_clip(&poly)
+}
+
+fn dedupe2(pts: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    let mut out: Vec<[f64; 2]> = Vec::with_capacity(pts.len());
+    for &p in pts {
+        if let Some(last) = out.last() {
+            if (last[0] - p[0]).abs() < 1e-9 && (last[1] - p[1]).abs() < 1e-9 {
+                continue;
+            }
+        }
+        out.push(p);
+    }
+    if out.len() > 1 {
+        let first = out[0];
+        let last = *out.last().unwrap();
+        if (first[0] - last[0]).abs() < 1e-9 && (first[1] - last[1]).abs() < 1e-9 {
+            out.pop();
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Public STEP import API
+// ---------------------------------------------------------------------------
+
+/// Triangle mesh extracted from a STEP file.
+#[derive(Debug, Clone, Default)]
+pub struct StepMesh {
+    pub triangles: Vec<[[f32; 3]; 3]>,
+    /// Number of `MANIFOLD_SOLID_BREP` solids found in the file.
+    pub solids: usize,
+    /// Faces whose surface was planar or cylindrical and produced triangles.
+    pub faces: usize,
+    /// Faces skipped (unsupported surface type or invalid bounds/loops).
+    pub skipped_faces: usize,
+    /// Cylindrical faces tessellated.
+    pub cylinders: usize,
+    /// Decoded `MANIFOLD_SOLID_BREP` names.
+    pub names: Vec<String>,
+    /// Triangle bounding box `[minx, miny, minz, maxx, maxy, maxz]`.
+    pub bbox: Option<[f64; 6]>,
+    pub warnings: Vec<String>,
+}
+
+/// Parse a STEP Part 21 file and tessellate its planar (`PLANE`) and cylindrical
+/// (`CYLINDRICAL_SURFACE`) B-rep faces into triangles (millimetres).
+pub fn parse_step_mesh(text: &str) -> Result<StepMesh, String> {
+    let ents = parse_part21(text)?;
+    let mut mesh = StepMesh::default();
+    let mut names_seen: BTreeSet<String> = BTreeSet::new();
+    for (_, (kind, args)) in &ents {
+        if kind == "MANIFOLD_SOLID_BREP" {
+            mesh.solids += 1;
+            if let Some(Val::Str(n)) = args.first() {
+                if names_seen.insert(n.clone()) {
+                    mesh.names.push(n.clone());
+                }
+            }
+        }
+    }
+    let mut skipped_types: BTreeMap<String, usize> = BTreeMap::new();
+    let mut skipped_invalid = 0usize;
+    let push_tri = |mesh: &mut StepMesh, tri: [[f64; 3]; 3], flip: bool| {
+        let mut t = tri;
+        if flip {
+            t.swap(1, 2);
+        }
+        mesh.triangles.push([
+            [t[0][0] as f32, t[0][1] as f32, t[0][2] as f32],
+            [t[1][0] as f32, t[1][1] as f32, t[1][2] as f32],
+            [t[2][0] as f32, t[2][1] as f32, t[2][2] as f32],
+        ]);
+    };
+
+    for (_, (kind, args)) in &ents {
+        if kind != "ADVANCED_FACE" {
+            continue;
+        }
+        let Some(bounds) = args.get(1).and_then(vlist) else {
+            skipped_invalid += 1;
+            continue;
+        };
+        let Some(geom_id) = args.get(2).and_then(vref) else {
+            skipped_invalid += 1;
+            continue;
+        };
+        let same_sense = args.get(3).and_then(vbool).unwrap_or(true);
+        let Some((gk, ga)) = ents.get(&geom_id) else {
+            skipped_invalid += 1;
+            continue;
+        };
+        match gk.as_str() {
+            "PLANE" => {
+                let Some(ax) = ga
+                    .get(1)
+                    .and_then(vref)
+                    .and_then(|id| step_axis(&ents, id))
+                else {
+                    skipped_invalid += 1;
+                    continue;
+                };
+                let mut loops2d: Vec<(bool, Vec<[f64; 2]>)> = Vec::new();
+                let mut bad = false;
+                for b in bounds {
+                    let Some(bid) = vref(b) else { continue };
+                    let Some((bk, ba)) = ents.get(&bid) else { continue };
+                    let is_outer_kind = bk == "FACE_OUTER_BOUND";
+                    let Some(loop_id) = ba.get(1).and_then(vref) else { continue };
+                    let orientation = ba.get(2).and_then(vbool).unwrap_or(true);
+                    match loop_polyline(&ents, loop_id) {
+                        Ok(mut pts) => {
+                            if !orientation {
+                                pts.reverse();
+                            }
+                            let y = cross3(ax.axis, ax.x);
+                            let p2: Vec<[f64; 2]> = pts
+                                .iter()
+                                .map(|p| {
+                                    let d = sub3(*p, ax.origin);
+                                    [dot3(d, ax.x), dot3(d, y)]
+                                })
+                                .collect();
+                            let p2 = dedupe2(&p2);
+                            if p2.len() >= 3 {
+                                loops2d.push((is_outer_kind, p2));
+                            }
+                        }
+                        Err(_) => bad = true,
+                    }
+                }
+                if bad || loops2d.is_empty() {
+                    skipped_invalid += 1;
+                    continue;
+                }
+                let outer_pos = if let Some(pos) = loops2d.iter().position(|(o, _)| *o) {
+                    pos
+                } else {
+                    let mut best = 0usize;
+                    let mut best_a = -1.0;
+                    for (i, (_, p)) in loops2d.iter().enumerate() {
+                        let a = poly_area2(p).abs();
+                        if a > best_a {
+                            best_a = a;
+                            best = i;
+                        }
+                    }
+                    best
+                };
+                let outer = loops2d[outer_pos].1.clone();
+                let holes: Vec<Vec<[f64; 2]>> = loops2d
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| *i != outer_pos)
+                    .map(|(_, (_, p))| p.clone())
+                    .collect();
+                let tris2 = triangulate_with_holes(outer, holes);
+                if tris2.is_empty() {
+                    skipped_invalid += 1;
+                    continue;
+                }
+                let y = cross3(ax.axis, ax.x);
+                for t in tris2 {
+                    let p3 = |q: [f64; 2]| -> [f64; 3] {
+                        [
+                            ax.origin[0] + ax.x[0] * q[0] + y[0] * q[1],
+                            ax.origin[1] + ax.x[1] * q[0] + y[1] * q[1],
+                            ax.origin[2] + ax.x[2] * q[0] + y[2] * q[1],
+                        ]
+                    };
+                    push_tri(&mut mesh, [p3(t[0]), p3(t[1]), p3(t[2])], !same_sense);
+                }
+                mesh.faces += 1;
+            }
+            "CYLINDRICAL_SURFACE" => {
+                let Some(ax) = ga
+                    .get(1)
+                    .and_then(vref)
+                    .and_then(|id| step_axis(&ents, id))
+                else {
+                    skipped_invalid += 1;
+                    continue;
+                };
+                let Some(r) = ga.get(2).and_then(vnum) else {
+                    skipped_invalid += 1;
+                    continue;
+                };
+                if r <= 1e-9 {
+                    skipped_invalid += 1;
+                    continue;
+                }
+                let mut loops_pts: Vec<Vec<[f64; 3]>> = Vec::new();
+                let mut full = false;
+                for b in bounds {
+                    let Some(bid) = vref(b) else { continue };
+                    let Some((_, ba)) = ents.get(&bid) else { continue };
+                    let Some(loop_id) = ba.get(1).and_then(vref) else { continue };
+                    if loop_has_full_circle(&ents, loop_id) {
+                        full = true;
+                    }
+                    if let Ok(pts) = loop_polyline(&ents, loop_id) {
+                        loops_pts.push(pts);
+                    }
+                }
+                if loops_pts.is_empty() {
+                    skipped_invalid += 1;
+                    continue;
+                }
+                let n = ax.axis;
+                let x = ax.x;
+                let y = cross3(n, x);
+                let mut tmin = f64::INFINITY;
+                let mut tmax = f64::NEG_INFINITY;
+                let mut angles: Vec<f64> = Vec::new();
+                for lp in &loops_pts {
+                    for p in lp {
+                        let d = sub3(*p, ax.origin);
+                        let t = dot3(d, n);
+                        tmin = tmin.min(t);
+                        tmax = tmax.max(t);
+                        angles.push(dot3(d, y).atan2(dot3(d, x)));
+                    }
+                }
+                if !(tmax - tmin > 1e-6) {
+                    skipped_invalid += 1;
+                    continue;
+                }
+                let tau = std::f64::consts::TAU;
+                let (a_start, span) = if full {
+                    (0.0, tau)
+                } else {
+                    angles.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+                    let mut best_gap = 0.0;
+                    let mut start = 0.0;
+                    for i in 0..angles.len() {
+                        let a = angles[i];
+                        let b = if i + 1 < angles.len() {
+                            angles[i + 1]
+                        } else {
+                            angles[0] + tau
+                        };
+                        let g = b - a;
+                        if g > best_gap {
+                            best_gap = g;
+                            start = b.rem_euclid(tau);
+                        }
+                    }
+                    if best_gap < 1e-3 {
+                        (0.0, tau)
+                    } else {
+                        (start, tau - best_gap)
+                    }
+                };
+                let segs = ((span / (std::f64::consts::PI / 12.0)).ceil() as usize)
+                    .clamp(4, 72);
+                let pt = |a: f64, t: f64| -> [f64; 3] {
+                    let (ca, sa) = (a.cos(), a.sin());
+                    [
+                        ax.origin[0] + n[0] * t + r * (x[0] * ca + y[0] * sa),
+                        ax.origin[1] + n[1] * t + r * (x[1] * ca + y[1] * sa),
+                        ax.origin[2] + n[2] * t + r * (x[2] * ca + y[2] * sa),
+                    ]
+                };
+                for i in 0..segs {
+                    let a0 = a_start + span * i as f64 / segs as f64;
+                    let a1 = a_start + span * (i + 1) as f64 / segs as f64;
+                    let p00 = pt(a0, tmin);
+                    let p01 = pt(a1, tmin);
+                    let p10 = pt(a0, tmax);
+                    let p11 = pt(a1, tmax);
+                    push_tri(&mut mesh, [p00, p01, p11], !same_sense);
+                    push_tri(&mut mesh, [p00, p11, p10], !same_sense);
+                }
+                mesh.faces += 1;
+                mesh.cylinders += 1;
+            }
+            other => {
+                *skipped_types.entry(other.to_string()).or_insert(0) += 1;
+                mesh.skipped_faces += 1;
+            }
+        }
+    }
+    mesh.skipped_faces += skipped_invalid;
+    if !skipped_types.is_empty() {
+        let total: usize = skipped_types.values().sum();
+        let summary: Vec<String> = skipped_types
+            .iter()
+            .map(|(k, v)| format!("{k} x{v}"))
+            .collect();
+        mesh.warnings.push(format!(
+            "{total} face(s) on unsupported curved/surface types skipped: {}",
+            summary.join(", ")
+        ));
+    }
+    if skipped_invalid > 0 {
+        mesh.warnings
+            .push(format!("{skipped_invalid} face(s) skipped (invalid or unsupported bounds/loops)"));
+    }
+    if mesh.triangles.is_empty() {
+        return Err("STEP file contains no meshable planar or cylindrical B-rep faces".into());
+    }
+    let mut bb = [
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    ];
+    for t in &mesh.triangles {
+        for p in t {
+            for k in 0..3 {
+                let v = p[k] as f64;
+                bb[k] = bb[k].min(v);
+                bb[k + 3] = bb[k + 3].max(v);
+            }
+        }
+    }
+    mesh.bbox = Some(bb);
+    Ok(mesh)
+}
+
+/// Read a STEP file from disk and tessellate it into a triangle mesh.
+pub fn load_step_mesh(path: &Path) -> Result<StepMesh, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read STEP {}: {e}", path.display()))?;
+    let text = String::from_utf8_lossy(&bytes);
+    parse_step_mesh(&text)
+}
+
+/// ASCII STL representation of a triangle mesh.
+pub fn mesh_to_ascii_stl(triangles: &[[[f32; 3]; 3]], name: &str) -> String {
+    let safe: String = name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+        .collect();
+    let mut out = String::new();
+    let _ = writeln!(out, "solid {safe}");
+    for t in triangles {
+        let a = [t[0][0] as f64, t[0][1] as f64, t[0][2] as f64];
+        let b = [t[1][0] as f64, t[1][1] as f64, t[1][2] as f64];
+        let c = [t[2][0] as f64, t[2][1] as f64, t[2][2] as f64];
+        let n = normalize3(cross3(sub3(b, a), sub3(c, a)));
+        let _ = writeln!(out, "  facet normal {:.6e} {:.6e} {:.6e}", n[0], n[1], n[2]);
+        let _ = writeln!(out, "    outer loop");
+        for p in [a, b, c] {
+            let _ = writeln!(out, "      vertex {:.6} {:.6} {:.6}", p[0], p[1], p[2]);
+        }
+        let _ = writeln!(out, "    endloop");
+        let _ = writeln!(out, "  endfacet");
+    }
+    let _ = writeln!(out, "endsolid {safe}");
+    out
+}
+
+/// Wavefront OBJ representation of a triangle mesh.
+pub fn mesh_to_obj(triangles: &[[[f32; 3]; 3]]) -> String {
+    let mut out = String::new();
+    let mut idx = 0usize;
+    for t in triangles {
+        for p in t {
+            let _ = writeln!(out, "v {:.6} {:.6} {:.6}", p[0], p[1], p[2]);
+        }
+        let _ = writeln!(out, "f {} {} {}", idx + 1, idx + 2, idx + 3);
+        idx += 3;
+    }
+    out
+}

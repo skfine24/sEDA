@@ -1,8 +1,8 @@
 use seda_cad::{add_track, add_via, move_footprint, set_outline_rect, sync_board};
 use seda_core::{LabelKind, NetLabel, Point2, Project, SchSymbol};
 use seda_export::{
-    board_png_2d, board_png_3d, board_png_3d_with_base, board_step, bom_to_xlsx, placement_pdf,
-    pos_to_csv, schematic_pdf,
+    board_png_2d, board_png_3d, board_png_3d_with_base, board_step, bom_to_xlsx, parse_step_mesh,
+    placement_pdf, pos_to_csv, schematic_pdf,
 };
 use seda_library::Library;
 use seda_bom::{build_bom, BomOptions};
@@ -368,14 +368,20 @@ fn validate_step(text: &str) -> (usize, Vec<StepSolidInfo>, Vec<usize>) {
                     let (a, b) = if forward { (v1, v2) } else { (v2, v1) };
                     let key = (a.min(b), a.max(b));
                     *use_count.entry(key).or_insert(0) += 1;
-                    *dir_count.entry(key).or_insert(0) += if a < b { 1 } else { -1 };
+                    // Closed edges (full circles, start vertex == end vertex) carry no
+                    // vertex-pair direction; open edges must be used in opposite directions.
+                    if v1 != v2 {
+                        *dir_count.entry(key).or_insert(0) += if a < b { 1 } else { -1 };
+                    }
                     shell_edges.insert(ec);
                 }
             }
         }
         let bad_edges = use_count
             .iter()
-            .filter(|(k, c)| **c != 2 || dir_count.get(k).copied().unwrap_or(0) != 0)
+            .filter(|(k, c)| {
+                **c != 2 || (dir_count.contains_key(k) && dir_count.get(k).copied().unwrap_or(0) != 0)
+            })
             .count();
         let mut vs = std::collections::BTreeSet::new();
         for ec in &shell_edges {
@@ -543,4 +549,197 @@ fn step_export_external_obj_solid_and_open_stl_warning() {
     assert!(approx(tetra.bbox[1], 10.0) && approx(tetra.bbox[4], 12.0));
     assert!(approx(tetra.bbox[2], 0.0) && approx(tetra.bbox[5], 2.0));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+
+fn mesh_surface_area(mesh: &seda_export::StepMesh) -> f64 {
+    let mut area = 0.0;
+    for t in &mesh.triangles {
+        let a = [t[0][0] as f64, t[0][1] as f64, t[0][2] as f64];
+        let b = [t[1][0] as f64, t[1][1] as f64, t[1][2] as f64];
+        let c = [t[2][0] as f64, t[2][1] as f64, t[2][2] as f64];
+        let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        let cr = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        area += 0.5 * (cr[0] * cr[0] + cr[1] * cr[1] + cr[2] * cr[2]).sqrt();
+    }
+    area
+}
+
+#[test]
+fn step_roundtrip_board_with_cutout_area_and_hole_triangulation() {
+    let (lib, mut project) = fixture();
+    project.board.cutouts.push(vec![
+        Point2::new(45.0, 5.0),
+        Point2::new(55.0, 5.0),
+        Point2::new(55.0, 15.0),
+        Point2::new(45.0, 15.0),
+    ]);
+    let out = board_step(&project, &lib, None, true);
+    let mesh = parse_step_mesh(&out.step).expect("parse own STEP");
+    assert_eq!(mesh.solids, 1);
+    assert_eq!(mesh.faces, 10);
+    assert_eq!(mesh.skipped_faces, 0);
+    assert!(mesh.warnings.is_empty(), "{:?}", mesh.warnings);
+    assert_eq!(mesh.names, vec!["PCB".to_string()]);
+    // Box surface 60x40, 10x10 hole through 1.6 mm: 2*(2400-100) + 2*(60+40)*1.6 + 4*10*1.6 = 4984.
+    let area = mesh_surface_area(&mesh);
+    assert!((area - 4984.0).abs() < 0.05, "surface area {area}");
+    // Top/bottom faces (with hole) must produce n+2*h triangles; walls are quads.
+    assert!(mesh.triangles.len() >= 16, "triangles {}", mesh.triangles.len());
+    let bb = mesh.bbox.unwrap();
+    assert!((bb[0] - 0.0).abs() < 1e-4 && (bb[3] - 60.0).abs() < 1e-4);
+    assert!((bb[1] - 0.0).abs() < 1e-4 && (bb[4] - 40.0).abs() < 1e-4);
+    assert!((bb[2] + 1.6).abs() < 1e-4 && (bb[5] - 0.0).abs() < 1e-4);
+}
+
+#[test]
+fn step_import_parses_kicad_occt_board_file() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/kicad_board.step");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let mesh = parse_step_mesh(&text).expect("parse KiCad/OCCT STEP");
+    assert_eq!(mesh.solids, 1);
+    assert_eq!(mesh.faces, 6, "box board");
+    assert_eq!(mesh.skipped_faces, 0, "warnings: {:?}", mesh.warnings);
+    assert_eq!(mesh.triangles.len(), 12);
+    let bb = mesh.bbox.unwrap();
+    // KiCad exports the same 40x30 mm board with y mirrored (-30..0) and z 0..1.51.
+    assert!((bb[0] - 0.0).abs() < 1e-3 && (bb[3] - 40.0).abs() < 1e-3);
+    assert!((bb[1] + 30.0).abs() < 1e-3 && (bb[4] - 0.0).abs() < 1e-3);
+    assert!((bb[2] - 0.0).abs() < 1e-3 && (bb[5] - 1.51).abs() < 2e-3);
+    let area = mesh_surface_area(&mesh);
+    let expected = 2.0 * 40.0 * 30.0 + 2.0 * (40.0 + 30.0) * 1.51;
+    assert!((area - expected).abs() < 0.2, "area {area} vs {expected}");
+}
+
+#[test]
+fn step_cylinder_body_is_analytic_solid_and_roundtrips() {
+    let (mut lib, mut project) = fixture();
+    let mut part = lib.get("R_0603").unwrap().clone();
+    part.id = "CYL_TEST".into();
+    part.footprints[0].id = "CYL_FP".into();
+    part.footprints[0].body = Some(seda_core::Body3dDef {
+        kind: seda_core::BodyKind3d::Cylinder,
+        size_mm: [3.0, 3.0, 2.0],
+        offset_mm: [0.0, 0.0],
+        color: None,
+        pins: None,
+    });
+    lib.insert(part, "test".into());
+    let mut fp = project.board.footprints[0].clone();
+    fp.reference = "C1".into();
+    fp.part_id = "CYL_TEST".into();
+    fp.footprint_id = "CYL_FP".into();
+    fp.x = 30.0;
+    fp.y = 20.0;
+    fp.rotation = 0.0;
+    project.board.footprints.push(fp);
+
+    let out = board_step(&project, &lib, None, false);
+    assert!(out.step.contains("CYLINDRICAL_SURFACE("), "analytic cylinder surface missing");
+    assert_eq!(out.step.matches("CYLINDRICAL_SURFACE(").count(), 1);
+    assert!(out.step.matches("CIRCLE(").count() >= 2);
+    let (_, solids, missing) = validate_step(&out.step);
+    assert!(missing.is_empty());
+    for s in &solids {
+        assert_eq!(s.bad_edges, 0, "solid {} not closed", s.name);
+    }
+    let cyl = solids
+        .iter()
+        .find(|s| s.faces == 3 && s.edges == 3 && s.verts == 2)
+        .expect("analytic cylinder solid (2 caps + lateral face)");
+    // The analytic cylinder only stores its seam vertices at (cx + r, cy, z0..z1).
+    assert!((cyl.bbox[0] - 31.5).abs() < 1e-4 && (cyl.bbox[3] - 31.5).abs() < 1e-4);
+    assert!((cyl.bbox[1] - 20.0).abs() < 1e-4 && (cyl.bbox[4] - 20.0).abs() < 1e-4);
+    assert!((cyl.bbox[2] - 0.0).abs() < 1e-4 && (cyl.bbox[5] - 2.0).abs() < 1e-4);
+
+    // Roundtrip import: cylinder wall + circular caps become triangles.
+    let mesh = parse_step_mesh(&out.step).expect("parse cylinder STEP");
+    assert_eq!(mesh.solids, out.solids);
+    assert_eq!(mesh.cylinders, 1);
+    assert_eq!(mesh.skipped_faces, 0, "warnings: {:?}", mesh.warnings);
+    // Bounding box of triangles near the cylinder footprint at (30, 20).
+    let mut cb = [f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    for t in &mesh.triangles {
+        let cx = (t[0][0] + t[1][0] + t[2][0]) as f64 / 3.0;
+        let cy = (t[0][1] + t[1][1] + t[2][1]) as f64 / 3.0;
+        if cx > 27.0 && cx < 33.0 && cy > 17.0 && cy < 23.0 {
+            for p in t {
+                for k in 0..3 {
+                    let v = p[k] as f64;
+                    cb[k] = cb[k].min(v);
+                    cb[k + 3] = cb[k + 3].max(v);
+                }
+            }
+        }
+    }
+    assert!((cb[0] - 28.5).abs() < 1e-3 && (cb[3] - 31.5).abs() < 1e-3, "x extent {:?}", &cb[0..4]);
+    assert!((cb[1] - 18.5).abs() < 1e-3 && (cb[4] - 21.5).abs() < 1e-3, "y extent {:?}", &cb[0..5]);
+    assert!((cb[2] - 0.0).abs() < 1e-3 && (cb[5] - 2.05).abs() < 1e-3, "z extent {:?}", &cb[0..6]);
+    // Isolate the cylinder footprint: total surface area = board box + analytic cylinder + pin block.
+    let mut solo = project.clone();
+    solo.board.footprints.retain(|f| f.part_id == "CYL_TEST");
+    let solo_out = board_step(&solo, &lib, None, false);
+    let solo_mesh = parse_step_mesh(&solo_out.step).expect("parse solo cylinder STEP");
+    assert_eq!(solo_mesh.cylinders, 1);
+    assert_eq!(solo_mesh.solids, 3, "board + cylinder + pin block: {:?}", solo_mesh.names);
+    let area = mesh_surface_area(&solo_mesh);
+    let board_area = 2.0 * 60.0 * 40.0 + 2.0 * (60.0 + 40.0) * 1.6;
+    let expected_cyl = 2.0 * std::f64::consts::PI * 1.5 * 2.0 + 2.0 * std::f64::consts::PI * 1.5 * 1.5;
+    let pin_area = 2.0 * 1.05 * 0.84 + 2.0 * (1.05 + 0.84) * 0.05;
+    assert!(
+        (area - (board_area + expected_cyl + pin_area)).abs() < 0.6,
+        "total area {area} vs {}",
+        board_area + expected_cyl + pin_area
+    );
+}
+
+#[test]
+fn step_model_is_used_by_3d_preview_and_step_export() {
+    let (lib, mut project) = fixture();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("seda-step-model-{}-{stamp}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // Write a small closed planar STEP (board-only box) to use as an external component model.
+    let model_step = board_step(&project, &lib, None, true).step;
+    std::fs::write(dir.join("model.step"), &model_step).unwrap();
+    project.board.footprints[0].model = Some("model.step".into());
+    project.board.footprints[0].model_scale = Some(1.0);
+    // 3D PNG preview reads the .step model through the STEP importer.
+    let png = board_png_3d_with_base(&project, &lib, Some(&dir), 320, 240).unwrap();
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+    assert!(png.len() > 1000);
+    // STEP export reads the same .step model and emits it as a closed solid for R1.
+    let out = board_step(&project, &lib, Some(&dir), false);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    let (_, solids, missing) = validate_step(&out.step);
+    assert!(missing.is_empty());
+    let r1 = solids.iter().find(|s| s.name == "R1").expect("R1 solid from .step model");
+    assert_eq!(r1.bad_edges, 0);
+    assert_eq!(r1.faces, 12, "imported box = 12 planar triangles");
+    // model.step box 0..60 x 0..40 x -1.6..0 placed at R1 (10, 10).
+    assert!((r1.bbox[0] - 10.0).abs() < 1e-3 && (r1.bbox[3] - 70.0).abs() < 1e-3);
+    assert!((r1.bbox[1] - 10.0).abs() < 1e-3 && (r1.bbox[4] - 50.0).abs() < 1e-3);
+    assert!((r1.bbox[2] + 1.6).abs() < 1e-3 && (r1.bbox[5] - 0.0).abs() < 1e-3);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn step_non_ascii_project_name_uses_part21_unicode_escape() {
+    let (lib, mut project) = fixture();
+    project.name = "\u{B4DC}\u{B860}FC".into();
+    let out = board_step(&project, &lib, None, true);
+    assert!(out.step.contains("\\X2\\B4DCB860\\X0\\FC.step"), "file name escape: {}", &out.step[..400]);
+    assert!(out.step.contains("PRODUCT('\\X2\\B4DCB860\\X0\\FC'"));
+    // Escaped files still parse (header/strings skipped, geometry intact).
+    let mesh = parse_step_mesh(&out.step).expect("parse escaped STEP");
+    assert_eq!(mesh.solids, 1);
+    assert_eq!(mesh.names, vec!["PCB".to_string()]);
 }

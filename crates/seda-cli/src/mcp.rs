@@ -20,8 +20,8 @@ use seda_cad::{
 };
 use seda_core::Project;
 use seda_export::{
-    board_png_2d, board_png_3d_with_base, board_step, bom_to_xlsx, placement_pdf, pos_to_csv,
-    schematic_pdf,
+    board_png_2d, board_png_3d_with_base, board_step, bom_to_xlsx, load_step_mesh,
+    mesh_to_ascii_stl, mesh_to_obj, placement_pdf, pos_to_csv, schematic_pdf,
 };
 use seda_gerber::{export_gerber_with_options, GerberOptions};
 use seda_library::Library;
@@ -442,6 +442,14 @@ fn tools() -> Value {
                 "format": {"type": "string", "enum": ["detailed", "jlc"], "description": "POS CSV format for pos_csv target (default detailed)"},
                 "smd_only": {"type": "boolean", "description": "POS CSV: only footprints with SMD pads"}
             }), &[])
+        },
+        {
+            "name": "seda_step_import",
+            "description": "Tessellate a STEP file (ISO-10303-21; planar PLANE faces and CYLINDRICAL_SURFACE walls with LINE/CIRCLE edges) into a triangle mesh; returns solids/faces/triangles/bbox/warnings and optionally writes ASCII STL or OBJ via out (project not required).",
+            "inputSchema": schema(json!({
+                "file": {"type": "string", "description": "STEP file path"},
+                "out": {"type": "string", "description": "Optional .stl (ASCII STL) or .obj output path"}
+            }), &["file"])
         },
         {
             "name": "seda_skill_list",
@@ -1247,6 +1255,47 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
             };
             std::fs::write(&out, &bytes).map_err(|e| format!("cannot write {}: {e}", out.display()))?;
             Ok(ok_result(json!({"ok": true, "target": target, "out": out, "bytes": bytes.len()})))
+        }
+        "seda_step_import" => {
+            let file = str_arg(args, "file").ok_or("seda_step_import requires file")?;
+            let mesh = load_step_mesh(Path::new(&file))?;
+            let stem = Path::new(&file)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("step_mesh");
+            let mut mesh_out: Option<Value> = None;
+            if let Some(out) = str_arg(args, "out") {
+                let out_path = PathBuf::from(&out);
+                if let Some(parent) = out_path.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                let ext = out_path
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .map(|s| s.to_ascii_lowercase())
+                    .unwrap_or_default();
+                let (format, bytes) = if ext == "obj" {
+                    ("obj", mesh_to_obj(&mesh.triangles).into_bytes())
+                } else {
+                    ("stl", mesh_to_ascii_stl(&mesh.triangles, stem).into_bytes())
+                };
+                std::fs::write(&out_path, &bytes)
+                    .map_err(|e| format!("cannot write {}: {e}", out_path.display()))?;
+                mesh_out = Some(json!({"out": out_path, "format": format, "bytes": bytes.len()}));
+            }
+            Ok(ok_result(json!({
+                "ok": true,
+                "file": file,
+                "solids": mesh.solids,
+                "faces": mesh.faces,
+                "cylinders": mesh.cylinders,
+                "skipped_faces": mesh.skipped_faces,
+                "triangles": mesh.triangles.len(),
+                "names": mesh.names,
+                "bbox": mesh.bbox.map(|b| b.to_vec()),
+                "warnings": mesh.warnings,
+                "mesh": mesh_out,
+            })))
         }
         "seda_skill_list" => {
             let (ctx, _) = open(args)?;

@@ -467,6 +467,22 @@ fn parse_hex_color(s: &str, default: [u8; 3]) -> [u8; 3] {
 
 /// Load an ASCII/binary STL or OBJ mesh (units mm, footprint-local coordinates).
 pub(crate) fn load_mesh_triangles(path: &Path) -> Result<Vec<[Vec3; 3]>, String> {
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    if ext == "step" || ext == "stp" {
+        let mesh = crate::step::load_step_mesh(path)?;
+        return Ok(mesh
+            .triangles
+            .iter()
+            .map(|t| {
+                let v = |p: [f32; 3]| Vec3 { x: p[0], y: p[1], z: p[2] };
+                [v(t[0]), v(t[1]), v(t[2])]
+            })
+            .collect());
+    }
     let bytes = std::fs::read(path).map_err(|e| format!("cannot read model {}: {e}", path.display()))?;
     let is_stl_binary = if bytes.len() >= 84 {
         let count = u32::from_le_bytes(bytes[80..84].try_into().unwrap()) as usize;
@@ -580,6 +596,12 @@ pub(crate) trait MeshSink {
     fn quad(&mut self, p: [[f32; 3]; 4], color: [u8; 3]) {
         self.tri([p[0], p[1], p[2]], color);
         self.tri([p[0], p[2], p[3]], color);
+    }
+    /// Vertical cylinder (axis +Z). The default tessellates into triangles; the
+    /// STEP exporter overrides this to emit an analytic cylindrical B-rep solid.
+    #[allow(clippy::too_many_arguments)]
+    fn cylinder(&mut self, cx: f32, cy: f32, radius: f32, z0: f32, z1: f32, color: [u8; 3], segments: usize) {
+        mesh_cylinder(self, cx, cy, radius, z0, z1, color, segments);
     }
 }
 
@@ -992,7 +1014,7 @@ pub(crate) fn render_component_body<S: MeshSink + ?Sized>(
                 let pc = fp.pad_world_center(pad);
                 let dx = (pc.x as f32 - cx) * 0.72;
                 let dy = (pc.y as f32 - cy) * 0.72;
-                mesh_cylinder(sink, cx + dx, cy + dy, (w.min(l) * 0.055).max(0.08), h, h + 0.015, [22, 24, 28], 10);
+                sink.cylinder(cx + dx, cy + dy, (w.min(l) * 0.055).max(0.08), h, h + 0.015, [22, 24, 28], 10);
             }
         }
         BodyKind3d::Header => {
@@ -1038,7 +1060,7 @@ pub(crate) fn render_component_body<S: MeshSink + ?Sized>(
         }
         BodyKind3d::Cylinder => {
             let color = body.color.as_deref().map(|c| parse_hex_color(c, [70, 78, 90])).unwrap_or([70, 78, 90]);
-            mesh_cylinder(sink, cx, cy, w / 2.0, 0.0, h, color, 18);
+            sink.cylinder(cx, cy, w / 2.0, 0.0, h, color, 18);
             mesh_oriented_box(sink, cx, cy, w * 0.35, l * 0.28, rot, h, h + 0.05, [200, 204, 210], [150, 154, 160]);
         }
         BodyKind3d::Box => {
