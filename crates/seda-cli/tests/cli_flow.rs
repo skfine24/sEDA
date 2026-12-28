@@ -1414,6 +1414,13 @@ fn serve_http_editing_commands_and_library_search() {
         "Apply selected (",
         "ai-proposal-btns",
         "JSON details (diff preview)",
+        // Build 43: group rotation + polygon zone drawing.
+        "rotateSelection",
+        "finishZonePolygon",
+        "zone-poly",
+        "pendingZone",
+        "Rotate -90",
+        "Polygon zone",
     ] {
         assert!(html.contains(marker), "editor HTML missing {marker}");
     }
@@ -2552,6 +2559,18 @@ fn serve_http_schematic_delete_keepout_zone_and_multimove() {
     assert_eq!(zones.len(), 1);
     assert_eq!(zones[0]["keepout"], true);
     assert_eq!(zones[0]["net"], "");
+    // Polygon keepout zone (5 points) accepted through the same add_zone command.
+    let pz = post(json!({"cmd":"add_zone","net":"","layer":"F.Cu","keepout":true,"points":[[2,2],[8,2],[9,5],[5,9],[1,6]]}));
+    assert_eq!(pz["ok"], true);
+    let pz_id = pz["id"].as_str().unwrap().to_string();
+    let st = state();
+    let zones = st["board"]["zones"].as_array().unwrap();
+    assert_eq!(zones.len(), 2);
+    let poly_zone = zones.iter().find(|z| z["id"] == pz_id).unwrap();
+    assert_eq!(poly_zone["polygon"].as_array().unwrap().len(), 5);
+    assert_eq!(poly_zone["keepout"], true);
+    let r = post(json!({"cmd":"remove_zone","id":pz_id}));
+    assert_eq!(r["ok"], true);
     let r = post(json!({"cmd":"remove_zone","id":zone_id}));
     assert_eq!(r["ok"], true);
     assert_eq!(state()["board"]["zones"].as_array().unwrap().len(), 0);
@@ -2581,7 +2600,7 @@ fn serve_http_schematic_delete_keepout_zone_and_multimove() {
     let st = state();
     let r1 = st["board"]["footprints"].as_array().unwrap().iter().find(|f| f["reference"] == "R1").unwrap();
     assert_eq!(r1["x"], 25.0);
-    let mr = post(json!({"cmd":"move_and_reroute","moves":[{"reference":"R1","x":26,"y":36},{"reference":"R2","x":46,"y":36}]}));
+    let mr = post(json!({"cmd":"move_and_reroute","moves":[{"reference":"R1","x":26,"y":36,"rotation":90},{"reference":"R2","x":46,"y":36,"rotation":270}]}));
     assert_eq!(mr["ok"], true);
     assert_eq!(mr["moved"].as_array().unwrap().len(), 2);
     assert_eq!(mr["routed"], false);
@@ -2591,7 +2610,9 @@ fn serve_http_schematic_delete_keepout_zone_and_multimove() {
     let r2 = fps.iter().find(|f| f["reference"] == "R2").unwrap();
     assert_eq!(r1["x"], 26.0);
     assert_eq!(r1["y"], 36.0);
+    assert_eq!(r1["rotation"], 90.0);
     assert_eq!(r2["x"], 46.0);
+    assert_eq!(r2["rotation"], 270.0);
     // Symbol delete command.
     let rs = post(json!({"cmd":"remove_symbol","reference":"R2"}));
     assert_eq!(rs["ok"], true);

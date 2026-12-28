@@ -164,8 +164,17 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   exclusions), merged across new assistant replies instead of being replaced, restored on
   reload/project switch, and removed by Dismiss/Apply/Clear chat. Pending proposals survive
   sending further messages.
+- **Group rotation + polygon zone drawing (build 43+)**: the PCB tool options add
+  **Rotate -90? / Rotate +90?** buttons (shortcuts `[` / `]`) that rotate the single selected
+  footprint or the whole Shift+click/box multi-selection around the selection centroid
+  (positions and footprint rotations updated, normalized 0?360) and commit through
+  `applyMoves` (so Auto-route + tracks triggers `move_and_reroute` with the rotated `moves`,
+  otherwise `move_footprints`). The zone tool adds a **Polygon zone** checkbox: click vertices
+  on the canvas (snapped, dashed rubber-band preview with point count), finish with Enter or
+  double-click (min 3 points), Esc cancels; polygon copper zones and keepout zones are sent
+  through `add_zone` with arbitrary points (rectangle two-corner mode remains the default).
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.42`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.43`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -947,12 +956,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.42, build 42)
+cargo build --release        # target/release/seda(.exe) (v0.1.43, build 43)
 cargo test --workspace       # 85 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 42 = `0.1.42`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 43 = `0.1.43`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -987,6 +996,11 @@ cargo test --workspace       # 85 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.43 (build 43) group rotation + polygon zone drawing validation:**
+  `cargo test --workspace` 89 tests pass (serve HTTP test extended: 5-point polygon keepout
+  zone stored with 5 polygon points, multi `move_and_reroute` with `rotation` 90/270 updates
+  footprint rotations in state; editor markers add `rotateSelection`, `finishZonePolygon`,
+  `zone-poly`, `pendingZone`, `Rotate -90`, `Polygon zone`; `node --check` passes).
 - **v0.1.42 (build 42) stackup dielectric model + controlled-impedance DRC validation:**
   `cargo test --workspace` 89 tests pass (new CAD test
   `drc_impedance_check_uses_stackup_dielectrics_and_netclass_target` checks microstrip /
@@ -1457,7 +1471,7 @@ cargo test --workspace       # 85 tests
   Layers / Library / Rules / Check panes, status bar, command palette, modal dialogs, Markdown
   AI chat, hover tooltips): select/move (Shift+click multi-select + group drag), wire/label/
   junction/NC, schematic delete tool (wire/label/junction/NC/symbol), track/via/rectangular
-  copper or keepout zone/delete (track/via/zone), Route (joint) button, DRC canvas markers,
+  copper or keepout zone (rectangle or polygon draw, keepout)/delete (track/via/zone), group rotate ?90?, Route (joint) button, DRC canvas markers,
   property inspector for footprints (with pad/net chips) and symbols
   (value/MPN/position/rotation/side/lock/DNP), layer visibility/active layer/dimming, grid/snap
   controls, add library component or board-only footprint, remove footprint, design rules,

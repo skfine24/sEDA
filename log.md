@@ -1642,3 +1642,34 @@
   plane-void geometry); dielectric gaps must be present in the native stackup (KiCad import
   fills them); uniform width per track segment (neck-down segments are checked with their own
   width); `impedance_ohm` is single-ended only.
+
+
+## 2026-12-28 ? Build 43 (v0.1.43): group rotation (?90? around centroid) + polygon zone drawing
+
+- **Version:** `0.1.43` (build 43).
+- **Summary:**
+  - Web editor:
+    - PCB tool options add **Rotate -90? / Rotate +90?** buttons (`rotateSelection`,
+      shortcuts `[` / `]`, shortcuts modal updated). Rotates single selection or all
+      `multiSel` footprints around the selection centroid (new x/y computed by rotation
+      matrix, rotation normalized 0?360) and commits through `applyMoves` (Auto-route +
+      existing tracks ? `move_and_reroute` with `moves` carrying `rotation`; else
+      `move_footprints`). `applyMoves` default label fixed for single-move reference.
+    - Zone tool adds **Polygon zone** checkbox (`zone-poly`): click vertices (snapped),
+      rubber-band dashed overlay + points + note, Enter/double-click/`finishZonePolygon`
+      commits (>=3 points), Esc/`cancelDraw` clears `pendingZone`; supports affine keepout and
+      copper polygon zones via the existing arbitrary-points `add_zone` command. Rectangle
+      two-corner mode remains default. Double-click/Enter handlers route to polygon finish
+      when `pendingZone` is non-empty.
+  - `move_and_reroute`/`preview_move_reroute` already accepted per-move `rotation`; serve HTTP
+    test extended to verify rotation 90/270 in multi moves and a 5-point keepout polygon.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cli/assets/editor.html`, `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 89 tests pass (serve HTTP test extended; editor markers added;
+    `node --check` on extracted inline script passes).
+- **Known limitations:** group rotation is in 90? steps only (no free-angle/rotate-drag
+  handle), rotates about the average of footprint origins (not bounding-box center), and does
+  not preview routing before commit; polygon zones cover new zone drawing only ? editing
+  existing zone vertices or holes/cutouts in the UI remains future work; UI zone polygons are
+  not validated for self-intersection before saving (DRC zone fill reports invalid geometry).

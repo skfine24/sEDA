@@ -492,6 +492,8 @@
                 <div class="row"><label for="layer-select">Layer</label><select id="layer-select" class="grow"></select></div>
                 <div class="row"><label for="track-width">Width</label><input id="track-width" class="grow" type="number" step="0.05" min="0.05" value="0.25" title="Track width (mm)"><span class="muted">mm</span></div>
                 <div class="row tight"><label for="zone-keepout" style="display:flex;gap:6px;align-items:center;text-transform:none"><input type="checkbox" id="zone-keepout"> Keepout zone (no copper)</label></div>
+                <div class="row tight"><label for="zone-poly" style="display:flex;gap:6px;align-items:center;text-transform:none"><input type="checkbox" id="zone-poly"> Polygon zone (click vertices; Enter/double-click finishes)</label></div>
+                <div class="row tight"><button class="btn mini" onclick="rotateSelection(-90)" title="Rotate selected footprints -90? ([)">Rotate -90?</button><button class="btn mini" onclick="rotateSelection(90)" title="Rotate selected footprints +90? (])">Rotate +90?</button></div>
                 <div class="row tight"><button class="btn mini" onclick="finishTrack()">Finish Track</button><button class="btn mini ghost" onclick="cancelDraw()">Cancel</button><span class="spacer"></span><kbd>Enter</kbd></div>
               </div>
               <div id="sch-controls" style="display:none">
@@ -741,6 +743,7 @@ let multiSel = new Set();
 let drcRefs = new Set();
 let previewSeq = 0;
 let dragRouteTimer = null;
+let pendingZone = [];
 let pendingTrack = [];
 let pendingWire = [];
 let zoneStart = null;
@@ -941,7 +944,7 @@ const TOOL_HINTS = {
     box: 'Drag a rectangle to select multiple footprints (drag any selected part to move them together).',
     track: 'Click to add track vertices on the active layer. Double-click, right-click or Enter finishes; Esc cancels.',
     via: 'Click to place a via on the selected net at the snapped cursor.',
-    zone: 'Click two opposite corners to create a rectangular copper zone (or keepout zone) for the selected layer.',
+    zone: 'Click two opposite corners for a rectangular zone, or enable Polygon zone to click vertices (Enter/double-click finishes).',
     delete: 'Click a track, via or zone to remove it.'
   },
   sch: {
@@ -968,7 +971,7 @@ function updateCanvasCursor() {
   canvas.style.cursor = c;
 }
 function setTool(t) {
-  tool = t; pendingTrack = []; zoneStart = null; hover = null; hideTooltip();
+  tool = t; pendingTrack = []; pendingZone = []; zoneStart = null; hover = null; hideTooltip();
   for (const id of ['select', 'box', 'track', 'via', 'zone', 'delete']) {
     const b = $('tool-' + id);
     if (b) b.classList.toggle('active', id === t);
@@ -987,7 +990,7 @@ function setSchTool(t) {
 }
 function cancelDraw() {
   if (dragRouteTimer) { clearTimeout(dragRouteTimer); dragRouteTimer = null; }
-  pendingTrack = []; pendingWire = []; zoneStart = null; drag = null;
+  pendingTrack = []; pendingWire = []; pendingZone = []; zoneStart = null; drag = null;
   updateCanvasCursor(); updateHud(); draw();
 }
 function setTab(t) {
@@ -1002,7 +1005,7 @@ function setTab(t) {
   $('sch-controls').style.display = t === 'sch' ? '' : 'none';
   $('lib-pcb').style.display = t === 'pcb' ? '' : 'none';
   $('lib-sch').style.display = t === 'sch' ? '' : 'none';
-  selected = null; multiSel.clear(); pendingTrack = []; pendingWire = []; zoneStart = null; drag = null;
+  selected = null; multiSel.clear(); pendingTrack = []; pendingWire = []; pendingZone = []; zoneStart = null; drag = null;
   hover = null; hideTooltip();
   populateGridSelect();
   renderInspector(); updateHud(); updateToolHint(); updateCanvasCursor();
@@ -1309,7 +1312,7 @@ async function requestDragPreview(d) {
 }
 async function applyMoves(moves, what) {
   const hasRouting = !!(state && state.board && (state.board.tracks || []).length);
-  const label = what || (moves.length + ' footprints');
+  const label = what || (moves.length === 1 ? moves[0].reference : moves.length + ' footprints');
   if (autoRouteOnMove && hasRouting) {
     setSaveState('Routing...', 'busy');
     setLoading(true, 'Moving ' + label + ' and rerouting affected nets...');
@@ -1355,6 +1358,29 @@ async function applyMoves(moves, what) {
   } else {
     await command({ cmd: 'move_footprints', moves }, 'Moved ' + moves.length + ' footprints');
   }
+}
+async function rotateSelection(angleDeg) {
+  if (!state || !selected) { setStatus('Select a footprint or multi-select to rotate', 'warn'); return; }
+  let refs = [];
+  if (multiSel.size > 1) refs = Array.from(multiSel);
+  else if (selected.kind === 'footprint') refs = [selected.reference];
+  refs = refs.filter(r => (state.board.footprints || []).some(f => f.reference === r));
+  if (!refs.length) { setStatus('Select one or more footprints to rotate', 'warn'); return; }
+  const fps = refs.map(r => (state.board.footprints || []).find(f => f.reference === r));
+  const cx = fps.reduce((a, f) => a + f.x, 0) / fps.length;
+  const cy = fps.reduce((a, f) => a + f.y, 0) / fps.length;
+  const rad = angleDeg * Math.PI / 180;
+  const cos = Math.cos(rad), sin = Math.sin(rad);
+  const moves = fps.map(f => {
+    const dx = f.x - cx, dy = f.y - cy;
+    const nx = cx + dx * cos - dy * sin;
+    const ny = cy + dx * sin + dy * cos;
+    let rot = ((f.rotation || 0) + angleDeg) % 360;
+    if (rot < 0) rot += 360;
+    return { reference: f.reference, x: round3(nx), y: round3(ny), rotation: round3(rot) };
+  });
+  await applyMoves(moves, fps.length === 1 ? refs[0] : (fps.length + ' footprints'));
+  setStatus('Rotated ' + (fps.length === 1 ? refs[0] : (fps.length + ' footprints')) + ' by ' + angleDeg + '\u00b0', 'ok');
 }
 async function moveFootprintTo(reference, nx, ny) {
   const hasRouting = !!(state && state.board && (state.board.tracks || []).length);
@@ -1725,6 +1751,21 @@ function drawPcb() {
     ctx.fillRect(x0, y0, bw, bh); ctx.strokeRect(x0, y0, bw, bh);
     ctx.restore();
     drawCanvasNote(Math.abs(drag.curW.x - drag.startW.x).toFixed(1) + ' x ' + Math.abs(drag.curW.y - drag.startW.y).toFixed(1) + ' mm', b.x + 12, b.y + 24);
+  }
+  if (pendingZone.length) {
+    const pts = pendingZone.concat([mouseWorld]);
+    ctx.save();
+    poly(pts, false);
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1.4;
+    ctx.setLineDash([5, 4]); ctx.lineCap = 'round'; ctx.stroke();
+    ctx.restore();
+    for (const p of pendingZone) {
+      const sp = w2s(p);
+      ctx.beginPath(); ctx.arc(sp.x, sp.y, 3, 0, Math.PI * 2);
+      ctx.fillStyle = '#dcecff'; ctx.fill();
+      ctx.strokeStyle = '#0b1220'; ctx.lineWidth = 1; ctx.stroke();
+    }
+    drawCanvasNote('Polygon zone: ' + pendingZone.length + ' point(s)', mouseScreen.x + 14, mouseScreen.y + 24);
   }
   if (pendingTrack.length) {
     const pts = pendingTrack.concat([mouseWorld]);
@@ -2298,6 +2339,13 @@ canvas.addEventListener('mousedown', (e) => {
       }
     } else if (tool === 'zone') {
       const w = snapPoint(mouseWorld);
+      const polyMode = !!($('zone-poly') && $('zone-poly').checked);
+      if (polyMode) {
+        pendingZone.push(w);
+        draw();
+        setStatus('Polygon zone point ' + pendingZone.length + ' at ' + w.x + ', ' + w.y + ' mm - double-click or Enter to finish, Esc cancels');
+        return;
+      }
       if (!zoneStart) {
         zoneStart = w; draw();
         setStatus('Zone first corner ' + w.x + ', ' + w.y + ' mm - click the opposite corner');
@@ -2417,7 +2465,7 @@ window.addEventListener('mouseup', async () => {
     drag = null; updateCanvasCursor();
   }
 });
-canvas.addEventListener('dblclick', (e) => { e.preventDefault(); if (tab === 'pcb') finishTrack(); else finishWire(); });
+canvas.addEventListener('dblclick', (e) => { e.preventDefault(); if (tab === 'pcb') { if (pendingZone.length) finishZonePolygon(); else finishTrack(); } else finishWire(); });
 canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); if (tab === 'pcb') finishTrack(); else finishWire(); });
 canvas.addEventListener('mouseleave', () => { mouseInside = false; hideTooltip(); draw(); });
 async function finishTrack() {
@@ -2435,6 +2483,26 @@ async function finishWire() {
   const pts = pendingWire.slice();
   pendingWire = [];
   await command({ cmd: 'add_wire', points: pts.map(p => [p.x, p.y]) }, 'Wire added');
+}
+async function finishZonePolygon() {
+  if (pendingZone.length < 3) {
+    setStatus('Polygon zone needs at least 3 points (Esc cancels)', 'warn');
+    return;
+  }
+  const net = $('net-select').value;
+  const layer = $('layer-select').value;
+  const keepout = !!($('zone-keepout') && $('zone-keepout').checked);
+  if (!net && !keepout) {
+    setStatus('Select a net first (or enable Keepout zone)', 'warn');
+    toast('Select a net or enable Keepout zone', 'warn');
+    return;
+  }
+  const pts = pendingZone.slice();
+  pendingZone = [];
+  await command(
+    { cmd: 'add_zone', net: keepout ? '' : net, layer, keepout, points: pts.map(p => [p.x, p.y]) },
+    keepout ? ('Keepout polygon added (' + layer + ')') : ('Polygon zone added (' + net + ', ' + layer + ')')
+  );
 }
 async function placeVia(w) {
   const net = $('net-select').value;
@@ -3749,6 +3817,7 @@ function openShortcuts() {
   h += scRow('Via tool', ['V']);
   h += scRow('Zone tool', ['Z']);
   h += scRow('Box select', ['B']);
+  h += scRow('Rotate selection -90 / +90', ['[', ']']);
   h += scRow('Delete tool', ['D']);
   h += scRow('Finish track', ['Enter']);
   h += scRow('Pan canvas', ['Shift+Drag', 'Middle-drag']);
@@ -3807,9 +3876,11 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === '+' || e.key === '=') { zoomBy(1.25); }
   else if (e.key === '-' || e.key === '_') { zoomBy(0.8); }
   else if (e.key === 'Escape') { cancelDraw(); hideTooltip(); setStatus('Cancelled'); }
-  else if (e.key === 'Enter') { if (tab === 'pcb') finishTrack(); else finishWire(); }
+  else if (e.key === 'Enter') { if (tab === 'pcb') { if (pendingZone.length) finishZonePolygon(); else finishTrack(); } else finishWire(); }
   else if (key === 's') { if (tab === 'pcb') setTool('select'); else setSchTool('select'); }
   else if (tab === 'pcb' && key === 'b') setTool('box');
+  else if (tab === 'pcb' && key === '[') { rotateSelection(-90); }
+  else if (tab === 'pcb' && key === ']') { rotateSelection(90); }
   else if (tab === 'pcb' && key === 't') setTool('track');
   else if (tab === 'pcb' && key === 'v') setTool('via');
   else if (tab === 'pcb' && key === 'z') setTool('zone');
