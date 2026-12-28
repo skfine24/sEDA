@@ -191,7 +191,13 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   `--board-only` emits just the PCB substrate, and warnings report skipped non-closed meshes.
   Cylinders (pin-1 dimple, cylinder bodies) are exported as analytic `CYLINDRICAL_SURFACE`
   solids with full-circle `CIRCLE` cap edges and a seam line, and non-ASCII identifiers/titles
-  use Part 21 `\X2\...\X0\` UTF-16 escapes instead of being dropped.
+  use Part 21 `\X2\...\X0\` UTF-16 escapes instead of being dropped. Assembles are
+  structured as product hierarchies (build 47+): a root assembly product owning an empty
+  `SHAPE_REPRESENTATION` plus child products for the PCB substrate and every component
+  footprint (`NEXT_ASSEMBLY_USAGE_OCCURRENCE`, `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION`,
+  `ITEM_DEFINED_TRANSFORMATION` from the local origin to the footprint origin/rotation); each
+  component's solids are written in footprint-local coordinates so MCAD tools can move/rotate
+  parts independently.
 - **STEP 3D import (build 46+)**: `seda step-import file.step [--out mesh.stl|obj]` and MCP
   `seda_step_import` tessellate STEP files (`PLANE` faces with `LINE`/`CIRCLE` edges, hole
   loops with bridge insertion + ear clipping, `CYLINDRICAL_SURFACE` walls, `SURFACE_CURVE` /
@@ -200,7 +206,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   External footprint models may now be `.step`/`.stp` as well: the 3D PNG preview and STEP
   export read them through the same importer.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.46`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.47`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -719,7 +725,12 @@ and are cross-platform.
   (`PLANE` surfaces, `FACE_OUTER_BOUND` / `FACE_BOUND` loops of `EDGE_CURVE` + `LINE` edges)
   and analytic cylinders (`CYLINDRICAL_SURFACE` + `CIRCLE` full-circle edges + seam line),
   `CLOSED_SHELL`s, an `ADVANCED_BREP_SHAPE_REPRESENTATION` in a 3D unit context
-  (`SI_UNIT(.MILLI.,.METRE.)`) and per-solid `COLOUR_RGB` presentation styles. Board top is
+  (`SI_UNIT(.MILLI.,.METRE.)`) and per-solid `COLOUR_RGB` presentation styles. The file is a
+  product assembly: a root product (`SHAPE_REPRESENTATION` with the origin axis) plus one
+  child product per board (`PCB`, world coordinates) and per component footprint (solids in
+  footprint-local coordinates, placed by `ITEM_DEFINED_TRANSFORMATION` with the footprint
+  origin and `(cos rot, -sin rot)` local X axis, attached through
+  `NEXT_ASSEMBLY_USAGE_OCCURRENCE` / `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION`). Board top is
   z = 0, substrate spans z = -thickness..0, component bodies sit above it; vertices/edges are
   shared within each solid (closed and consistently oriented). Component geometry comes from
   an external STL/OBJ/STEP model (closed manifold meshes only), the library procedural body,
@@ -738,8 +749,12 @@ and are cross-platform.
   angular span of loop vertices). Prints `{ok, file, solids, faces, cylinders, skipped_faces,
   triangles, names, bbox, warnings, mesh}`; `--out` writes ASCII STL or Wavefront OBJ (`.obj`).
   Unsupported surface types (cones, spheres, tori, B-spline/NURBS) are skipped, counted and
-  listed in `warnings`. `.step`/`.stp` footprint models use the same parser in the 3D preview
-  and STEP export.
+  listed in `warnings`. Assembly transforms are applied: `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION`
+  -> complex `REPRESENTATION_RELATIONSHIP` + `REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION`
+  -> `ITEM_DEFINED_TRANSFORMATION(local_axis, world_axis)` chains are resolved up to the root
+  representation and every face is transformed to world coordinates (flat files without
+  assembly relations use the identity). `.step`/`.stp` footprint models use the same parser
+  in the 3D preview and STEP export.
 - **2D PCB image — `seda board image --view 2d --out board_2d.png [--width 1200 --height 900]`**:
   top-down RGB PNG with board outline/cutouts, copper tracks (layer colours), pads (SMD/THT),
   vias, courtyard outlines, 5×7 bitmap reference designators and board texts.
@@ -1020,12 +1035,12 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.46, build 46)
-cargo test --workspace       # 99 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.47, build 47)
+cargo test --workspace       # 100 tests
 ```
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 46 = `0.1.46`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 47 = `0.1.47`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -1060,6 +1075,18 @@ cargo test --workspace       # 99 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.47 (build 47) STEP assembly hierarchy and import transforms validation:**
+  `cargo test --workspace` 100 tests pass (new
+  `step_assembly_occurrence_transform_applies_rotation`: R1 rotated 90 degrees exports as a
+  child product whose local chip solid stays centred at the origin while the imported mesh
+  lands at world x 9.584..10.416, y 9.175..10.825, z 0..0.45; the flat-assembly test now
+  asserts 4 `PRODUCT(` entities, 4 `SHAPE_DEFINITION_REPRESENTATION`, 3
+  `NEXT_ASSEMBLY_USAGE_OCCURRENCE`, `ITEM_DEFINED_TRANSFORMATION` /
+  `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION` presence, local R1 bbox -0.8..0.8 / -0.4..0.4,
+  and re-import placing 36 R1 and 36 C1 triangles at their world positions (10, 10) / (25, 10)).
+  - Manual: AF1400X assembly STEP (136 solids, 1,459,661 bytes) re-imported -> 1626 faces,
+    1632 triangles, 0 warnings, world bbox 100..140 / 100..140 / -1..1.2 identical to the flat
+    export (rotation sign verified against `rotate_ccw`).
 - **v0.1.46 (build 46) STEP import, analytic cylinder surfaces and Unicode STEP identifiers validation:**
   `cargo test --workspace` 99 tests pass (5 new `seda-export/tests/export.rs` tests:
   `step_roundtrip_board_with_cutout_area_and_hole_triangulation` - board with 10x10 cutout
@@ -1645,20 +1672,21 @@ cargo test --workspace       # 99 tests
   existing non-empty directory; symlinks, `out/`, `.seda/history` and `.seda/ai.json` are
   excluded from exports.
 - STEP export uses planar B-rep solids plus analytic `CYLINDRICAL_SURFACE` cylinders (the
-  only curved shapes the procedural bodies need): there are no cone/sphere/torus/B-spline
-  surfaces, no assembly/product hierarchy (one product with a flat list of solids; solid names
-  carry the reference designator), no boolean union of overlapping sub-parts (e.g. chip end
-  caps and IC lead blocks stay separate solids), no copper tracks/pads/vias/zones, silkscreen,
-  solder mask, 3D text or keepout cutouts; external STL/OBJ/STEP models must be closed
-  2-manifold meshes (open shells are skipped with a warning and the footprint contributes no
-  solid), the header uses the current UTC timestamp, and cutout walls are straight (no stepped
-  or plated edges). STEP import tessellates `PLANE` and `CYLINDRICAL_SURFACE` faces with
-  `LINE`/`CIRCLE` edge curves; faces on other surfaces (cones, spheres, tori, B-spline/NURBS)
-  are skipped and reported (`skipped_faces`, `warnings`), hole triangulation assumes simple
-  non-overlapping planar loops, circle/cylinder tessellation is fixed-angle (10-15 degrees, no
-  chord tolerance control), `TRIMMED_CURVE` bounds come from the edge vertices, and imported
-  STEP geometry is converted to a triangle mesh only (B-rep topology/hierarchy/colors are not
-  preserved; all `MANIFOLD_SOLID_BREP` solids are read regardless of product structure).
+  only curved shapes the procedural bodies need), arranged in a root assembly with one child
+  product per board/component (two-level hierarchy; nested sub-assemblies are not created):
+  there are no cone/sphere/torus/B-spline surfaces, no boolean union of overlapping sub-parts
+  (e.g. chip end caps and IC lead blocks stay separate solids inside one product; MCAD tools
+  can fuse them), no copper tracks/pads/vias/zones, silkscreen, solder mask, 3D text or
+  keepout cutouts; external STL/OBJ/STEP models must be closed 2-manifold meshes (open shells
+  are skipped with a warning and the footprint contributes no solid), the header uses the
+  current UTC timestamp, and cutout walls are straight (no stepped or plated edges). STEP
+  import tessellates `PLANE` and `CYLINDRICAL_SURFACE` faces with `LINE`/`CIRCLE` edge curves
+  and applies assembly occurrence transforms; faces on other surfaces (cones, spheres, tori,
+  B-spline/NURBS) are skipped and reported (`skipped_faces`, `warnings`), hole triangulation
+  assumes simple non-overlapping planar loops, circle/cylinder tessellation is fixed-angle
+  (10-15 degrees, no chord tolerance control), `TRIMMED_CURVE` bounds come from the edge
+  vertices, and imported STEP geometry is converted to a triangle mesh only (B-rep topology
+  and colors are not preserved).
 - Built-in `STM32F103C8T6` and `USB_C_16P` footprints are simplified library placeholders
   (pin/pad mapping, courtyard and basic geometry); verify the exact land pattern against the
   manufacturer datasheet before manufacturing.

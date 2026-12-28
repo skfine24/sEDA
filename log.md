@@ -1793,3 +1793,38 @@
   tessellation, mesh-only output; STEP export has no assembly hierarchy, no boolean union, no
   copper/silkscreen/mask/text/keepout geometry, open external shells skipped, straight cutout
   walls, current UTC timestamp in header.
+
+
+## 2026-12-28 ? Build 47 (v0.1.47): STEP assembly product hierarchy + import occurrence transforms
+
+- **Version:** `0.1.47` (build 47).
+- **Summary:**
+  - STEP export (`board_step`) now writes an AP214 assembly: root product with a
+    `SHAPE_REPRESENTATION` holding the origin axis; each group (board substrate `PCB` and every
+    component footprint with solids) is a child product (`PRODUCT` / `PRODUCT_DEFINITION` /
+    `PRODUCT_DEFINITION_SHAPE` / `ADVANCED_BREP_SHAPE_REPRESENTATION`), linked with
+    `NEXT_ASSEMBLY_USAGE_OCCURRENCE`,
+    `( REPRESENTATION_RELATIONSHIP(child,root) REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION
+    SHAPE_REPRESENTATION_RELATIONSHIP )` and
+    `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION`. Component solids are stored in footprint-local
+    coordinates (`solid_to_local` applies inverse translation + inverse `rotate_ccw`); the
+    occurrence transform is `ITEM_DEFINED_TRANSFORMATION(local_axis, world_axis)` with world
+    axis origin `(fp.x, fp.y, 0)` and reference direction `(cos rot, -sin rot, 0)` matching
+    sEDA's `rotate_ccw` convention. Duplicate references are suffixed (`R1_2`).
+  - STEP import (`parse_step_mesh`) now resolves the assembly graph
+    (`assembly_face_transforms`): parses `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION` complex
+    relationships, `ITEM_DEFINED_TRANSFORMATION` axis frames and builds per-representation
+    world transforms (memoised up the parent chain), mapping each `MANIFOLD_SOLID_BREP` /
+    `OPEN_SHELL` face to its world transform; triangle generation applies the transform.
+  - Tests updated for local-coordinate solids + new rotation test; validator and existing
+    roundtrip/cylinder/area tests still pass.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-export/src/step.rs`, `crates/seda-export/tests/export.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 100 tests pass.
+  - Manual: AF1400X assembly STEP (136 solids, 1,459,661 bytes) re-imported -> 1626 faces,
+    1632 triangles, world bbox identical to flat export (100..140, 100..140, -1..1.2).
+- **Known limitations:** two-level hierarchy only; no boolean union of overlapping sub-parts;
+  no copper/silkscreen/soldermask/text/keepout geometry; open external shells still skipped;
+  straight cutout walls; current UTC timestamp; STEP import still PLANE/CYLINDRICAL_SURFACE
+  only and mesh-only output.

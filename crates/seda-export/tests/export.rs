@@ -454,11 +454,42 @@ fn step_export_board_and_components_is_closed_brep_with_colors() {
         assert!(s.bbox[2] >= -1e-6, "component {} below board top: {}", s.name, s.bbox[2]);
         assert!(s.bbox[5] > 0.0, "component {} has no height", s.name);
     }
-    // R1 body sits at its moved position (10, 10) with the 1.6 x 0.8 x 0.45 mm chip body.
+    // Component solids are stored in footprint-local coordinates; the assembly
+    // places them with NEXT_ASSEMBLY_USAGE_OCCURRENCE + ITEM_DEFINED_TRANSFORMATION.
     let r1 = solids.iter().find(|s| s.name == "R1").expect("R1 body");
-    assert!(approx(r1.bbox[0], 9.2) && approx(r1.bbox[3], 10.8));
-    assert!(approx(r1.bbox[1], 9.6) && approx(r1.bbox[4], 10.4));
+    assert!(approx(r1.bbox[0], -0.8) && approx(r1.bbox[3], 0.8), "local x {:?}", r1.bbox);
+    assert!(approx(r1.bbox[1], -0.4) && approx(r1.bbox[4], 0.4), "local y {:?}", r1.bbox);
     assert!(approx(r1.bbox[2], 0.0) && approx(r1.bbox[5], 0.45));
+    // Assembly hierarchy entities.
+    assert!(out.step.contains("NEXT_ASSEMBLY_USAGE_OCCURRENCE("));
+    assert!(out.step.contains("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION("));
+    assert!(out.step.contains("ITEM_DEFINED_TRANSFORMATION("));
+    assert!(out.step.contains(" = SHAPE_REPRESENTATION("));
+    // Root assembly + PCB + R1 + C1 products.
+    assert_eq!(out.step.matches(" = PRODUCT(").count(), 4);
+    assert_eq!(out.step.matches("SHAPE_DEFINITION_REPRESENTATION(").count(), 4);
+    assert_eq!(out.step.matches("NEXT_ASSEMBLY_USAGE_OCCURRENCE(").count(), 3);
+    // Importing applies the occurrence transforms: components land back at world positions.
+    let mesh = parse_step_mesh(&out.step).expect("parse assembly STEP");
+    assert_eq!(mesh.solids, out.solids);
+    // Board 6 planar faces (quads) + 6 chip boxes x 12 triangular faces = 78 faces;
+    // every planar face becomes one triangle or two (quads), 84 triangles total.
+    assert_eq!(mesh.faces as usize, 78);
+    assert_eq!(mesh.triangles.len(), 84, "12 board triangles + 6 boxes x 12");
+    let mut r1_world = 0usize;
+    let mut c1_world = 0usize;
+    for t in &mesh.triangles {
+        let cx = (t[0][0] + t[1][0] + t[2][0]) as f64 / 3.0;
+        let cy = (t[0][1] + t[1][1] + t[2][1]) as f64 / 3.0;
+        if cx > 9.0 && cx < 11.0 && cy > 9.0 && cy < 11.0 {
+            r1_world += 1;
+        }
+        if cx > 24.0 && cx < 26.0 && cy > 9.0 && cy < 11.0 {
+            c1_world += 1;
+        }
+    }
+    assert_eq!(r1_world, 36, "R1 body + 2 caps = 3 boxes x 12 triangles at (10, 10)");
+    assert_eq!(c1_world, 36, "C1 body + 2 caps at (25, 10)");
 }
 
 #[test]
@@ -544,10 +575,21 @@ fn step_export_external_obj_solid_and_open_stl_warning() {
     assert_eq!(tetra.edges, 6);
     assert_eq!(tetra.verts, 4);
     assert_eq!(tetra.bad_edges, 0);
-    // R1 is placed at (10, 10): OBJ extents 0..2 -> x 10..12, y 10..12, z 0..2.
-    assert!(approx(tetra.bbox[0], 10.0) && approx(tetra.bbox[3], 12.0));
-    assert!(approx(tetra.bbox[1], 10.0) && approx(tetra.bbox[4], 12.0));
+    // Component solids are in footprint-local coordinates: OBJ extents 0..2 stay local;
+    // the import applies the R1 occurrence transform back to (10, 10)..(12, 12).
+    assert!(approx(tetra.bbox[0], 0.0) && approx(tetra.bbox[3], 2.0));
+    assert!(approx(tetra.bbox[1], 0.0) && approx(tetra.bbox[4], 2.0));
     assert!(approx(tetra.bbox[2], 0.0) && approx(tetra.bbox[5], 2.0));
+    let mesh = parse_step_mesh(&out.step).expect("parse external-model STEP");
+    let mut near = 0usize;
+    for t in &mesh.triangles {
+        let cx = (t[0][0] + t[1][0] + t[2][0]) as f64 / 3.0;
+        let cy = (t[0][1] + t[1][1] + t[2][1]) as f64 / 3.0;
+        if cx >= 9.99 && cx <= 12.01 && cy >= 9.99 && cy <= 12.01 {
+            near += 1;
+        }
+    }
+    assert_eq!(near, 4, "tetrahedron triangles placed at R1 position: {near}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -652,9 +694,10 @@ fn step_cylinder_body_is_analytic_solid_and_roundtrips() {
         .iter()
         .find(|s| s.faces == 3 && s.edges == 3 && s.verts == 2)
         .expect("analytic cylinder solid (2 caps + lateral face)");
-    // The analytic cylinder only stores its seam vertices at (cx + r, cy, z0..z1).
-    assert!((cyl.bbox[0] - 31.5).abs() < 1e-4 && (cyl.bbox[3] - 31.5).abs() < 1e-4);
-    assert!((cyl.bbox[1] - 20.0).abs() < 1e-4 && (cyl.bbox[4] - 20.0).abs() < 1e-4);
+    // The analytic cylinder is stored in footprint-local coordinates with its
+    // seam vertices at (r, 0, z0..z1); the assembly transform places it at (30, 20).
+    assert!((cyl.bbox[0] - 1.5).abs() < 1e-4 && (cyl.bbox[3] - 1.5).abs() < 1e-4, "{:?}", cyl.bbox);
+    assert!((cyl.bbox[1] - 0.0).abs() < 1e-4 && (cyl.bbox[4] - 0.0).abs() < 1e-4, "{:?}", cyl.bbox);
     assert!((cyl.bbox[2] - 0.0).abs() < 1e-4 && (cyl.bbox[5] - 2.0).abs() < 1e-4);
 
     // Roundtrip import: cylinder wall + circular caps become triangles.
@@ -724,11 +767,58 @@ fn step_model_is_used_by_3d_preview_and_step_export() {
     let r1 = solids.iter().find(|s| s.name == "R1").expect("R1 solid from .step model");
     assert_eq!(r1.bad_edges, 0);
     assert_eq!(r1.faces, 12, "imported box = 12 planar triangles");
-    // model.step box 0..60 x 0..40 x -1.6..0 placed at R1 (10, 10).
-    assert!((r1.bbox[0] - 10.0).abs() < 1e-3 && (r1.bbox[3] - 70.0).abs() < 1e-3);
-    assert!((r1.bbox[1] - 10.0).abs() < 1e-3 && (r1.bbox[4] - 50.0).abs() < 1e-3);
+    // Component solids are footprint-local: model.step box 0..60 x 0..40 x -1.6..0;
+    // the R1 occurrence transform places it at (10, 10).
+    assert!((r1.bbox[0] - 0.0).abs() < 1e-3 && (r1.bbox[3] - 60.0).abs() < 1e-3);
+    assert!((r1.bbox[1] - 0.0).abs() < 1e-3 && (r1.bbox[4] - 40.0).abs() < 1e-3);
     assert!((r1.bbox[2] + 1.6).abs() < 1e-3 && (r1.bbox[5] - 0.0).abs() < 1e-3);
+    // World placement on re-import: R1 local origin lands at (10, 10).
+    let mesh = parse_step_mesh(&out.step).expect("parse model STEP");
+    let mut near_r1 = 0usize;
+    for t in &mesh.triangles {
+        let cx = (t[0][0] + t[1][0] + t[2][0]) as f64 / 3.0;
+        let cy = (t[0][1] + t[1][1] + t[2][1]) as f64 / 3.0;
+        if cx > 10.0 && cx < 70.0 && cy > 10.0 && cy < 50.0 {
+            near_r1 += 1;
+        }
+    }
+    assert!(near_r1 >= 12, "imported R1 solids placed in world coordinates: {near_r1}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn step_assembly_occurrence_transform_applies_rotation() {
+    let (lib, mut project) = fixture();
+    // R1 at (10, 10) rotated 90 degrees CCW: local 1.6 (x) x 0.8 (y) chip -> 0.8 x 1.6 in world.
+    project.board.footprints[0].rotation = 90.0;
+    let out = board_step(&project, &lib, None, false);
+    assert!(out.step.contains("ITEM_DEFINED_TRANSFORMATION("));
+    let mesh = parse_step_mesh(&out.step).expect("parse rotated assembly");
+    assert_eq!(mesh.solids, out.solids);
+    let mut bb = [f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    let mut count = 0usize;
+    for t in &mesh.triangles {
+        let cx = (t[0][0] + t[1][0] + t[2][0]) as f64 / 3.0;
+        let cy = (t[0][1] + t[1][1] + t[2][1]) as f64 / 3.0;
+        if cx > 9.0 && cx < 11.0 && cy > 9.0 && cy < 11.0 {
+            count += 1;
+            for p in t {
+                for k in 0..3 {
+                    let v = p[k] as f64;
+                    bb[k] = bb[k].min(v);
+                    bb[k + 3] = bb[k + 3].max(v);
+                }
+            }
+        }
+    }
+    assert!(count >= 36, "R1 triangles near (10, 10): {count}");
+    // Caps extend local y to +/-0.416 and local x to +/-0.8; rotated 90 deg:
+    // world x = 10 - y_local -> 9.584..10.416, world y = 10 + x_local -> 9.2..10.8.
+    assert!((bb[0] - 9.584).abs() < 0.02, "world x min {}", bb[0]);
+    assert!((bb[3] - 10.416).abs() < 0.02, "world x max {}", bb[3]);
+    assert!((bb[1] - 9.175).abs() < 0.02, "world y min {}", bb[1]);
+    assert!((bb[4] - 10.825).abs() < 0.02, "world y max {}", bb[4]);
+    assert!(bb[2] > -0.01 && (bb[5] - 0.45).abs() < 0.02, "z {:?}", &bb[2..6.min(5)]);
 }
 
 #[test]

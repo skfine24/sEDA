@@ -860,6 +860,37 @@ fn finish_step(project_name: &str, w: StepWriter) -> String {
 // Public export entry point
 // ---------------------------------------------------------------------------
 
+struct ProductGroup {
+    name: String,
+    /// Footprint origin and rotation (None for the board substrate in world coordinates).
+    placement: Option<(f64, f64, f64)>,
+    solids: Vec<BrepSolid>,
+}
+
+/// Move a component solid from board coordinates into footprint-local
+/// coordinates so the STEP assembly can place it with an occurrence transform.
+fn solid_to_local(solid: &mut BrepSolid, ox: f64, oy: f64, rot_deg: f64) {
+    let inv = |p: [f64; 3]| -> [f64; 3] {
+        let r = rotate_ccw(Point2::new(p[0] - ox, p[1] - oy), -rot_deg);
+        [r.x, r.y, p[2]]
+    };
+    match &mut solid.kind {
+        SolidKind::Faces(faces) => {
+            for f in faces {
+                f.outer = f.outer.iter().map(|p| inv(*p)).collect();
+                for h in &mut f.holes {
+                    *h = h.iter().map(|p| inv(*p)).collect();
+                }
+            }
+        }
+        SolidKind::Cylinder { cx, cy, .. } => {
+            let r = rotate_ccw(Point2::new(*cx - ox, *cy - oy), -rot_deg);
+            *cx = r.x;
+            *cy = r.y;
+        }
+    }
+}
+
 /// Export the board assembly (substrate + component bodies) as an AP214 STEP
 /// file using closed B-rep solids (planar faces and analytic cylinders) in
 /// millimetres.
@@ -874,9 +905,15 @@ pub fn board_step(
     base_dir: Option<&Path>,
     board_only: bool,
 ) -> StepExport {
-    let mut solids: Vec<BrepSolid> = vec![board_solid(&project.board)];
+    let mut groups: Vec<ProductGroup> = vec![ProductGroup {
+        name: "PCB".into(),
+        placement: None,
+        solids: vec![board_solid(&project.board)],
+    }];
     let mut warnings: Vec<String> = Vec::new();
     let mut components = 0usize;
+    let mut used_names: BTreeSet<String> = BTreeSet::new();
+    used_names.insert("PCB".into());
     if !board_only {
         for fp in &project.board.footprints {
             if fp.board_only {
@@ -935,18 +972,39 @@ pub fn board_step(
                     fp_solids.extend(triangle_solids(&fp.reference, &tris, &mut warnings));
                 }
             }
+            if fp_solids.is_empty() {
+                continue;
+            }
             components += fp_solids.len();
-            solids.extend(fp_solids);
+            for s in &mut fp_solids {
+                solid_to_local(s, fp.x, fp.y, fp.rotation);
+            }
+            let mut gname = fp.reference.clone();
+            if !used_names.insert(gname.clone()) {
+                let mut k = 2usize;
+                loop {
+                    let cand = format!("{}_{}", fp.reference, k);
+                    if used_names.insert(cand.clone()) {
+                        gname = cand;
+                        break;
+                    }
+                    k += 1;
+                }
+            }
+            groups.push(ProductGroup {
+                name: gname,
+                placement: Some((fp.x, fp.y, fp.rotation)),
+                solids: fp_solids,
+            });
         }
     }
 
     let mut w = StepWriter::new();
-    // Application + product structure.
+    // Application, units and 3D representation context.
     let app = w.add("APPLICATION_CONTEXT('core data for automotive mechanical design processes')");
     let _app_proto = w.add(format!(
         "APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#{app})"
     ));
-    // Units and 3D geometric representation context.
     let len_unit = w.add("( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) )");
     let ang_unit = w.add("( NAMED_UNIT(*) PLANE_ANGLE_UNIT() SI_UNIT($,.RADIAN.) )");
     let sol_unit = w.add("( NAMED_UNIT(*) SI_UNIT($,.STERADIAN.) SOLID_ANGLE_UNIT() )");
@@ -957,38 +1015,77 @@ pub fn board_step(
         "( GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#{unc})) GLOBAL_UNIT_ASSIGNED_CONTEXT((#{len_unit},#{ang_unit},#{sol_unit})) REPRESENTATION_CONTEXT('sEDA','3D') )"
     ));
     let prod_ctx = w.add(format!("PRODUCT_CONTEXT('',#{app},'mechanical')"));
-    let pname = step_string(&project.name);
-    let product = w.add(format!("PRODUCT('{pname}','{pname}','',(#{prod_ctx}))"));
-    let pdf = w.add(format!("PRODUCT_DEFINITION_FORMATION('','',#{product})"));
     let pd_ctx = w.add(format!("PRODUCT_DEFINITION_CONTEXT('part definition',#{app},'design')"));
-    let pd = w.add(format!("PRODUCT_DEFINITION('design','',#{pdf},#{pd_ctx})"));
-    let pds = w.add(format!("PRODUCT_DEFINITION_SHAPE('','',#{pd})"));
-    let origin_axis = w.axis2([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
 
-    let solid_ids: Vec<usize> = solids.iter().map(|s| write_solid(&mut w, s)).collect();
-    let mut rep_items = vec![origin_axis];
-    rep_items.extend(solid_ids.iter().copied());
-    let items = rep_items.iter().map(|id| format!("#{id}")).collect::<Vec<_>>().join(",");
-    let shape_rep = w.add(format!("ADVANCED_BREP_SHAPE_REPRESENTATION('',({items}),#{ctx})"));
-    let _sdr = w.add(format!("SHAPE_DEFINITION_REPRESENTATION(#{pds},#{shape_rep})"));
-    let _prpc = w.add(format!("PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#{product}))"));
+    // Root assembly product with an empty shape representation; the board and
+    // every component are child products placed through NEXT_ASSEMBLY_USAGE_OCCURRENCE.
+    let pname = step_string(&project.name);
+    let root_product = w.add(format!("PRODUCT('{pname}','{pname}','',(#{prod_ctx}))"));
+    let root_pdf = w.add(format!("PRODUCT_DEFINITION_FORMATION('','',#{root_product})"));
+    let root_pd = w.add(format!("PRODUCT_DEFINITION('design','',#{root_pdf},#{pd_ctx})"));
+    let root_pds = w.add(format!("PRODUCT_DEFINITION_SHAPE('','',#{root_pd})"));
+    let root_axis = w.axis2([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let root_rep = w.add(format!("SHAPE_REPRESENTATION('',(#{root_axis}),#{ctx})"));
+    let _root_sdr = w.add(format!("SHAPE_DEFINITION_REPRESENTATION(#{root_pds},#{root_rep})"));
+    let _root_prpc = w.add(format!("PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#{root_product}))"));
 
-    // Per-solid colors (presentation styles).
     let mut styled: Vec<usize> = Vec::new();
-    for (solid, sid) in solids.iter().zip(solid_ids.iter()) {
-        let rgb = w.add(format!(
-            "COLOUR_RGB('',{},{},{})",
-            real(solid.color[0] as f64 / 255.0),
-            real(solid.color[1] as f64 / 255.0),
-            real(solid.color[2] as f64 / 255.0)
+    let mut total_solids = 0usize;
+    for (gi, group) in groups.iter().enumerate() {
+        let gname = step_string(&group.name);
+        let product = w.add(format!("PRODUCT('{gname}','{gname}','',(#{prod_ctx}))"));
+        let pdf = w.add(format!("PRODUCT_DEFINITION_FORMATION('','',#{product})"));
+        let pd = w.add(format!("PRODUCT_DEFINITION('design','',#{pdf},#{pd_ctx})"));
+        let pds = w.add(format!("PRODUCT_DEFINITION_SHAPE('','',#{pd})"));
+        let local_axis = w.axis2([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        let solid_ids: Vec<usize> = group.solids.iter().map(|s| write_solid(&mut w, s)).collect();
+        total_solids += solid_ids.len();
+        let mut rep_items = vec![local_axis];
+        rep_items.extend(solid_ids.iter().copied());
+        let items = rep_items.iter().map(|id| format!("#{id}")).collect::<Vec<_>>().join(",");
+        let part_rep = w.add(format!("ADVANCED_BREP_SHAPE_REPRESENTATION('',({items}),#{ctx})"));
+        let _sdr = w.add(format!("SHAPE_DEFINITION_REPRESENTATION(#{pds},#{part_rep})"));
+        let world_axis = match group.placement {
+            Some((tx, ty, rot)) => {
+                // sEDA footprint rotation follows `rotate_ccw` (x, y) -> (x c + y s, -x s + y c),
+                // so the local X axis maps to (cos rot, -sin rot) in board coordinates.
+                let rad = rot.to_radians();
+                w.axis2([tx, ty, 0.0], [0.0, 0.0, 1.0], [rad.cos(), -rad.sin(), 0.0])
+            }
+            None => local_axis,
+        };
+        let xform = w.add(format!(
+            "ITEM_DEFINED_TRANSFORMATION('','',#{local_axis},#{world_axis})"
         ));
-        let fasc = w.add(format!("FILL_AREA_STYLE_COLOUR('',#{rgb})"));
-        let fas = w.add(format!("FILL_AREA_STYLE('',(#{fasc}))"));
-        let ssfa = w.add(format!("SURFACE_STYLE_FILL_AREA(#{fas})"));
-        let sss = w.add(format!("SURFACE_SIDE_STYLE('',(#{ssfa}))"));
-        let ssu = w.add(format!("SURFACE_STYLE_USAGE(.BOTH.,#{sss})"));
-        let psa = w.add(format!("PRESENTATION_STYLE_ASSIGNMENT((#{ssu}))"));
-        styled.push(w.add(format!("STYLED_ITEM('color',(#{psa}),#{sid})")));
+        let rrwt = w.add(format!(
+            "( REPRESENTATION_RELATIONSHIP('','',#{part_rep},#{root_rep}) REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#{xform}) SHAPE_REPRESENTATION_RELATIONSHIP() )"
+        ));
+        let occ_id = step_string(&format!("{}", gi + 1));
+        let nauo = w.add(format!(
+            "NEXT_ASSEMBLY_USAGE_OCCURRENCE('{occ_id}','{gname}','',#{root_pd},#{pd},$)"
+        ));
+        let pds_place = w.add(format!(
+            "PRODUCT_DEFINITION_SHAPE('Placement','Placement of an item',#{nauo})"
+        ));
+        let _cdsr = w.add(format!(
+            "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#{rrwt},#{pds_place})"
+        ));
+        let _prpc = w.add(format!("PRODUCT_RELATED_PRODUCT_CATEGORY('part',$,(#{product}))"));
+        for (solid, sid) in group.solids.iter().zip(solid_ids.iter()) {
+            let rgb = w.add(format!(
+                "COLOUR_RGB('',{},{},{})",
+                real(solid.color[0] as f64 / 255.0),
+                real(solid.color[1] as f64 / 255.0),
+                real(solid.color[2] as f64 / 255.0)
+            ));
+            let fasc = w.add(format!("FILL_AREA_STYLE_COLOUR('',#{rgb})"));
+            let fas = w.add(format!("FILL_AREA_STYLE('',(#{fasc}))"));
+            let ssfa = w.add(format!("SURFACE_STYLE_FILL_AREA(#{fas})"));
+            let sss = w.add(format!("SURFACE_SIDE_STYLE('',(#{ssfa}))"));
+            let ssu = w.add(format!("SURFACE_STYLE_USAGE(.BOTH.,#{sss})"));
+            let psa = w.add(format!("PRESENTATION_STYLE_ASSIGNMENT((#{ssu}))"));
+            styled.push(w.add(format!("STYLED_ITEM('color',(#{psa}),#{sid})")));
+        }
     }
     if !styled.is_empty() {
         let list = styled.iter().map(|id| format!("#{id}")).collect::<Vec<_>>().join(",");
@@ -1000,7 +1097,7 @@ pub fn board_step(
     let step = finish_step(&project.name, w);
     StepExport {
         step,
-        solids: solids.len(),
+        solids: total_solids,
         components,
         warnings,
     }
@@ -1845,6 +1942,206 @@ pub struct StepMesh {
     pub warnings: Vec<String>,
 }
 
+/// Rigid affine transform `p' = m * p + t` (3x3 row-major matrix).
+#[derive(Debug, Clone, Copy)]
+struct Xform {
+    m: [[f64; 3]; 3],
+    t: [f64; 3],
+}
+
+impl Xform {
+    fn identity() -> Self {
+        Self {
+            m: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            t: [0.0; 3],
+        }
+    }
+    fn apply(&self, p: [f64; 3]) -> [f64; 3] {
+        [
+            self.m[0][0] * p[0] + self.m[0][1] * p[1] + self.m[0][2] * p[2] + self.t[0],
+            self.m[1][0] * p[0] + self.m[1][1] * p[1] + self.m[1][2] * p[2] + self.t[1],
+            self.m[2][0] * p[0] + self.m[2][1] * p[1] + self.m[2][2] * p[2] + self.t[2],
+        ]
+    }
+    /// `self` applied after `inner` (`(self o inner)(p) = self.apply(inner.apply(p))`).
+    fn after(&self, inner: &Xform) -> Xform {
+        let mut m = [[0.0; 3]; 3];
+        for i in 0..3 {
+            for j in 0..3 {
+                m[i][j] = self.m[i][0] * inner.m[0][j]
+                    + self.m[i][1] * inner.m[1][j]
+                    + self.m[i][2] * inner.m[2][j];
+            }
+        }
+        let t = self.apply(inner.t);
+        Xform { m, t }
+    }
+    /// Frame `a` (source, part-local) to frame `b` (target, parent assembly):
+    /// `p' = b.origin + R_b * R_a^T * (p - a.origin)`.
+    fn from_axes(a: &Ax, b: &Ax) -> Xform {
+        let basis = |ax: &Ax| -> [[f64; 3]; 3] {
+            let y = cross3(ax.axis, ax.x);
+            [ax.x, y, ax.axis]
+        };
+        let ab = basis(a);
+        let bb = basis(b);
+        let mut m = [[0.0; 3]; 3];
+        for k in 0..3 {
+            for l in 0..3 {
+                let mut s = 0.0;
+                for j in 0..3 {
+                    s += bb[j][k] * ab[j][l];
+                }
+                m[k][l] = s;
+            }
+        }
+        let mut t = b.origin;
+        for j in 0..3 {
+            let d = dot3(ab[j], a.origin);
+            for k in 0..3 {
+                t[k] -= bb[j][k] * d;
+            }
+        }
+        Xform { m, t }
+    }
+}
+
+fn rep_world(
+    rep: usize,
+    rep_parent: &BTreeMap<usize, (usize, Xform)>,
+    memo: &mut BTreeMap<usize, Xform>,
+    depth: usize,
+) -> Xform {
+    if let Some(&x) = memo.get(&rep) {
+        return x;
+    }
+    if depth > 32 {
+        return Xform::identity();
+    }
+    let x = match rep_parent.get(&rep) {
+        Some((parent, local)) => rep_world(*parent, rep_parent, memo, depth + 1).after(local),
+        None => Xform::identity(),
+    };
+    memo.insert(rep, x);
+    x
+}
+
+/// Build the world transform for every `ADVANCED_FACE` from the STEP assembly
+/// graph: `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION` ->
+/// `( REPRESENTATION_RELATIONSHIP(child_rep, parent_rep)
+///    REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#item_defined_transformation) ... )`
+/// with `ITEM_DEFINED_TRANSFORMATION(local_axis, world_axis)`. Flat files without
+/// assembly relations map every face to the identity transform.
+fn assembly_face_transforms(ents: &EntMap) -> BTreeMap<usize, Xform> {
+    let mut rep_parent: BTreeMap<usize, (usize, Xform)> = BTreeMap::new();
+    for (_, (kind, args)) in ents {
+        if kind != "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION" {
+            continue;
+        }
+        let (Some(rr_id), Some(_)) = (args.first().and_then(vref), args.get(1).and_then(vref)) else {
+            continue;
+        };
+        let Some((_, rr_items)) = ents.get(&rr_id) else { continue };
+        let mut child: Option<usize> = None;
+        let mut parent: Option<usize> = None;
+        let mut xf = Xform::identity();
+        for item in rr_items {
+            let Val::Typed(tk, targs) = item else { continue };
+            match tk.as_str() {
+                "REPRESENTATION_RELATIONSHIP" => {
+                    child = targs.get(2).and_then(vref);
+                    parent = targs.get(3).and_then(vref);
+                }
+                "REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION" => {
+                    if let Some(tid) = targs.first().and_then(vref) {
+                        if let Some((xkind, xargs)) = ents.get(&tid) {
+                            if xkind == "ITEM_DEFINED_TRANSFORMATION" {
+                                let a_id = xargs.get(2).and_then(vref);
+                                let b_id = xargs.get(3).and_then(vref);
+                                if let (Some(a), Some(b)) = (
+                                    a_id.and_then(|i| step_axis(ents, i)),
+                                    b_id.and_then(|i| step_axis(ents, i)),
+                                ) {
+                                    xf = Xform::from_axes(&a, &b);
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let (Some(c), Some(p)) = (child, parent) {
+            rep_parent.insert(c, (p, xf));
+        }
+    }
+    let mut memo: BTreeMap<usize, Xform> = BTreeMap::new();
+    let mut solid_xf: BTreeMap<usize, Xform> = BTreeMap::new();
+    for (rep_id, (kind, args)) in ents {
+        if kind != "ADVANCED_BREP_SHAPE_REPRESENTATION"
+            && kind != "SHAPE_REPRESENTATION"
+            && kind != "MANIFOLD_SURFACE_SHAPE_REPRESENTATION"
+        {
+            continue;
+        }
+        let Some(items) = args.get(1).and_then(vlist) else { continue };
+        let world = rep_world(*rep_id, &rep_parent, &mut memo, 0);
+        for it in items {
+            let Some(item_id) = vref(it) else { continue };
+            if let Some((ik, _)) = ents.get(&item_id) {
+                if ik == "MANIFOLD_SOLID_BREP" || ik == "SHELL_BASED_SURFACE_MODEL" {
+                    solid_xf.insert(item_id, world);
+                }
+            }
+        }
+    }
+    let mut face_xf: BTreeMap<usize, Xform> = BTreeMap::new();
+    for (sid, (kind, args)) in ents {
+        if kind != "MANIFOLD_SOLID_BREP" && kind != "SHELL_BASED_SURFACE_MODEL" {
+            continue;
+        }
+        let xf = solid_xf.get(sid).copied().unwrap_or_else(Xform::identity);
+        let add_shell = |shell_id: usize, face_xf: &mut BTreeMap<usize, Xform>| {
+            if let Some((sk, sargs)) = ents.get(&shell_id) {
+                if sk == "CLOSED_SHELL" || sk == "OPEN_SHELL" {
+                    if let Some(flist) = sargs.get(1).and_then(vlist) {
+                        for f in flist {
+                            if let Some(fid) = vref(f) {
+                                face_xf.insert(fid, xf);
+                            }
+                        }
+                    }
+                }
+            }
+        };
+        if kind == "MANIFOLD_SOLID_BREP" {
+            if let Some(shell_id) = args.get(1).and_then(vref) {
+                add_shell(shell_id, &mut face_xf);
+            }
+        } else if let Some(shells) = args.get(1).and_then(vlist) {
+            for sh in shells {
+                if let Some(sid2) = vref(sh) {
+                    add_shell(sid2, &mut face_xf);
+                }
+            }
+        }
+    }
+    face_xf
+}
+
+fn push_tri_xf(mesh: &mut StepMesh, tri: [[f64; 3]; 3], flip: bool, xf: &Xform) {
+    let mut t = tri;
+    if flip {
+        t.swap(1, 2);
+    }
+    let t = t.map(|p| xf.apply(p));
+    mesh.triangles.push([
+        [t[0][0] as f32, t[0][1] as f32, t[0][2] as f32],
+        [t[1][0] as f32, t[1][1] as f32, t[1][2] as f32],
+        [t[2][0] as f32, t[2][1] as f32, t[2][2] as f32],
+    ]);
+}
+
 /// Parse a STEP Part 21 file and tessellate its planar (`PLANE`) and cylindrical
 /// (`CYLINDRICAL_SURFACE`) B-rep faces into triangles (millimetres).
 pub fn parse_step_mesh(text: &str) -> Result<StepMesh, String> {
@@ -1863,22 +2160,16 @@ pub fn parse_step_mesh(text: &str) -> Result<StepMesh, String> {
     }
     let mut skipped_types: BTreeMap<String, usize> = BTreeMap::new();
     let mut skipped_invalid = 0usize;
-    let push_tri = |mesh: &mut StepMesh, tri: [[f64; 3]; 3], flip: bool| {
-        let mut t = tri;
-        if flip {
-            t.swap(1, 2);
-        }
-        mesh.triangles.push([
-            [t[0][0] as f32, t[0][1] as f32, t[0][2] as f32],
-            [t[1][0] as f32, t[1][1] as f32, t[1][2] as f32],
-            [t[2][0] as f32, t[2][1] as f32, t[2][2] as f32],
-        ]);
-    };
+    let face_xforms = assembly_face_transforms(&ents);
 
-    for (_, (kind, args)) in &ents {
+    for (fid, (kind, args)) in &ents {
         if kind != "ADVANCED_FACE" {
             continue;
         }
+        let face_xf = face_xforms
+            .get(fid)
+            .copied()
+            .unwrap_or_else(Xform::identity);
         let Some(bounds) = args.get(1).and_then(vlist) else {
             skipped_invalid += 1;
             continue;
@@ -1970,7 +2261,7 @@ pub fn parse_step_mesh(text: &str) -> Result<StepMesh, String> {
                             ax.origin[2] + ax.x[2] * q[0] + y[2] * q[1],
                         ]
                     };
-                    push_tri(&mut mesh, [p3(t[0]), p3(t[1]), p3(t[2])], !same_sense);
+                    push_tri_xf(&mut mesh, [p3(t[0]), p3(t[1]), p3(t[2])], !same_sense, &face_xf);
                 }
                 mesh.faces += 1;
             }
@@ -2070,8 +2361,8 @@ pub fn parse_step_mesh(text: &str) -> Result<StepMesh, String> {
                     let p01 = pt(a1, tmin);
                     let p10 = pt(a0, tmax);
                     let p11 = pt(a1, tmax);
-                    push_tri(&mut mesh, [p00, p01, p11], !same_sense);
-                    push_tri(&mut mesh, [p00, p11, p10], !same_sense);
+                    push_tri_xf(&mut mesh, [p00, p01, p11], !same_sense, &face_xf);
+                    push_tri_xf(&mut mesh, [p00, p11, p10], !same_sense, &face_xf);
                 }
                 mesh.faces += 1;
                 mesh.cylinders += 1;
