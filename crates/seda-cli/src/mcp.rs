@@ -444,7 +444,8 @@ fn tools() -> Value {
                 "board_only": {"type": "boolean", "description": "STEP: only the board substrate (skip components)"},
                 "fuse_shapes": {"type": "boolean", "description": "STEP: fuse overlapping component sub-parts with CSG boolean union"},
                 "timestamp": {"type": "string", "description": "STEP: fixed header timestamp (e.g. 2026-01-02T03:04:05); default current UTC"},
-                "copper": {"type": "boolean", "description": "STEP: export outer-layer copper (pads, tracks, via barrels) as a Copper product"}
+                "copper": {"type": "boolean", "description": "STEP: export outer-layer copper (pads, tracks, via barrels) as a Copper product"},
+                "silkscreen": {"type": "boolean", "description": "STEP: export silkscreen references and board texts as a Silkscreen surface product"}
             }), &[])
         },
         {
@@ -1254,6 +1255,7 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                         fuse_shapes: bool_arg(args, "fuse_shapes").unwrap_or(false),
                         timestamp: str_arg(args, "timestamp"),
                         include_copper: bool_arg(args, "copper").unwrap_or(false),
+                        include_silkscreen: bool_arg(args, "silkscreen").unwrap_or(false),
                     };
                     board_step_with_options(&ctx.project, &lib, Some(ctx.dir.as_path()), &opts)
                         .step

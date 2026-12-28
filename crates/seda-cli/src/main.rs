@@ -537,6 +537,9 @@ enum BoardCmd {
         /// Export outer-layer copper (pads, tracks, via barrels) as a `Copper` product.
         #[arg(long)]
         copper: bool,
+        /// Export silkscreen references / board texts as a `Silkscreen` surface product.
+        #[arg(long)]
+        silkscreen: bool,
     },
 }
 
@@ -2131,12 +2134,14 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             fuse_shapes,
             timestamp,
             copper,
+            silkscreen,
         } => {
             let opts = StepOptions {
                 board_only,
                 fuse_shapes,
                 timestamp: timestamp.clone(),
                 include_copper: copper,
+                include_silkscreen: silkscreen,
             };
             let report = board_step_with_options(&ctx.project, &library, Some(ctx.dir.as_path()), &opts);
             write_bytes_file(&out, report.step.as_bytes())?;
@@ -2150,6 +2155,7 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
                 "components": report.components,
                 "fuse_shapes": fuse_shapes,
                 "copper": copper,
+                "silkscreen": silkscreen,
                 "warnings": report.warnings,
             }))?;
             return Ok(0);

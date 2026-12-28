@@ -1923,3 +1923,30 @@
 - **Known limitations:** zones, inner copper layers, silkscreen, solder mask, 3D text and
   keepout cutouts are not exported; pads are solid without drill holes; THT pad barrels not
   modeled; one solid per pad/track segment/via (large files on big boards).
+
+
+## 2026-12-28 ? Build 51 (v0.1.51): STEP silkscreen / board text export (`--silkscreen`)
+
+- **Version:** `0.1.51` (build 51).
+- **Summary:**
+  - `image::glyph` exposed crate-internally; `text_faces` turns text into flat quad faces
+    (5x7 bitmap font, horizontal runs of lit pixels merged per row, optional X mirror and
+    rotation, CCW for top / reversed for bottom).
+  - `silkscreen_faces(project)`: footprint reference labels for `silk_ref` footprints
+    (1 mm high, centered at `(fp.x, fp.y - 0.3)` like the 2D SVG; bottom-side footprints
+    mirrored on the bottom), board texts (`F.*` top at z = 0.01, `B.*` bottom at
+    z = -board_thickness - 0.01, rotated, `size_mm`).
+  - `StepOptions.include_silkscreen`: appends a `Silkscreen` child product
+    (`GroupKind::Surface` -> `SHELL_BASED_SURFACE_MODEL` + `OPEN_SHELL` in a
+    `MANIFOLD_SURFACE_SHAPE_REPRESENTATION`, world coordinates).
+  - CLI `board step --silkscreen` (JSON `"silkscreen": true`); MCP `seda_render` target
+    `step` accepts `silkscreen`.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-export/src/step.rs`, `crates/seda-export/src/image.rs`,
+  `crates/seda-export/tests/export.rs`, `crates/seda-cli/src/main.rs`,
+  `crates/seda-cli/src/mcp.rs`, `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 107 tests pass (new silkscreen export test; CLI/MCP extended).
+- **Known limitations:** flat zero-thickness quads (no ink thickness), bitmap font only
+  (non-ASCII skipped), horizontal reference labels at fixed SVG-style anchor, solder mask and
+  keepout stay non-geometric.

@@ -971,6 +971,8 @@ pub struct StepOptions {
     pub timestamp: Option<String>,
     /// Export outer-layer copper (pads, tracks, via barrels) as a `Copper` product.
     pub include_copper: bool,
+    /// Export silkscreen references / board texts as flat faces in a `Silkscreen` product.
+    pub include_silkscreen: bool,
 }
 
 pub fn board_step(
@@ -1163,6 +1165,17 @@ pub fn board_step_with_options(
                 name: gname,
                 placement: None,
                 kind: GroupKind::Solids(copper),
+            });
+        }
+    }
+    if opts.include_silkscreen {
+        let silk = silkscreen_faces(project);
+        if !silk.is_empty() {
+            let gname = unique_name(&mut used_names, "Silkscreen");
+            groups.push(ProductGroup {
+                name: gname,
+                placement: None,
+                kind: GroupKind::Surface(silk),
             });
         }
     }
@@ -1520,6 +1533,120 @@ fn copper_solids(project: &Project, library: &Library) -> Vec<BrepSolid> {
         }
     }
     out
+}
+
+// ---------------------------------------------------------------------------
+// Optional silkscreen geometry (footprint references and board texts, 5x7 font)
+// ---------------------------------------------------------------------------
+
+fn text_faces(
+    text: &str,
+    origin: Point2,
+    size_mm: f64,
+    rot_deg: f64,
+    mirror_x: bool,
+    top: bool,
+    z: f64,
+) -> Vec<Face> {
+    let cell = (size_mm / 7.0).max(0.05);
+    let mut faces = Vec::new();
+    for (ci, ch) in text.chars().enumerate() {
+        let Some(rows) = crate::image::glyph(ch) else { continue };
+        for (ry, row) in rows.iter().enumerate() {
+            let mut col = 0u8;
+            while col < 5 {
+                if row & (1 << (4 - col)) == 0 {
+                    col += 1;
+                    continue;
+                }
+                let start = col;
+                while col < 5 && (row & (1 << (4 - col))) != 0 {
+                    col += 1;
+                }
+                let end = col; // exclusive
+                let lx0 = (ci as f64 * 6.0 + start as f64) * cell;
+                let lx1 = (ci as f64 * 6.0 + end as f64) * cell;
+                let ly0 = ry as f64 * cell;
+                let ly1 = (ry as f64 + 1.0) * cell;
+                let mut pts = Vec::with_capacity(4);
+                for (lx, ly) in [(lx0, ly0), (lx1, ly0), (lx1, ly1), (lx0, ly1)] {
+                    let sx = if mirror_x { -lx } else { lx };
+                    let r = rotate_ccw(Point2::new(sx, ly), rot_deg);
+                    pts.push([origin.x + r.x, origin.y + r.y, z]);
+                }
+                if !top {
+                    // Bottom silk faces point downward (-Z).
+                    pts.reverse();
+                }
+                faces.push(Face {
+                    outer: pts,
+                    holes: Vec::new(),
+                });
+            }
+        }
+    }
+    faces
+}
+
+/// Flat silkscreen faces: footprint reference labels (`silk_ref`, top/bottom by
+/// footprint side) and board texts (`F.*` top, `B.*` bottom). Top ink sits at
+/// z = 0.01, bottom ink at z = -board_thickness - 0.01.
+fn silkscreen_faces(project: &Project) -> Vec<Face> {
+    let board = &project.board;
+    let bt = if board.thickness_mm.is_finite() && board.thickness_mm > 0.05 {
+        board.thickness_mm
+    } else {
+        1.6
+    };
+    let z_top = 0.01;
+    let z_bot = -bt - 0.01;
+    let mut faces: Vec<Face> = Vec::new();
+    for fp in &board.footprints {
+        if fp.board_only || !fp.silk_ref || fp.reference.trim().is_empty() {
+            continue;
+        }
+        let bottom = fp.side == Side::Bottom;
+        let size = 1.0_f64;
+        let cell = size / 7.0;
+        let total_w = (fp.reference.chars().count() as f64 * 6.0 * cell - cell).max(cell);
+        // Reference label centered at (fp.x, fp.y - 0.3) extending upward, like the 2D SVG.
+        let ox = if bottom {
+            fp.x + total_w / 2.0
+        } else {
+            fp.x - total_w / 2.0
+        };
+        let origin = Point2::new(ox, fp.y - 0.3 - size);
+        faces.extend(text_faces(
+            &fp.reference,
+            origin,
+            size,
+            0.0,
+            bottom,
+            !bottom,
+            if bottom { z_bot } else { z_top },
+        ));
+    }
+    for t in &board.texts {
+        if t.text.trim().is_empty() {
+            continue;
+        }
+        let bottom = t.layer.starts_with("B.");
+        let size = if t.size_mm.is_finite() && t.size_mm > 0.2 {
+            t.size_mm
+        } else {
+            1.0
+        };
+        faces.extend(text_faces(
+            &t.text,
+            Point2::new(t.x, t.y),
+            size,
+            t.rotation,
+            bottom,
+            !bottom,
+            if bottom { z_bot } else { z_top },
+        ));
+    }
+    faces
 }
 
 // ---------------------------------------------------------------------------

@@ -89,7 +89,7 @@ fn encode_png(width: u32, height: u32, rgb: &[u8]) -> Vec<u8> {
 // Shared 5x7 font for bitmap text
 // ---------------------------------------------------------------------------
 
-fn glyph(ch: char) -> Option<[u8; 7]> {
+pub(crate) fn glyph(ch: char) -> Option<[u8; 7]> {
     let c = ch.to_ascii_uppercase();
     let rows: [u8; 7] = match c {
         'A' => [0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],

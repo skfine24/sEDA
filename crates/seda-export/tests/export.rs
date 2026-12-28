@@ -1,4 +1,4 @@
-use seda_cad::{add_track, add_via, move_footprint, set_outline_rect, sync_board};
+use seda_cad::{add_board_text, add_track, add_via, move_footprint, set_outline_rect, sync_board};
 use seda_core::{LabelKind, NetLabel, Point2, Project, SchSymbol};
 use seda_export::{
     board_png_2d, board_png_3d, board_png_3d_with_base, board_step, board_step_with_options,
@@ -1063,4 +1063,60 @@ fn step_copper_export_emits_tracks_pads_and_via_tube() {
     // Bottom copper extends 0.035 mm below the substrate (-1.635); the top of the
     // mesh is still the C1 chip body (0.8), copper top solids were checked above.
     assert!((bb[2] + 1.635).abs() < 0.005 && (bb[5] - 0.8).abs() < 0.01, "mesh z bbox {:?}", &bb[2..]);
+}
+
+
+#[test]
+fn step_silkscreen_exports_refs_and_texts() {
+    let (lib, mut project) = fixture();
+    add_board_text(&mut project, "TOP", 5.0, 5.0, None, Some(1.0)).unwrap();
+    add_board_text(&mut project, "BOT", 50.0, 30.0, Some("B.SilkS"), Some(1.0)).unwrap();
+    let plain = board_step(&project, &lib, None, false);
+    assert!(!plain.step.contains("PRODUCT('Silkscreen'"));
+
+    let opts = StepOptions {
+        include_silkscreen: true,
+        ..Default::default()
+    };
+    let out = board_step_with_options(&project, &lib, None, &opts);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert_eq!(out.solids, 7, "silkscreen adds no solids");
+    assert_eq!(out.surfaces, 1, "one open Silkscreen surface model");
+    assert!(out.step.contains("PRODUCT('Silkscreen'"));
+    assert!(out.step.contains("SHELL_BASED_SURFACE_MODEL('Silkscreen',"));
+    assert!(out.step.contains("OPEN_SHELL("));
+    let (_, solids, missing) = validate_step(&out.step);
+    assert!(missing.is_empty());
+    assert_eq!(solids.len(), 7);
+    assert!(solids.iter().all(|s| s.bad_edges == 0));
+
+    let mesh = parse_step_mesh(&out.step).expect("parse silkscreen STEP");
+    assert_eq!(mesh.solids, 7);
+    assert_eq!(mesh.skipped_faces, 0, "warnings: {:?}", mesh.warnings);
+    assert!(mesh.faces > 78, "silk faces added: {}", mesh.faces);
+    let mut top_silk = 0usize;
+    let mut bot_silk = 0usize;
+    let mut r1_label = 0usize;
+    let mut top_text = 0usize;
+    for t in &mesh.triangles {
+        let zs = [t[0][2] as f64, t[1][2] as f64, t[2][2] as f64];
+        let cx = (t[0][0] + t[1][0] + t[2][0]) as f64 / 3.0;
+        let cy = (t[0][1] + t[1][1] + t[2][1]) as f64 / 3.0;
+        if zs.iter().all(|z| (z - 0.01).abs() < 1e-4) {
+            top_silk += 1;
+            if cx > 9.0 && cx < 11.0 && cy > 8.5 && cy < 10.0 {
+                r1_label += 1;
+            }
+            if cx > 5.0 && cx < 6.2 && cy > 5.0 && cy < 6.1 {
+                top_text += 1;
+            }
+        }
+        if zs.iter().all(|z| (z + 1.61).abs() < 1e-3) {
+            bot_silk += 1;
+        }
+    }
+    assert!(top_silk > 30, "top silkscreen triangles: {top_silk}");
+    assert!(bot_silk > 20, "bottom silkscreen triangles: {bot_silk}");
+    assert!(r1_label >= 6, "R1 reference label triangles above R1: {r1_label}");
+    assert!(top_text >= 6, "TOP board text triangles: {top_text}");
 }
