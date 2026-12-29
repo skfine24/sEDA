@@ -2089,3 +2089,32 @@
   `board step --fuse-shapes --copper --silkscreen --drill-holes` (4 solids, 1 surface) ->
   `step-import` (284 triangles, 0 skipped), plus `examples/blinky` info (7 footprints, 4 nets).
 - **Note:** `dist/` is gitignored; distribution artifacts are generated locally.
+
+
+## 2026-12-29 ? Build 57 (v0.1.57): double-click / no-argument editor launcher
+
+- **Version:** `0.1.57` (build 57).
+- **Summary:**
+  - `Cli.command` is now `Option<Commands>`; no subcommand dispatches to `cmd_launcher`.
+  - `cmd_launcher(project_path)`: uses the project in `--project`/cwd when loadable, else
+    opens or creates (2 layers, 60x40 mm, name `demo`) a default project at
+    `SEDA_HOME/demo` or `~/sEDA/demo` (`USERPROFILE`/`HOME`, temp fallback).
+  - Port handling: scans base port..base+32 (default 8765, override `SEDA_LAUNCH_PORT`) for
+    an existing sEDA server via `GET /api/health` -> opens the browser at that URL and exits
+    0 with `existing: true`; otherwise binds the first free port and runs `serve::cmd_serve`
+    (browser opened unless `SEDA_LAUNCH_NO_OPEN` is set). `serve::open_browser` made
+    `pub(crate)`.
+  - `main()`: when invoked with no arguments and dispatch fails, prints
+    `Press Enter to close this window...` and waits for a line so Explorer double-click
+    error messages stay visible.
+  - Extracted `new_project_ctx` shared by `seda new` and the launcher.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cli/src/main.rs`, `crates/seda-cli/src/serve.rs`,
+  `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 114 tests pass (new launcher integration test).
+  - Manual: default demo creation + serving on first free port, second-launch reuse
+    (`existing: true`), cwd project selection.
+- **Known limitations:** launcher is CLI-console based (console window stays open while the
+  server runs); default port range may skip 8765 when other local services occupy it (the
+  browser URL uses the actual port); macOS/Linux browser opening uses `open`/`xdg-open`.

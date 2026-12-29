@@ -235,8 +235,19 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   solids/faces/cylinders/skipped-faces/bbox/names summary and optional ASCII STL or OBJ output.
   External footprint models may now be `.step`/`.stp` as well: the 3D PNG preview and STEP
   export read them through the same importer.
+- **Double-click launcher (build 57+)**: running `seda` with no subcommand (for example
+  double-clicking `seda.exe` in Explorer) starts the embedded Web editor instead of printing
+  usage. It uses the project in the current directory when one exists; otherwise it opens
+  (creating on first use) a default demo project at `%SEDA_HOME%\demo` (default
+  `~/sEDA/demo`, 2 layers, 60 x 40 mm) and opens the default browser. The launcher scans
+  ports 8765..8796 for an already running sEDA editor and just opens the browser at that URL
+  (printing `existing: true`), otherwise binds the first free port in that range (other local
+  services may occupy 8765). A double-clicked console window stays open while the server
+  runs, and on a launcher error prints `Press Enter to close this window...` so the message
+  does not vanish. `SEDA_LAUNCH_PORT` overrides the base port and `SEDA_LAUNCH_NO_OPEN`
+  suppresses opening the browser (automation/tests).
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.56`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.57`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -1097,8 +1108,8 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) (v0.1.56, build 56)
-cargo test --workspace       # 113 tests
+cargo build --release        # target/release/seda(.exe) (v0.1.57, build 57)
+cargo test --workspace       # 114 tests
 ```
 
 - **Release distribution (`scripts/make_dist.ps1`)**: run
@@ -1111,7 +1122,7 @@ cargo test --workspace       # 113 tests
   the zip). `dist/` is gitignored.
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 56 = `0.1.56`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 57 = `0.1.57`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -1120,7 +1131,9 @@ cargo test --workspace       # 113 tests
 - Targets: Windows x64, macOS arm64/x64, Linux x64. CI matrix
   (`.github/workflows/ci.yml`) runs `cargo test --workspace` and `cargo build --release` on
   `windows-latest`, `macos-latest`, `ubuntu-latest`.
-- Environment overrides: `SEDA_HOME` (reported by `doctor`), `SPCB_BIN`, `KICAD_CLI`, `PATH`,
+- Environment overrides: `SEDA_HOME` (reported by `doctor`; also holds the launcher's
+  default `demo` project), `SEDA_LAUNCH_PORT` (launcher base port, default 8765),
+  `SEDA_LAUNCH_NO_OPEN` (launcher does not open the browser), `SPCB_BIN`, `KICAD_CLI`, `PATH`,
   and the AI assistant variables `SEDA_AI_BASE_URL`, `SEDA_AI_MODEL`, `SEDA_AI_PATH`,
   `SEDA_AI_API_KEY`, `SEDA_AI_TEMPERATURE`, `SEDA_AI_MAX_TOKENS`, `SEDA_AI_TIMEOUT_SECS`
   (key only reported as a boolean by `doctor`).
@@ -1146,6 +1159,16 @@ cargo test --workspace       # 113 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.57 (build 57) double-click / no-argument launcher validation:**
+  `cargo test --workspace` 114 tests pass (new `no_args_launcher_creates_demo_project_and_serves_editor`:
+  spawning `seda` with no arguments, `SEDA_HOME=<tmp>`, `SEDA_LAUNCH_PORT=<free port>` and
+  `SEDA_LAUNCH_NO_OPEN=1` creates `<SEDA_HOME>/demo/demo.seda.json` and serves `/api/health`
+  (`sEDA`) and `/api/state` (project `demo`); a second spawn with cwd inside an existing
+  `myproj` directory serves that project's state instead).
+  - Manual: first no-arg launch created `SEDA_HOME/demo`, served on 8766 (8765 was occupied
+    by another local service), `/api/state` returned the demo project; a second launch
+    printed `sEDA editor is already running: http://127.0.0.1:8766/` and exited 0 with
+    `{"existing": true}`; first launch stderr showed the launcher and editor URLs.
 - **v0.1.56 (build 56) ellipse and B-spline edge curve import validation:**
   `cargo test --workspace` 113 tests pass (2 new tests built on a synthetic single-edge
   planar face helper):

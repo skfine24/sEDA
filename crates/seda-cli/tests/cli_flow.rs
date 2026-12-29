@@ -2816,3 +2816,85 @@ fn lib_verify_cli_records_sourcing_and_clears_bom_warning() {
     assert!(!unverified_issue, "{:?}", bom["issues"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+
+#[test]
+fn no_args_launcher_creates_demo_project_and_serves_editor() {
+    let dir = temp_dir("launcher");
+    let cwd = dir.join("empty");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let home = dir.join("home");
+    let port = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let mut cmd = Command::new(BIN);
+    strip_ai_env(&mut cmd);
+    cmd.current_dir(&cwd)
+        .env("SEDA_HOME", &home)
+        .env("SEDA_LAUNCH_PORT", port.to_string())
+        .env("SEDA_LAUNCH_NO_OPEN", "1")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut child = cmd.spawn().expect("spawn seda launcher");
+    let mut healthy = false;
+    for _ in 0..100 {
+        std::thread::sleep(Duration::from_millis(100));
+        if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            let (st, body) = http_request(port, "GET", "/api/health", None);
+            if st == 200 && body.contains("sEDA") {
+                healthy = true;
+                break;
+            }
+        }
+    }
+    let (state_status, state_body) = if healthy {
+        http_request(port, "GET", "/api/state", None)
+    } else {
+        (0, String::new())
+    };
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(healthy, "no-argument launcher did not start the editor server");
+    assert_eq!(state_status, 200);
+    assert!(
+        state_body.contains("\"demo\""),
+        "launcher state sample: {}",
+        &state_body[..state_body.len().min(200)]
+    );
+    let native = home.join("demo").join("demo.seda.json");
+    assert!(native.is_file(), "default demo project created at SEDA_HOME/demo");
+
+    // Launcher inside an existing project directory opens that project instead of the demo.
+    let proj = dir.join("myproj");
+    let (code, _, err) = run(None, &["new", proj.to_str().unwrap(), "--name", "myproj"]);
+    assert_eq!(code, 0, "{err}");
+    let port2 = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let mut cmd2 = Command::new(BIN);
+    strip_ai_env(&mut cmd2);
+    cmd2.current_dir(&proj)
+        .env("SEDA_HOME", &home)
+        .env("SEDA_LAUNCH_PORT", port2.to_string())
+        .env("SEDA_LAUNCH_NO_OPEN", "1")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut child2 = cmd2.spawn().expect("spawn seda launcher in project");
+    let mut healthy2 = false;
+    for _ in 0..100 {
+        std::thread::sleep(Duration::from_millis(100));
+        if std::net::TcpStream::connect(("127.0.0.1", port2)).is_ok() {
+            let (st, body) = http_request(port2, "GET", "/api/state", None);
+            if st == 200 && body.contains("myproj") {
+                healthy2 = true;
+                break;
+            }
+        }
+    }
+    let _ = child2.kill();
+    let _ = child2.wait();
+    assert!(healthy2, "launcher did not serve the project in the current directory");
+    let _ = std::fs::remove_dir_all(&dir);
+}

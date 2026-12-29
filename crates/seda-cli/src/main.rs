@@ -44,7 +44,9 @@ use seda_skills::{
     load_index, load_skill_file, merged_pcb, remove_skill,
 };
 
-use project::{load_library, load_project, safe_stem, save_if_enabled, save_project, ProjectCtx};
+use project::{
+    load_library, load_project, safe_stem, save_if_enabled, save_project, ProjectCtx, SaveReport,
+};
 
 #[derive(Parser)]
 #[command(
@@ -59,8 +61,10 @@ struct Cli {
     /// Mutating commands do not auto-save when set (use `seda save` later).
     #[arg(long, global = true)]
     no_save: bool,
+    /// Omit the subcommand to launch the Web editor for the current project (or a default
+    /// demo project under SEDA_HOME / ~/sEDA/demo) and open the default browser.
     #[command(subcommand)]
-    command: Commands,
+    command: Option<Commands>,
 }
 
 #[derive(Subcommand)]
@@ -807,11 +811,18 @@ struct ServeArgs {
 }
 
 fn main() -> ExitCode {
+    let no_args = std::env::args_os().len() <= 1;
     let cli = Cli::parse();
     match dispatch(cli) {
         Ok(code) => ExitCode::from(code.clamp(0, 255) as u8),
         Err(e) => {
             eprintln!("error: {e}");
+            if no_args {
+                // Double-clicked from Explorer: keep the console window visible on failure.
+                eprintln!("Press Enter to close this window...");
+                let mut line = String::new();
+                let _ = std::io::stdin().read_line(&mut line);
+            }
             ExitCode::from(1)
         }
     }
@@ -834,7 +845,10 @@ fn print_json<T: serde::Serialize>(value: &T) -> Result<(), String> {
 }
 
 fn dispatch(cli: Cli) -> Result<i32, String> {
-    match cli.command {
+    let Some(command) = cli.command else {
+        return cmd_launcher(&cli.project);
+    };
+    match command {
         Commands::Doctor => cmd_doctor(&cli.project),
         Commands::New(a) => cmd_new(a),
         Commands::ImportKicad(a) => cmd_import_kicad(a),
@@ -1260,8 +1274,15 @@ fn cmd_doctor(project: &Path) -> Result<i32, String> {
     Ok(0)
 }
 
-fn cmd_new(args: NewArgs) -> Result<i32, String> {
-    let dir = &args.dir;
+/// Create a new project directory (native JSON + mirrors + derived outputs) and return its
+/// loaded context and save report. Used by `seda new` and the no-argument launcher.
+fn new_project_ctx(
+    dir: &Path,
+    name: Option<&str>,
+    layers: usize,
+    width: f64,
+    height: f64,
+) -> Result<(ProjectCtx, SaveReport), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     // reject if a project already exists
     if let Ok(entries) = std::fs::read_dir(dir) {
@@ -1276,7 +1297,7 @@ fn cmd_new(args: NewArgs) -> Result<i32, String> {
             }
         }
     }
-    let name = args.name.unwrap_or_else(|| {
+    let name = name.map(|s| s.to_string()).unwrap_or_else(|| {
         dir.file_name()
             .and_then(|s| s.to_str())
             .unwrap_or("project")
@@ -1286,8 +1307,8 @@ fn cmd_new(args: NewArgs) -> Result<i32, String> {
         return Err("project name must not be empty".into());
     }
     let mut project = Project::new(&name);
-    project.board.set_copper_count(args.layers)?;
-    set_outline_rect(&mut project, 0.0, 0.0, args.width, args.height)?;
+    project.board.set_copper_count(layers)?;
+    set_outline_rect(&mut project, 0.0, 0.0, width, height)?;
     project.notes.push("Created by sEDA".into());
     let stem = safe_stem(&name);
     let native_path = dir.join(format!("{stem}.seda.json"));
@@ -1299,6 +1320,17 @@ fn cmd_new(args: NewArgs) -> Result<i32, String> {
         project,
     };
     let report = save_project(&mut ctx)?;
+    Ok((ctx, report))
+}
+
+fn cmd_new(args: NewArgs) -> Result<i32, String> {
+    let (ctx, report) = new_project_ctx(
+        &args.dir,
+        args.name.as_deref(),
+        args.layers,
+        args.width,
+        args.height,
+    )?;
     print_json(&json!({
         "ok": true,
         "dir": ctx.dir,
@@ -1308,6 +1340,109 @@ fn cmd_new(args: NewArgs) -> Result<i32, String> {
         "save": report,
     }))?;
     Ok(0)
+}
+
+fn launcher_demo_dir() -> PathBuf {
+    if let Some(h) = std::env::var_os("SEDA_HOME") {
+        let p = PathBuf::from(h);
+        if !p.as_os_str().is_empty() {
+            return p.join("demo");
+        }
+    }
+    if let Some(profile) = std::env::var_os("USERPROFILE") {
+        let p = PathBuf::from(profile);
+        if !p.as_os_str().is_empty() {
+            return p.join("sEDA").join("demo");
+        }
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        let p = PathBuf::from(home);
+        if !p.as_os_str().is_empty() {
+            return p.join("sEDA").join("demo");
+        }
+    }
+    std::env::temp_dir().join("sEDA").join("demo")
+}
+
+fn seda_server_on_port(port: u16) -> bool {
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+    use std::time::Duration;
+    let Ok(mut s) = TcpStream::connect_timeout(
+        &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+        Duration::from_millis(300),
+    ) else {
+        return false;
+    };
+    let _ = s.set_read_timeout(Some(Duration::from_millis(400)));
+    let _ = s.set_write_timeout(Some(Duration::from_millis(400)));
+    let req = format!("GET /api/health HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+    if s.write_all(req.as_bytes()).is_err() {
+        return false;
+    }
+    let mut buf = String::new();
+    let _ = s.read_to_string(&mut buf);
+    buf.contains("sEDA") && buf.contains("\"ok\":true")
+}
+
+/// No-argument launcher (double-click in Explorer): start the embedded Web editor for the
+/// project in the current directory, or for a default demo project under `SEDA_HOME/demo`
+/// (or `~/sEDA/demo`), creating it on first use, and open the default browser. If an sEDA
+/// editor is already serving on the selected port, just open the browser at that URL.
+fn cmd_launcher(project_path: &Path) -> Result<i32, String> {
+    let ctx = match load_project(project_path) {
+        Ok(ctx) => ctx,
+        Err(_) => {
+            let dir = launcher_demo_dir();
+            match load_project(&dir) {
+                Ok(ctx) => ctx,
+                Err(_) => {
+                    if let Some(parent) = dir.parent() {
+                        std::fs::create_dir_all(parent)
+                            .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+                    }
+                    let (ctx, _report) = new_project_ctx(&dir, Some("demo"), 2, 60.0, 40.0)?;
+                    ctx
+                }
+            }
+        }
+    };
+    let host = "127.0.0.1";
+    // Automation/test switch: suppress opening the default browser.
+    let no_open = std::env::var_os("SEDA_LAUNCH_NO_OPEN").is_some();
+    let mut port: u16 = std::env::var("SEDA_LAUNCH_PORT")
+        .ok()
+        .and_then(|v| v.trim().parse::<u16>().ok())
+        .unwrap_or(8765);
+    let first_port = port;
+    // Reuse an sEDA editor already serving on any port in the launcher range (other local
+    // services may occupy the first ports).
+    let existing = (first_port..first_port.saturating_add(32)).find(|p| seda_server_on_port(*p));
+    if let Some(existing_port) = existing {
+        let url = format!("http://{host}:{existing_port}/");
+        eprintln!("sEDA editor is already running: {url} (project: {})", ctx.dir.display());
+        eprintln!("Close the existing editor console window to stop it.");
+        if !no_open {
+            serve::open_browser(&url);
+        }
+        print_json(&json!({"ok": true, "url": url, "project": ctx.dir, "existing": true}))?;
+        return Ok(0);
+    }
+    loop {
+        match std::net::TcpListener::bind((host, port)) {
+            Ok(l) => {
+                drop(l);
+                break;
+            }
+            Err(_) if port < first_port.saturating_add(32) => port = port.saturating_add(1),
+            Err(e) => return Err(format!("cannot bind {host}:{port}: {e}")),
+        }
+    }
+    eprintln!(
+        "sEDA launcher: opening Web editor for {} (close this console window to stop the server)",
+        ctx.dir.display()
+    );
+    serve::cmd_serve(ctx.dir, host.to_string(), port, no_open)
 }
 
 fn cmd_import_kicad(args: ImportKicadArgs) -> Result<i32, String> {

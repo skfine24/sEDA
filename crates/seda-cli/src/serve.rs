@@ -1141,7 +1141,7 @@ fn handle_client(mut stream: TcpStream, project_dir: &Path) {
     }
 }
 
-fn open_browser(url: &str) {
+pub(crate) fn open_browser(url: &str) {
     #[cfg(target_os = "windows")]
     {
         let _ = std::process::Command::new("cmd").args(["/C", "start", "", url]).spawn();
