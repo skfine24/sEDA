@@ -1221,10 +1221,10 @@ cargo test --workspace       # 118 tests
     `--lang=es-ES` detected as ko / es; `--lang=fr-FR` falls back to en. Kitchen-sink states
     (footprint selected, DRC on blinky, palette search in Korean, shortcuts modal, AI
     settings, schematic tab) screenshotted in ko/es/en and visually checked.
-  - Release package `dist/seda-0.1.59-win64.zip` (6,432,913 bytes): `seda.exe` 11,714,560
-    bytes SHA-256 `d618aa64...f2058a26` (console subsystem 3), `seda-gui.exe` 7,710,720
-    bytes SHA-256 `96fa384a...402d9551` (GUI subsystem 2); extracted zip 7/7
-    `SHA256SUMS.txt` entries match.
+  - Release package `dist/seda-0.1.59-win64.zip` (about 6.4 MB; zip SHA-256 in
+    `SHA256SUMS.txt`): `seda.exe` 11,714,560 bytes SHA-256 `d618aa64...f2058a26` (console
+    subsystem 3), `seda-gui.exe` 7,710,720 bytes SHA-256 `96fa384a...402d9551` (GUI
+    subsystem 2); extracted zip 7/7 `SHA256SUMS.txt` entries match.
   - Packaged `seda-gui.exe` launched under `PATH=System32` with an empty cwd: `/api/health`
     -> `0.1.59`, `/api/state` -> `demo`, window `TITLE=sEDA - demo` with a non-zero HWND, 40
     `msedgewebview2` processes, auto-close exit 0 after 12 s, `demo.seda.json` created. A

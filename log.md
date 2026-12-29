@@ -2240,8 +2240,9 @@
     screenshotted in ko/es/en and visually checked. Chrome `--lang=ko-KR` / `--lang=es-ES`
     auto-detected ko / es, `--lang=fr-FR` fell back to en.
   - Release: `cargo build --release` (seda.exe 11,714,560 bytes, seda-gui.exe 7,710,720 bytes,
-    both FileVersion 0.1.59); `dist/seda-0.1.59-win64.zip` (6,432,913 bytes), extracted zip 7/7
-    hashes match `SHA256SUMS.txt`; extracted `seda-gui.exe` under `PATH=System32` served the
+    both FileVersion 0.1.59); `dist/seda-0.1.59-win64.zip` (about 6.4 MB; zip hash in
+    `SHA256SUMS.txt`), extracted zip 7/7 hashes match; extracted `seda-gui.exe` under
+    `PATH=System32` served the
     demo (`/api/health` 0.1.59), created window `sEDA - demo`, exited 0 after auto-close, and a
     `PrintWindow` capture shows the Korean UI auto-detected from the Windows UI language.
 - **Known limitations:** raw engine diagnostic item strings (DRC failure details, ERC violation
