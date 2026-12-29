@@ -4,9 +4,17 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+name = "seda_cli"
+path = "src/lib.rs"
+
 [[bin]]
 name = "seda"
 path = "src/main.rs"
+
+[[bin]]
+name = "seda-gui"
+path = "src/gui.rs"
 
 [dependencies]
 clap.workspace = true
@@ -22,3 +30,11 @@ seda-gerber.workspace = true
 seda-skills.workspace = true
 seda-export.workspace = true
 ureq.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+tao = "0.38"
+wry = { version = "0.58", default-features = false }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

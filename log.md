@@ -2118,3 +2118,41 @@
 - **Known limitations:** launcher is CLI-console based (console window stays open while the
   server runs); default port range may skip 8765 when other local services occupy it (the
   browser URL uses the actual port); macOS/Linux browser opening uses `open`/`xdg-open`.
+
+
+## 2026-12-29 ? Build 58 (v0.1.58): native Windows window (`seda-gui.exe`, WebView2)
+
+- **Version:** `0.1.58` (build 58).
+- **Summary:**
+  - `crates/seda-cli` split into library (`src/lib.rs`, `seda_cli`) + bins `seda`
+    (`src/main.rs` -> `seda_cli::run_cli()`) and `seda-gui` (`src/gui.rs`).
+  - `serve::spawn_server(project_dir, host, port)` binds a listener and serves the editor on
+    a background thread (returns the URL); `cmd_serve` shares `serve_loop`; `open_browser`
+    made public.
+  - `resolve_launcher_project` extracted for both the CLI launcher and the GUI (cwd project
+    else `SEDA_HOME/demo` or `~/sEDA/demo` created on first use).
+  - `seda-gui.rs` (Windows only, `windows_subsystem = "windows"` in release): tao 0.38 +
+    wry 0.58 WebView2 window titled `sEDA - <project>`, 1440x900 (min 900x600), runtime icon
+    from `assets/seda_64.rgba`, external links to default browser, WebView2 data under
+    `%LOCALAPPDATA%\sEDA\WebView2`, message-box + default-browser fallback when window or
+    WebView2 creation fails, `SEDA_GUI_AUTO_CLOSE_MS` for automation. Non-Windows builds get
+    a stub binary; tao/wry/windows-sys/winresource are `cfg(windows)` dependencies.
+  - `build.rs` + `winresource`: embeds `assets/seda.ico`, `assets/seda.manifest`
+    (PerMonitorV2, longPathAware) and VERSIONINFO into the binaries; `scripts/make_icon.py`
+    generates the icon assets with Pillow.
+  - `scripts/make_dist.ps1` packages `seda-gui.exe` alongside `seda.exe` and documents the
+    native window app in RELEASE_NOTES.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `log.md`,
+  `crates/seda-cli/Cargo.toml`, `crates/seda-cli/build.rs` (new),
+  `crates/seda-cli/src/gui.rs` (new), `crates/seda-cli/src/lib.rs` (new, from main.rs),
+  `crates/seda-cli/src/main.rs`, `crates/seda-cli/src/serve.rs`,
+  `crates/seda-cli/assets/seda.ico` (new), `assets/seda_64.rgba` (new),
+  `assets/seda.ico`..., `scripts/make_icon.py` (new), `scripts/make_dist.ps1`,
+  `crates/seda-cli/tests/cli_flow.rs`.
+- **Validation:**
+  - `cargo test --workspace`: 115 tests pass (new Windows GUI smoke test).
+  - Manual: native window HWND/title verified, WebView2 processes present, screenshot shows
+    the editor inside the window, exit 0 after auto-close, PE FileVersion/Description
+    embedded, release package verified from zip.
+- **Known limitations:** native window is Windows-only; requires Microsoft Edge WebView2
+  Runtime (falls back to default browser); no tray icon / multiple tabs / native menu yet.

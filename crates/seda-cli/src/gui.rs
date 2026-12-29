@@ -1,0 +1,202 @@
+//! `seda-gui`: native Windows desktop window for the sEDA Web editor.
+//!
+//! Starts the embedded HTTP editor server in-process (background thread) and shows it
+//! inside a native Win32 window hosting Microsoft Edge WebView2 (via tao + wry). No
+//! console window is shown in release builds (Windows subsystem). Project selection
+//! matches the CLI launcher: the project in the current directory when present, else
+//! the default demo project under `SEDA_HOME/demo` (created on first use).
+//!
+//! If the window or WebView2 cannot be created (for example WebView2 Runtime missing),
+//! a native message box explains the problem and the editor is opened in the default
+//! browser instead.
+//!
+//! Environment switches:
+//! - `SEDA_LAUNCH_PORT`: base TCP port to probe (default 8765; next free port is used).
+//! - `SEDA_GUI_AUTO_CLOSE_MS`: close the window automatically after N ms (automation/tests).
+
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+#[cfg(not(windows))]
+fn main() {
+    eprintln!("seda-gui (native window) is available on Windows only; use `seda serve` or `seda` on this platform.");
+    std::process::exit(1);
+}
+
+#[cfg(windows)]
+fn main() {
+    std::process::exit(gui::run());
+}
+
+#[cfg(windows)]
+mod gui {
+    use std::path::PathBuf;
+
+    use tao::dpi::LogicalSize;
+    use tao::event::{Event, WindowEvent};
+    use tao::event_loop::{ControlFlow, EventLoop};
+    use tao::window::{Icon, WindowBuilder};
+    use wry::{WebContext, WebViewBuilder};
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn message_box(msg: &str, error: bool) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            MessageBoxW, MB_ICONERROR, MB_ICONINFORMATION, MB_OK,
+        };
+        let flags = MB_OK | if error { MB_ICONERROR } else { MB_ICONINFORMATION };
+        let msg_w = wide(msg);
+        let cap_w = wide("sEDA");
+        unsafe {
+            MessageBoxW(std::ptr::null_mut(), msg_w.as_ptr(), cap_w.as_ptr(), flags);
+        }
+    }
+
+    fn pick_port(start: u16) -> u16 {
+        for p in start..start.saturating_add(32) {
+            if std::net::TcpListener::bind(("127.0.0.1", p)).is_ok() {
+                return p;
+            }
+        }
+        0
+    }
+
+    fn webview_data_dir() -> PathBuf {
+        let base = if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            PathBuf::from(local).join("sEDA").join("WebView2")
+        } else if let Some(home) = std::env::var_os("SEDA_HOME") {
+            PathBuf::from(home).join("webview2")
+        } else {
+            std::env::temp_dir().join("sEDA-webview2")
+        };
+        let _ = std::fs::create_dir_all(&base);
+        base
+    }
+
+    fn env_u64(name: &str) -> Option<u64> {
+        std::env::var(name).ok().and_then(|v| v.trim().parse::<u64>().ok())
+    }
+
+    /// Fallback when the native window / WebView2 cannot be created: explain with a
+    /// native message box and open the editor in the default browser. Keeps serving
+    /// until killed (or exits after SEDA_GUI_AUTO_CLOSE_MS for automation).
+    fn fallback_browser(url: &str, msg: &str) -> i32 {
+        message_box(msg, true);
+        seda_cli::serve::open_browser(url);
+        if let Some(ms) = env_u64("SEDA_GUI_AUTO_CLOSE_MS") {
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+            return 0;
+        }
+        loop {
+            std::thread::park();
+        }
+    }
+
+    pub fn run() -> i32 {
+        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let project_dir = match seda_cli::resolve_launcher_project(&cwd) {
+            Ok(d) => d,
+            Err(e) => {
+                message_box(&format!("sEDA could not open a project:\n\n{e}"), true);
+                return 1;
+            }
+        };
+        let name = seda_cli::project::load_project(&project_dir)
+            .map(|c| c.project.name)
+            .unwrap_or_else(|_| "project".to_string());
+        let base_port: u16 = std::env::var("SEDA_LAUNCH_PORT")
+            .ok()
+            .and_then(|v| v.trim().parse::<u16>().ok())
+            .unwrap_or(8765);
+        let port = pick_port(base_port);
+        let url = match seda_cli::serve::spawn_server(&project_dir, "127.0.0.1", port) {
+            Ok(u) => u,
+            Err(e) => {
+                message_box(&format!("sEDA could not start the editor server:\n\n{e}"), true);
+                return 1;
+            }
+        };
+
+        let event_loop: EventLoop<()> = EventLoop::new();
+        let icon = Icon::from_rgba(include_bytes!("../assets/seda_64.rgba").to_vec(), 64, 64).ok();
+        let window = match WindowBuilder::new()
+            .with_title(format!("sEDA - {name}"))
+            .with_inner_size(LogicalSize::new(1440.0, 900.0))
+            .with_min_inner_size(LogicalSize::new(900.0, 600.0))
+            .with_window_icon(icon)
+            .build(&event_loop)
+        {
+            Ok(w) => w,
+            Err(e) => {
+                return fallback_browser(
+                    &url,
+                    &format!(
+                        "sEDA could not create the application window:\n\n{e}\n\n\
+                         The Web editor has been opened in your default browser instead."
+                    ),
+                );
+            }
+        };
+
+        let mut web_context = WebContext::new(Some(webview_data_dir()));
+        let builder = WebViewBuilder::new_with_web_context(&mut web_context)
+            .with_url(&url)
+            .with_navigation_handler(|target: String| {
+                let allowed = target.starts_with("http://127.0.0.1")
+                    || target.starts_with("http://localhost")
+                    || target.starts_with("about:")
+                    || target.starts_with("data:")
+                    || target.starts_with("blob:");
+                if allowed {
+                    true
+                } else if target.starts_with("http://") || target.starts_with("https://") {
+                    // External links open in the default browser.
+                    seda_cli::serve::open_browser(&target);
+                    false
+                } else {
+                    true
+                }
+            });
+        let builder = builder.with_devtools(cfg!(debug_assertions));
+        let webview = match builder.build(&window) {
+            Ok(w) => w,
+            Err(e) => {
+                return fallback_browser(
+                    &url,
+                    &format!(
+                        "sEDA could not create the embedded WebView2 view:\n\n{e}\n\n\
+                         Microsoft Edge WebView2 Runtime is required for the native window \
+                         (preinstalled on Windows 10/11).\n\
+                         The Web editor has been opened in your default browser instead."
+                    ),
+                );
+            }
+        };
+
+        if let Some(ms) = env_u64("SEDA_GUI_AUTO_CLOSE_MS") {
+            let proxy = event_loop.create_proxy();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(ms));
+                let _ = proxy.send_event(());
+            });
+        }
+
+        event_loop.run(move |event, _, control_flow| {
+            *control_flow = ControlFlow::Wait;
+            match event {
+                Event::WindowEvent {
+                    event: WindowEvent::CloseRequested,
+                    ..
+                } => {
+                    *control_flow = ControlFlow::Exit;
+                }
+                Event::UserEvent(()) => {
+                    *control_flow = ControlFlow::Exit;
+                }
+                _ => {}
+            }
+            let _ = (&webview, &web_context);
+        });
+    }
+}

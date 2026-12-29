@@ -1141,7 +1141,7 @@ fn handle_client(mut stream: TcpStream, project_dir: &Path) {
     }
 }
 
-pub(crate) fn open_browser(url: &str) {
+pub fn open_browser(url: &str) {
     #[cfg(target_os = "windows")]
     {
         let _ = std::process::Command::new("cmd").args(["/C", "start", "", url]).spawn();
@@ -1154,6 +1154,34 @@ pub(crate) fn open_browser(url: &str) {
     {
         let _ = std::process::Command::new("xdg-open").arg(url).spawn();
     }
+}
+
+/// Accept connections forever, one thread per connection so long AI requests do not block
+/// editor refreshes.
+fn serve_loop(listener: TcpListener, project_dir: PathBuf) {
+    for incoming in listener.incoming() {
+        match incoming {
+            Ok(stream) => {
+                let dir = project_dir.clone();
+                std::thread::spawn(move || handle_client(stream, &dir));
+            }
+            Err(e) => eprintln!("warning: connection failed: {e}"),
+        }
+    }
+}
+
+/// Bind `host:port` (port 0 picks a free port) and serve the embedded editor for
+/// `project_dir` on a background thread. Returns the editor URL. Used by the native
+/// Windows GUI (`seda-gui`).
+pub fn spawn_server(project_dir: &std::path::Path, host: &str, port: u16) -> Result<String, String> {
+    let _ = load_project(project_dir)?;
+    let addr = format!("{host}:{port}");
+    let listener = TcpListener::bind(&addr).map_err(|e| format!("cannot bind {addr}: {e}"))?;
+    let actual_port = listener.local_addr().map(|a| a.port()).unwrap_or(port);
+    let url = format!("http://{host}:{actual_port}/");
+    let dir = project_dir.to_path_buf();
+    std::thread::spawn(move || serve_loop(listener, dir));
+    Ok(url)
 }
 
 pub fn cmd_serve(project_dir: PathBuf, host: String, port: u16, no_open: bool) -> Result<i32, String> {
@@ -1181,15 +1209,6 @@ pub fn cmd_serve(project_dir: PathBuf, host: String, port: u16, no_open: bool) -
         open_browser(&url);
     }
     println!("{}", json!({"ok": true, "url": url, "project": project_dir, "host": host, "port": port}));
-    for incoming in listener.incoming() {
-        match incoming {
-            Ok(stream) => {
-                // One thread per connection so long AI requests do not block editor refreshes.
-                let dir = project_dir.clone();
-                std::thread::spawn(move || handle_client(stream, &dir));
-            }
-            Err(e) => eprintln!("warning: connection failed: {e}"),
-        }
-    }
+    serve_loop(listener, project_dir);
     Ok(0)
 }

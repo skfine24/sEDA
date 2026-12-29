@@ -2898,3 +2898,66 @@ fn no_args_launcher_creates_demo_project_and_serves_editor() {
     assert!(healthy2, "launcher did not serve the project in the current directory");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+
+#[cfg(windows)]
+#[test]
+fn gui_binary_creates_window_and_serves_editor() {
+    let dir = temp_dir("gui");
+    let cwd = dir.join("empty");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let home = dir.join("home");
+    let base_port = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_seda-gui"));
+    strip_ai_env(&mut cmd);
+    cmd.current_dir(&cwd)
+        .env("SEDA_HOME", &home)
+        .env("SEDA_LAUNCH_PORT", base_port.to_string())
+        .env("SEDA_GUI_AUTO_CLOSE_MS", "2500")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut child = cmd.spawn().expect("spawn seda-gui");
+    let mut port = None;
+    for _ in 0..100 {
+        for cand in base_port..base_port.saturating_add(8) {
+            if std::net::TcpStream::connect(("127.0.0.1", cand)).is_ok() {
+                let (st, body) = http_request(cand, "GET", "/api/health", None);
+                if st == 200 && body.contains("sEDA") {
+                    port = Some(cand);
+                    break;
+                }
+            }
+        }
+        if port.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let port = port.expect("seda-gui did not start the editor server");
+    let (st, state) = http_request(port, "GET", "/api/state", None);
+    let mut status = None;
+    for _ in 0..150 {
+        if let Ok(Some(s)) = child.try_wait() {
+            status = Some(s);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if status.is_none() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    assert_eq!(st, 200);
+    assert!(
+        state.contains("\"demo\""),
+        "gui state sample: {}",
+        &state[..state.len().min(160)]
+    );
+    assert!(home.join("demo").join("demo.seda.json").is_file());
+    let status = status.expect("seda-gui did not exit after SEDA_GUI_AUTO_CLOSE_MS");
+    assert!(status.success(), "seda-gui exit status: {status:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

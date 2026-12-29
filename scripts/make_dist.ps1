@@ -34,7 +34,9 @@ if (-not $SkipBuild) {
 }
 
 $exe = Join-Path $root "target\release\seda.exe"
+$gui = Join-Path $root "target\release\seda-gui.exe"
 if (-not (Test-Path $exe)) { throw "release binary not found: $exe (run without -SkipBuild)" }
+if (-not (Test-Path $gui)) { throw "native GUI binary not found: $gui (run without -SkipBuild)" }
 
 $name = "seda-$Version-win64"
 $dist = Join-Path $root "dist"
@@ -43,6 +45,7 @@ if (Test-Path $pkg) { Remove-Item -Recurse -Force $pkg }
 New-Item -ItemType Directory -Force -Path $pkg | Out-Null
 
 Copy-Item $exe (Join-Path $pkg "seda.exe") -Force
+Copy-Item $gui (Join-Path $pkg "seda-gui.exe") -Force
 Copy-Item (Join-Path $root "README.md") (Join-Path $pkg "README.md") -Force
 $blinky = Join-Path $root "examples\blinky"
 if (Test-Path $blinky) {
@@ -53,6 +56,8 @@ if (Test-Path $blinky) {
 
 $sha = (Get-FileHash (Join-Path $pkg "seda.exe") -Algorithm SHA256).Hash.ToLower()
 $size = (Get-Item (Join-Path $pkg "seda.exe")).Length
+$guiSha = (Get-FileHash (Join-Path $pkg "seda-gui.exe") -Algorithm SHA256).Hash.ToLower()
+$guiSize = (Get-Item (Join-Path $pkg "seda-gui.exe")).Length
 $commit = ""
 try { $commit = (& git -C $root rev-parse --short HEAD 2>$null | Out-String).Trim() } catch { }
 if (-not $commit) { $commit = "unknown" }
@@ -69,10 +74,18 @@ routing bridge, embedded Web editor, MCP stdio server and AI assistant.
 - Version: $Version
 - Built (UTC): $built
 - Commit: $commit
-- Executable: seda.exe ($size bytes, SHA-256 $sha)
+- Native window app: seda-gui.exe ($guiSize bytes, SHA-256 $guiSha)
+- CLI executable: seda.exe ($size bytes, SHA-256 $sha)
 - Platform: Windows x64, statically linked C runtime (no extra DLLs required)
 
 ## Quick start
+
+Double-click seda-gui.exe for the native desktop window (embedded Microsoft Edge WebView2;
+uses the project in the current folder or creates a demo project under %SEDA_HOME%\demo,
+default %USERPROFILE%\sEDA\demo). Microsoft Edge WebView2 Runtime is preinstalled on
+Windows 10/11; if it is missing, a message box explains it and the editor opens in the
+default browser instead. seda.exe (no arguments) is the console/browser launcher, and the
+full CLI is available from seda.exe:
 
     .\seda.exe --version
     .\seda.exe doctor
@@ -93,6 +106,7 @@ Set-Content -Path (Join-Path $pkg "RELEASE_NOTES.md") -Value $notes -Encoding UT
 
 $files = @(
     "seda.exe",
+    "seda-gui.exe",
     "README.md",
     "RELEASE_NOTES.md",
     "examples\blinky\README.md",
@@ -137,4 +151,5 @@ Set-Content -Path (Join-Path $dist "SHA256SUMS.txt") -Value $lines -Encoding ASC
 Write-Output "package: $pkg"
 Write-Output "zip:     $zip ($((Get-Item $zip).Length) bytes)"
 Write-Output "exe:     $((Get-Item (Join-Path $pkg 'seda.exe')).Length) bytes  sha256=$sha"
+Write-Output "gui:     $((Get-Item (Join-Path $pkg 'seda-gui.exe')).Length) bytes  sha256=$guiSha"
 Write-Output "commit:  $commit"
