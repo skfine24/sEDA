@@ -2070,3 +2070,22 @@
   - `cargo test --workspace`: 113 tests pass (new ellipse and B-spline edge tests).
 - **Known limitations:** rational/complex B-splines, polylines, composite curves and
   surfaces other than PLANE/CYLINDRICAL/CONICAL remain unsupported.
+
+
+## 2026-12-29 ? Release distribution packaging (v0.1.56)
+
+- **Summary:** added `scripts/make_dist.ps1` (PowerShell 5 compatible): reads the version
+  from `Cargo.toml`, optionally runs `cargo build --release` (CARGO_INCREMENTAL=0),
+  assembles `dist\seda-<version>-win64\` with `seda.exe`, `README.md`, generated
+  `RELEASE_NOTES.md` (version, commit, UTC build time, exe size/SHA-256, quick start) and
+  `examples\blinky`, writes `dist\seda-<version>-win64.zip` with forward-slash entry names
+  via `System.IO.Compression.ZipArchive`, refreshes `dist\seda.exe` and writes
+  `dist\SHA256SUMS.txt` for every packaged file and the zip.
+- **Files Changed:** `scripts/make_dist.ps1` (new), `README.md`, `log.md`.
+- **Validation:** ran the script for v0.1.56 (exe 11,501,568 bytes, zip 3,692,629 bytes);
+  extracted the zip into a clean temp directory and verified all 6 SHA-256 entries; the
+  extracted `seda.exe` with `PATH` restricted to `System32` reports `seda 0.1.56`,
+  `doctor` ok, and completes `new` -> `sch add-part` -> `board sync` -> `save` ->
+  `board step --fuse-shapes --copper --silkscreen --drill-holes` (4 solids, 1 surface) ->
+  `step-import` (284 triangles, 0 skipped), plus `examples/blinky` info (7 footprints, 4 nets).
+- **Note:** `dist/` is gitignored; distribution artifacts are generated locally.

@@ -1101,6 +1101,15 @@ cargo build --release        # target/release/seda(.exe) (v0.1.56, build 56)
 cargo test --workspace       # 113 tests
 ```
 
+- **Release distribution (`scripts/make_dist.ps1`)**: run
+  `powershell -ExecutionPolicy Bypass -File scripts\make_dist.ps1 [-SkipBuild]` to build the
+  release binary (unless `-SkipBuild`) and package `dist\seda-<version>-win64\` with
+  `seda.exe`, `README.md`, `RELEASE_NOTES.md` (version, commit, UTC build time, size,
+  SHA-256, quick start), and the `examples\blinky` sample project, plus a portable
+  `dist\seda-<version>-win64.zip` (forward-slash entry names with the folder prefix),
+  `dist\seda.exe` (latest standalone copy) and `dist\SHA256SUMS.txt` (every packaged file and
+  the zip). `dist/` is gitignored.
+
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
   1 for each improvement pass (build 56 = `0.1.56`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
