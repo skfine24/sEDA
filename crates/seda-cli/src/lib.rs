@@ -325,6 +325,43 @@ enum SchCmd {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Functional blocks on the schematic: auto-classify + arrange, add, remove or clear.
+    Block(SchBlockArgs),
+}
+
+#[derive(Args)]
+struct SchBlockArgs {
+    #[command(subcommand)]
+    cmd: SchBlockCmd,
+}
+
+#[derive(Subcommand)]
+enum SchBlockCmd {
+    /// Classify symbols into Power / Controller / Indicators / Connectors / Other blocks and frame
+    /// them (arranges symbols and their pin labels into a tidy layout unless --no-layout or wires exist).
+    Auto {
+        /// Keep symbol positions; only draw block frames around the existing placement.
+        #[arg(long)]
+        no_layout: bool,
+    },
+    /// Add a block frame around the given symbols.
+    Add {
+        #[arg(long)]
+        name: String,
+        /// Comma-separated symbol references (e.g. "U1,C1,C2").
+        #[arg(long = "refs", value_delimiter = ',')]
+        refs: Vec<String>,
+        /// Optional accent color (#rrggbb); palette color is used when omitted.
+        #[arg(long)]
+        color: Option<String>,
+    },
+    /// Remove a block frame by name (symbols keep their positions).
+    Remove {
+        #[arg(long)]
+        name: String,
+    },
+    /// Remove every block frame.
+    Clear,
 }
 
 #[derive(Args)]
@@ -1937,6 +1974,20 @@ fn cmd_sch(project_path: &Path, args: SchArgs, no_save: bool) -> Result<i32, Str
             print_json(&json!({"ok": true, "out": out, "paper": "A4 landscape", "bytes": bytes.len()}))?;
             return Ok(0);
         }
+        SchCmd::Block(b) => match b.cmd {
+            SchBlockCmd::Auto { no_layout } => {
+                result = seda_schematic::blocks::auto_blocks(&mut ctx.project, &library, !no_layout);
+            }
+            SchBlockCmd::Add { name, refs, color } => {
+                result = seda_schematic::blocks::add_block(&mut ctx.project, &library, &name, &refs, color.as_deref())?;
+            }
+            SchBlockCmd::Remove { name } => {
+                result = seda_schematic::blocks::remove_block(&mut ctx.project, &name)?;
+            }
+            SchBlockCmd::Clear => {
+                result = seda_schematic::blocks::clear_blocks(&mut ctx.project);
+            }
+        },
     }
     if let Some(save) = save_if_enabled(&mut ctx, no_save)? {
         if let Some(obj) = result.as_object_mut() {

@@ -491,6 +491,13 @@ ROWS = [
     ("{n} error(s)", "오류 {n}건", "{n} error(es)"),
     ("Valid", "정상", "Válido"),
 
+    # ---------------- schematic functional blocks (build 63) ----------------
+    ("Organize schematic into functional blocks", "회로도를 기능별 블록으로 정리", "Organizar esquemático en bloques funcionales"),
+    ("Clear schematic blocks", "회로도 블록 지우기", "Borrar bloques del esquemático"),
+    ("Failed to organize schematic: {err}", "회로도 정리 실패: {err}", "Error al organizar el esquemático: {err}"),
+    ("Schematic organized into {n} block(s)", "회로도를 {n}개 기능 블록으로 정리했습니다", "Esquemático organizado en {n} bloque(s)"),
+    ("Schematic blocks cleared", "회로도 블록을 지웠습니다", "Bloques del esquemático borrados"),
+
     # ---------------- shortcuts dialog ----------------
     ("General", "일반", "General"),
     ("Undo / Redo", "실행 취소 / 다시 실행", "Deshacer / Rehacer"),

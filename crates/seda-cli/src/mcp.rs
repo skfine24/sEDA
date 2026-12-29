@@ -533,6 +533,18 @@ fn tools() -> Value {
             }), &[])
         },
         {
+            "name": "seda_schematic_blocks",
+            "description": "Organize the schematic into functional blocks (Power, Controller, Indicators, Connectors, Other): action=auto classifies symbols by library metadata and netlist, frames them and (unless layout=false or free wires exist) arranges symbols with their pin labels into a tidy block layout; action=add/remove/clear manage manual blocks. Blocks are drawn in SVG/PDF/Web schematic views.",
+            "inputSchema": schema(json!({
+                "project": project,
+                "action": {"type": "string", "enum": ["auto", "add", "remove", "clear"], "description": "Default auto"},
+                "layout": {"type": "boolean", "description": "auto: arrange symbols into the block layout (default true)"},
+                "name": {"type": "string", "description": "Block name for add/remove"},
+                "refs": {"type": "array", "items": {"type": "string"}, "description": "Symbol references for add"},
+                "color": {"type": "string", "description": "Optional #rrggbb accent color for add"}
+            }), &[])
+        },
+        {
             "name": "seda_firmware_describe",
             "description": "Describe the board firmware/behavior logic design: signal map (logical name -> MCU pin/net), behaviors, validation findings, target MCU pin map and controller candidates detected in the schematic.",
             "inputSchema": schema(json!({"project": project}), &[])
@@ -1501,6 +1513,36 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                 "isError": is_error,
                 "structuredContent": {"ok": !is_error, "exit_code": res.get("exit_code"), "output": res.get("output")}
             }))
+        }
+        "seda_schematic_blocks" => {
+            let (mut ctx, lib) = open(args)?;
+            let action = str_arg(args, "action").unwrap_or_else(|| "auto".to_string()).to_ascii_lowercase();
+            let mut res = match action.as_str() {
+                "auto" => {
+                    let layout = bool_arg(args, "layout").unwrap_or(true);
+                    seda_schematic::blocks::auto_blocks(&mut ctx.project, &lib, layout)
+                }
+                "add" => {
+                    let name = str_arg(args, "name").ok_or("missing name")?;
+                    let refs: Vec<String> = match args.get("refs") {
+                        Some(Value::Array(arr)) => arr.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect(),
+                        Some(Value::String(s)) => s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
+                        _ => Vec::new(),
+                    };
+                    seda_schematic::blocks::add_block(&mut ctx.project, &lib, &name, &refs, str_arg(args, "color").as_deref())?
+                }
+                "remove" => {
+                    let name = str_arg(args, "name").ok_or("missing name")?;
+                    seda_schematic::blocks::remove_block(&mut ctx.project, &name)?
+                }
+                "clear" => seda_schematic::blocks::clear_blocks(&mut ctx.project),
+                other => return Err(format!("unknown action '{other}' (auto, add, remove, clear)")),
+            };
+            let save = save_project(&mut ctx)?;
+            if let Some(o) = res.as_object_mut() {
+                o.insert("save".into(), json!(save));
+            }
+            Ok(ok_result(res))
         }
         "seda_firmware_describe" => {
             let (ctx, lib) = open(args)?;

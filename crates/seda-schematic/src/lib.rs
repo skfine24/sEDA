@@ -1,5 +1,7 @@
 //! Schematic connectivity extraction, ERC and SVG rendering.
 
+pub mod blocks;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
@@ -663,6 +665,10 @@ pub fn render_schematic_svg(project: &Project, library: &Library) -> String {
         grow(Point2::new(sym.x - 12.0, sym.y - 12.0));
         grow(Point2::new(sym.x + 12.0, sym.y + 12.0));
     }
+    for b in &project.schematic.blocks {
+        grow(Point2::new(b.x - 1.5, b.y - 7.0));
+        grow(Point2::new(b.x + b.w.max(1.0) + 1.5, b.y + b.h.max(1.0) + 1.5));
+    }
     if !minx.is_finite() {
         minx = 0.0;
         miny = 0.0;
@@ -683,6 +689,39 @@ pub fn render_schematic_svg(project: &Project, library: &Library) -> String {
         vh
     ));
     s.push_str("<g stroke-linecap=\"round\" stroke-linejoin=\"round\">\n");
+    // Functional block frames (drawn under wires and symbols).
+    for (bi, b) in project.schematic.blocks.iter().enumerate() {
+        let color = b
+            .color
+            .as_deref()
+            .filter(|c| c.starts_with('#') && c.len() == 7)
+            .map(|c| c.to_string())
+            .unwrap_or_else(|| blocks::palette_color(bi).to_string());
+        let label = if b.name.trim().is_empty() { "Block" } else { b.name.trim() };
+        let tab_w = (2.8 + label.chars().count() as f64 * 1.08).clamp(8.0, (b.w.max(8.0) - 1.0).max(8.0));
+        s.push_str(&format!(
+            "<rect x=\"{:.3}\" y=\"{:.3}\" width=\"{:.3}\" height=\"{:.3}\" rx=\"1.6\" fill=\"{}\" fill-opacity=\"0.06\" stroke=\"{}\" stroke-width=\"0.35\" stroke-dasharray=\"1.6 0.9\"/>\n",
+            b.x,
+            b.y,
+            b.w.max(1.0),
+            b.h.max(1.0),
+            color,
+            color
+        ));
+        s.push_str(&format!(
+            "<rect x=\"{:.3}\" y=\"{:.3}\" width=\"{:.3}\" height=\"3.6\" rx=\"0.7\" fill=\"{}\"/>\n",
+            b.x + 0.4,
+            b.y - 4.2,
+            tab_w,
+            color
+        ));
+        s.push_str(&format!(
+            "<text x=\"{:.3}\" y=\"{:.3}\" font-family=\"'Segoe UI',sans-serif\" font-size=\"1.9\" font-weight=\"bold\" fill=\"#ffffff\">{}</text>\n",
+            b.x + 1.4,
+            b.y - 1.55,
+            xml_escape(label)
+        ));
+    }
     // Wires
     for w in &project.schematic.wires {
         if w.points.len() < 2 {

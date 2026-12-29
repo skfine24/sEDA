@@ -6,8 +6,9 @@ and quick start.
 
 ---
 
-> Build 62 (v0.1.62) is a documentation/presentation build: GitHub-ready README,
-> screenshots, LICENSE and packaged docs; code and behavior match v0.1.61.
+> Build 62 (v0.1.62) was a documentation/presentation build (GitHub-ready README,
+> screenshots, LICENSE, packaged docs). Build 63 (v0.1.63) adds schematic functional
+> blocks (`seda sch block ...`, SVG/PDF/Web frames, `seda_schematic_blocks` MCP tool).
 
 ## Overview
 
@@ -302,7 +303,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   static HTML coverage and runs `node --check` on the editor script; the Rust test
   `editor_i18n_dictionary_covers_ko_es_en` validates the embedded dictionary.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.62`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.63`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -428,7 +429,8 @@ stdout; diagnostics go to stderr.
 
 - Schematic model: symbols (`part_id`, reference, value, footprint variant, position, rotation,
   unit, DNP, lock), wire polylines, junctions, labels (`local`/`global`/`power`), no-connect
-  flags, texts.
+  flags, texts, functional block frames (`blocks`: name, sheet rect, optional `#rrggbb`
+  color, member `symbols`).
 - Symbols use KiCad library convention (Y up in symbol definitions; flipped to sheet Y down on
   placement), so exported `.kicad_sch` connectivity matches sEDA netlist and pins.
 - Connectivity: points coincident with wire segments/pins/labels/junctions are joined; same-name
@@ -440,6 +442,21 @@ stdout; diagnostics go to stderr.
   `pin_pad_mismatch`, `unconnected_pin`, `single_pin_net`, `output_conflict` (signal and power
   outputs), `power_not_driven`, `floating_label`, `multiple_net_names`, `nc_pin_connected`.
   `erc` prints a structured JSON report and exits 2 on errors.
+- **Functional blocks (build 63+)**: `seda sch block auto [--no-layout]` classifies schematic
+  symbols into `Power` (regulators/power conversion, power-only connectors, decoupling
+  passives, `#FLG` power flags), `Controller` (bidirectional/tri-state pins, multi-pin ICs,
+  known MCU families), `Indicators` (LEDs and passives on their nets), `Connectors`
+  (signal connectors) and `Other`, using the library metadata and the extracted netlist.
+  Without wires the layout rearranges symbols into a grid inside titled block frames
+  (3 columns max per block, flow-wrapped rows) and moves pin-attached labels and no-connect
+  markers with their symbols, so the netlist is unchanged; schematics with free wires are
+  framed around the existing placement (warning, no moves). `sch block add --name NAME
+  --refs "U1,C1" [--color #rrggbb]` frames existing symbols, `remove --name`, `clear`.
+  Blocks are drawn (tinted dashed frame + filled title tab) by `sch render` (SVG), `sch pdf`
+  and the Web editor schematic view; `sch describe` / `/api/state` expose `blocks`. HTTP:
+  `{cmd:"schematic_blocks_auto", layout?}`, `{cmd:"schematic_blocks_clear"}`; Web palette
+  commands organize/clear; MCP `seda_schematic_blocks` (`action`: auto|add|remove|clear).
+  Blocks are sEDA-only and are not written into the KiCad schematic mirror.
 
 ## Independent component library
 
@@ -653,7 +670,7 @@ and used to generate firmware skeletons.
   `update_firmware` (replace doc, saved), `firmware_validate` / `firmware_simulate` /
   `firmware_generate` (no save; accept an optional `firmware` override for unsaved edits);
   `/api/state` exposes `firmware`, `firmware_validation`, `mcu_candidates`.
-- **MCP** (62 tools total): `seda_firmware_describe`, `seda_firmware_set`,
+- **MCP** (63 tools total): `seda_schematic_blocks`, `seda_firmware_describe`, `seda_firmware_set`,
   `seda_firmware_validate`, `seda_firmware_generate`, `seda_firmware_simulate`. The AI
   assistant system prompt also includes the firmware signal/behavior summary and validation
   status.
@@ -677,7 +694,7 @@ not touch files/history until a later save.
   and are not double-saved by the command pipeline). All editor commands, CLI/MCP mutations,
   `apply-actions` and AI-proposal **Apply** share the same save path, so any applied change can
   be undone.
-- MCP `seda_undo` / `seda_redo` expose the same operations (62 tools total). History snapshots
+- MCP `seda_undo` / `seda_redo` expose the same operations (63 tools total). History snapshots
   are plaintext native project JSON inside the project folder; deleting `.seda/history` simply
   clears undo/redo availability.
 
@@ -1267,8 +1284,8 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) + seda-gui(.exe) (v0.1.62, build 62)
-cargo test --workspace       # 141 tests
+cargo build --release        # target/release/seda(.exe) + seda-gui(.exe) (v0.1.63, build 63)
+cargo test --workspace       # 146 tests
 ```
 
 - **Release distribution (`scripts/make_dist.ps1`)**: run
@@ -1282,7 +1299,7 @@ cargo test --workspace       # 141 tests
   the zip). `dist/` is gitignored.
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 62 = `0.1.62`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 63 = `0.1.63`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -1321,6 +1338,26 @@ cargo test --workspace       # 141 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.63 (build 63) schematic functional blocks validation:**
+  `cargo test --workspace -j 2` 146 tests pass (new seda-schematic `blocks::tests::*` x4:
+  blinky-like classification -> Power [#FLG1,#FLG2,C1,C2,J1,U1] / Controller [U2] /
+  Indicators [D1,R1]; layout preserves the netlist, moves labels, keeps symbols inside
+  non-overlapping blocks; `--no-layout` and wires-present keep positions; manual
+  add/remove/clear validation. Integration `schematic_blocks_cli_render_and_serve`:
+  `sch block auto` on the blinky project (netlist identical before/after, 3 blocks,
+  saved, moved symbols + labels), SVG block titles + 3 dashed frames, PDF output, manual
+  add/duplicate/remove/clear, `--no-layout`, HTTP `schematic_blocks_clear` /
+  `schematic_blocks_auto` and `/api/state` `schematic.blocks`; MCP tool count 63).
+  - `python scripts/check_i18n.py`: keys ko=654/es=654, rules 32/32, static uncovered 0,
+    `node --check` ok.
+  - Headless Chrome CDP (ko/es) on a blinky copy: palette `Organize schematic into
+    functional blocks` -> 3 blocks (Power: #FLG1,#FLG2,C1,C2,J1,U1; Controller: U2;
+    Indicators: D1,R1) drawn as tinted dashed frames with title tabs in the schematic
+    view, view auto-fitted, status `회로도를 3개 기능 블록으로 정리했습니다`; palette clear
+    removes them (Spanish status `Bloques del esquemático borrados`); 0 console errors;
+    screenshot checked.
+  - Release package `dist/seda-0.1.63-win64.zip` rebuilt and verified (17/17 hashes,
+    restricted PATH GUI launch).
 - **v0.1.61 (build 61) firmware / behavior logic design validation:**
   `cargo test --workspace -j 2`: 141 tests pass (new: seda-core
   `firmware_doc_defaults_and_roundtrip`; seda-cli firmware unit tests x7 (condition/action
@@ -2009,6 +2046,11 @@ cargo test --workspace       # 141 tests
 
 ## Current limitations (honest scope)
 
+- **Schematic functional blocks (build 63+):** block frames are sEDA-only metadata (not
+  mirrored into `.kicad_sch`); automatic classification is heuristic (part metadata + net
+  names), custom groupings can be added manually; auto layout is skipped when the
+  schematic contains wires (blocks frame the existing placement); layout moves symbols and
+  their pin-attached labels/no-connects but not free-standing texts.
 - **Firmware logic (build 61+):** behaviors are a small reactive rule language (level/edge
   conditions, constant/toggle actions) for logic design, validation and simulation - not a
   full programming language or RTOS. Generated Arduino/C/MicroPython files are skeletons

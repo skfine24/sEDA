@@ -905,7 +905,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     ] {
         assert!(names.contains(&expected), "missing tool {expected}");
     }
-    assert_eq!(tools.len(), 62, "MCP tool count");
+    assert_eq!(tools.len(), 63, "MCP tool count");
     assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));
     assert_eq!(responses[2]["result"]["isError"], false);
     assert_eq!(responses[2]["result"]["structuredContent"]["ok"], true);
@@ -3239,7 +3239,7 @@ fn firmware_cli_workflow_and_validation() {
     assert!(pinmap.contains("| LED | 5 | PB0 | LED | output |"), "{pinmap}");
 
     // validation failures: power pin + writing to an input signal + generation abort
-    let (code, r, err) = run(Some(&project), &["firmware", "add-signal", "--name", "PWR", "--pin", "8"]);
+    let (_, r, err) = run(Some(&project), &["firmware", "add-signal", "--name", "PWR", "--pin", "8"]);
     assert!(r["validation"]["ok"].is_null() || r["ok"] == true, "{err}");
     assert_eq!(r["validation"]["ok"], false, "{r}");
     let (code, v, _) = run(Some(&project), &["firmware", "validate"]);
@@ -3381,6 +3381,170 @@ fn serve_firmware_state_update_generate_simulate() {
     let sv2: Value = serde_json::from_str(&state2).unwrap();
     assert_eq!(sv2["firmware_validation"]["ok"], true, "{state2}");
     assert_eq!(sv2["firmware"]["custom_code"], "// web custom");
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+
+#[test]
+fn schematic_blocks_cli_render_and_serve() {
+    let dir = temp_dir("blocks");
+    let project = dir.join("blinky");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("blinky.seda.json"),
+        include_str!("../../../examples/blinky/blinky.seda.json"),
+    )
+    .unwrap();
+    let (code, d0, err) = run(Some(&project), &["sch", "describe"]);
+    assert_eq!(code, 0, "{err} {d0}");
+    assert_eq!(d0["blocks"].as_array().unwrap().len(), 0);
+    let pos_before: Vec<(String, f64, f64)> = d0["symbols"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| (s["reference"].as_str().unwrap().to_string(), s["x"].as_f64().unwrap(), s["y"].as_f64().unwrap()))
+        .collect();
+    let lab_before: Vec<(String, f64, f64)> = d0["labels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| (l["name"].as_str().unwrap().to_string(), l["x"].as_f64().unwrap(), l["y"].as_f64().unwrap()))
+        .collect();
+    let (_, nl0, _) = run(Some(&project), &["netlist"]);
+    let net_sig = |nl: &Value| -> Vec<(String, Vec<(String, String)>)> {
+        let mut v: Vec<(String, Vec<(String, String)>)> = nl["nets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| {
+                let mut pins: Vec<(String, String)> = n["pins"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|p| (p["reference"].as_str().unwrap().to_string(), p["pin"].as_str().unwrap().to_string()))
+                    .collect();
+                pins.sort();
+                (n["name"].as_str().unwrap().to_string(), pins)
+            })
+            .collect();
+        v.sort();
+        v
+    };
+    let before_sig = net_sig(&nl0);
+
+    // Auto blocks + layout
+    let (code, r, err) = run(Some(&project), &["sch", "block", "auto"]);
+    assert_eq!(code, 0, "{err} {r}");
+    assert_eq!(r["layout_applied"], true, "{r}");
+    assert_eq!(r["block_count"], 3, "{r}");
+    assert!(r.get("saved").is_some(), "{r}");
+    let blocks = r["blocks"].as_array().unwrap();
+    let names: Vec<&str> = blocks.iter().map(|b| b["name"].as_str().unwrap()).collect();
+    assert_eq!(names, vec!["Power", "Controller", "Indicators"], "{r}");
+    let syms = |i: usize| -> Vec<String> {
+        blocks[i]["symbols"].as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!(syms(0), vec!["#FLG1", "#FLG2", "C1", "C2", "J1", "U1"]);
+    assert_eq!(syms(1), vec!["U2"]);
+    assert_eq!(syms(2), vec!["D1", "R1"]);
+    for b in blocks {
+        assert!(b["color"].as_str().unwrap().starts_with('#'));
+        assert!(b["w"].as_f64().unwrap() > 30.0 && b["h"].as_f64().unwrap() > 20.0);
+    }
+
+    // Netlist unchanged; symbols and their pin labels moved; blocks visible in describe
+    let (_, nl1, _) = run(Some(&project), &["netlist"]);
+    assert_eq!(before_sig, net_sig(&nl1), "layout must preserve connectivity");
+    let (_, d1, _) = run(Some(&project), &["sch", "describe"]);
+    assert_eq!(d1["blocks"].as_array().unwrap().len(), 3);
+    let moved_syms = d1["symbols"].as_array().unwrap().iter().filter(|s| {
+        let r = s["reference"].as_str().unwrap();
+        pos_before.iter().any(|(p, x, y)| p == r && ((s["x"].as_f64().unwrap() - x).abs() > 0.5 || (s["y"].as_f64().unwrap() - y).abs() > 0.5))
+    }).count();
+    assert!(moved_syms >= 7, "moved symbols: {moved_syms}");
+    let moved_labels = d1["labels"].as_array().unwrap().iter().filter(|l| {
+        let n = l["name"].as_str().unwrap();
+        lab_before.iter().any(|(ln, x, y)| ln == n && ((l["x"].as_f64().unwrap() - x).abs() > 0.05 || (l["y"].as_f64().unwrap() - y).abs() > 0.05))
+    }).count();
+    assert!(moved_labels > 0, "pin labels must follow their symbols");
+
+    // SVG + PDF render block frames and titles
+    let svg_path = dir.join("sch.svg");
+    let (code, rs, err) = run(Some(&project), &["sch", "render", "--out", svg_path.to_str().unwrap()]);
+    assert_eq!(code, 0, "{err} {rs}");
+    let svg = std::fs::read_to_string(&svg_path).unwrap();
+    for marker in [">Power<", ">Controller<", ">Indicators<"] {
+        assert!(svg.contains(marker), "svg missing block title {marker}");
+    }
+    assert_eq!(svg.matches("stroke-dasharray=\"1.6 0.9\"").count(), 3, "expected 3 block frames");
+    let pdf_path = dir.join("sch.pdf");
+    let (code, rp, err) = run(Some(&project), &["sch", "pdf", "--out", pdf_path.to_str().unwrap()]);
+    assert_eq!(code, 0, "{err} {rp}");
+    let pdf = std::fs::read(&pdf_path).unwrap();
+    assert!(pdf.starts_with(b"%PDF-") && pdf.len() > 5000, "pdf bytes {}", pdf.len());
+
+    // Manual add / remove / clear / no-layout
+    let (code, a, err) = run(Some(&project), &["sch", "block", "add", "--name", "Custom", "--refs", "R1,D1", "--color", "#ff00aa"]);
+    assert_eq!(code, 0, "{err} {a}");
+    assert_eq!(a["block"]["symbols"], serde_json::json!(["D1", "R1"]));
+    assert_eq!(a["block"]["color"], "#ff00aa");
+    assert_eq!(a["blocks"].as_array().unwrap().len(), 4);
+    let (code, _, err) = run(Some(&project), &["sch", "block", "add", "--name", "custom", "--refs", "R1"]);
+    assert_ne!(code, 0);
+    assert!(err.contains("already exists"), "{err}");
+    let (code, rm, _) = run(Some(&project), &["sch", "block", "remove", "--name", "Custom"]);
+    assert_eq!(code, 0);
+    assert_eq!(rm["blocks"].as_array().unwrap().len(), 3);
+    let (code, cl, _) = run(Some(&project), &["sch", "block", "clear"]);
+    assert_eq!(code, 0);
+    assert_eq!(cl["removed"], 3);
+    assert_eq!(cl["blocks"].as_array().unwrap().len(), 0);
+    let (code, nl, err) = run(Some(&project), &["sch", "block", "auto", "--no-layout"]);
+    assert_eq!(code, 0, "{err} {nl}");
+    assert_eq!(nl["layout_applied"], false);
+    assert_eq!(nl["moved_symbols"], 0);
+    assert_eq!(nl["block_count"], 3);
+
+    // HTTP: clear + auto commands and state.schematic.blocks
+    let project_s = project.to_string_lossy().to_string();
+    let port = free_port_block(4);
+    let mut serve_cmd = Command::new(BIN);
+    strip_ai_env(&mut serve_cmd);
+    let mut child = serve_cmd
+        .args(["--project", &project_s, "serve", "--host", "127.0.0.1", "--port", &port.to_string(), "--no-open"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn seda serve");
+    let mut ready = false;
+    for _ in 0..50 {
+        std::thread::sleep(Duration::from_millis(100));
+        if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            let (st, body) = http_request(port, "GET", "/api/health", None);
+            if st == 200 && body.contains("sEDA") {
+                ready = true;
+                break;
+            }
+        }
+    }
+    assert!(ready, "serve did not start");
+    let (_, body) = http_request(port, "POST", "/api/command", Some(r#"{"cmd":"schematic_blocks_clear"}"#));
+    let cv: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(cv["ok"], true, "{body}");
+    assert_eq!(cv["removed"], 3, "{body}");
+    assert!(cv.get("saved").is_some(), "{body}");
+    let (_, body) = http_request(port, "POST", "/api/command", Some(r#"{"cmd":"schematic_blocks_auto","layout":false}"#));
+    let av: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(av["ok"], true, "{body}");
+    assert_eq!(av["layout_applied"], false, "{body}");
+    assert_eq!(av["block_count"], 3, "{body}");
+    let (_, state) = http_request(port, "GET", "/api/state", None);
+    let sv: Value = serde_json::from_str(&state).unwrap();
+    assert_eq!(sv["schematic"]["blocks"].as_array().unwrap().len(), 3, "{state}");
+    let bnames: Vec<&str> = sv["schematic"]["blocks"].as_array().unwrap().iter().map(|b| b["name"].as_str().unwrap()).collect();
+    assert_eq!(bnames, vec!["Power", "Controller", "Indicators"]);
     let _ = child.kill();
     let _ = child.wait();
     let _ = std::fs::remove_dir_all(&dir);

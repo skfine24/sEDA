@@ -2421,3 +2421,56 @@
   - README relative image/doc links checked against files in repo and package.
 - **Known limitations:** badges use static shields.io URLs (need network to render on
   GitHub); screenshots are from a demo project; README is English (docs rule).
+
+
+## 2026-12-29 — Build 63 (v0.1.63): schematic functional blocks (classify, arrange, frame, render)
+
+- **Version:** `0.1.63` (build 63).
+- **Summary:**
+  - `seda-core`: `Schematic.blocks: Vec<SchBlock>` (serde default; id, name, rect x/y/w/h,
+    optional `#rrggbb` color, member `symbols`).
+  - `seda-schematic` `blocks` module: classification by library metadata + netlist into
+    Power (regulators/power conversion, power-only connectors, decoupling passives, `#FLG`
+    power flags) / Controller (bidirectional/tri-state pins, multi-pin ICs, MCU families) /
+    Indicators (LEDs + passives on LED nets) / Connectors / Other, with passives attached to
+    the block they serve; `auto_blocks(layout)` frames groups and, when there are no free
+    wires, lays symbols out in a 3-column grid inside flow-wrapped block frames while moving
+    pin-attached labels and no-connect markers with their symbols (netlist preserved);
+    `add_block`, `remove_block`, `clear_blocks`; unit tests x4.
+  - Renderers: SVG (`render_schematic_svg`), PDF (`schematic_pdf`) and the Web editor
+    (`drawSchBlocks`) draw tinted dashed block frames with filled title tabs; SVG/PDF fit
+    boxes include blocks; Web `schBBox` includes blocks and symbol pins (auto-fit).
+  - CLI: `seda sch block auto [--no-layout] | add --name N --refs "U1,C1" [--color #hex] |
+    remove --name | clear`; `sch describe` exposes `blocks`.
+  - `seda serve`: commands `schematic_blocks_auto` (`layout`), `schematic_blocks_clear`
+    (saved); Web palette `Organize schematic into functional blocks` /
+    `Clear schematic blocks` with status/toasts; view switches to the schematic and fits.
+  - MCP: `seda_schematic_blocks` (action auto/add/remove/clear; 63 tools). i18n dictionary
+    654 keys (ko/es).
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `crates/seda-core/src/model.rs`,
+  `crates/seda-schematic/src/lib.rs`, `crates/seda-schematic/src/blocks.rs` (new),
+  `crates/seda-export/src/pdf.rs`, `crates/seda-cli/src/ops.rs`,
+  `crates/seda-cli/src/lib.rs`, `crates/seda-cli/src/serve.rs`,
+  `crates/seda-cli/src/mcp.rs`, `crates/seda-cli/assets/editor.html`,
+  `crates/seda-cli/assets/i18n.json`, `crates/seda-cli/tests/cli_flow.rs`,
+  `scripts/i18n_table.py`, `README.md`, `docs/REFERENCE.md`, `docs/screenshots/`
+  (updated schematic screenshot), `log.md`.
+- **Reason:** user asked to show schematics divided by function so they are easier to read
+  ("회로도를 그릴때 각 기능별로 나누어서 효과적으로 보이도록 하자").
+- **Validation:**
+  - `cargo test --workspace -j 2`: 146 tests pass (32 test binaries; new blocks unit tests x4
+    + `schematic_blocks_cli_render_and_serve`; MCP tool count 63).
+  - `python scripts/check_i18n.py`: ko=654/es=654 keys, 32/32 rules, static uncovered 0,
+    `node --check` ok.
+  - CLI E2E on a blinky copy: auto -> Power [#FLG1,#FLG2,C1,C2,J1,U1] 158x96,
+    Controller [U2], Indicators [D1,R1]; layout moved 9 symbols, netlist identical, labels
+    moved; SVG contains 3 titled frames; PDF 24 KB; add/remove/clear/no-layout verified.
+  - CDP (ko/es) Web editor: organize command renders the three block frames + title tabs and
+    auto-fits the schematic; Spanish re-render; clear removes blocks; 0 console errors;
+    screenshot checked (used for the README schematic screenshot).
+  - Release build 0.1.63 + `scripts/make_dist.ps1 -SkipBuild` -> `dist/seda-0.1.63-win64.zip`;
+    extracted zip 17/17 hashes match; packaged `seda-gui.exe` under `PATH=System32` serves demo
+    `0.1.63`, window `sEDA - demo`, exits 0.
+- **Known limitations:** blocks are sEDA-only (not written to `.kicad_sch`); classification is
+  heuristic; auto layout is skipped when free wires exist; layout moves pin-attached
+  labels/no-connects but not free-standing texts.

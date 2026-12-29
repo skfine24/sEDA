@@ -592,6 +592,35 @@ pub struct Schematic {
     pub no_connects: Vec<Point2>,
     #[serde(default)]
     pub texts: Vec<SchText>,
+    /// Functional block frames (Power, Controller, Indicators, ...) drawn on the sheet.
+    #[serde(default)]
+    pub blocks: Vec<SchBlock>,
+}
+
+/// A functional block region on the schematic sheet (build 63+).
+///
+/// The rectangle `(x, y, w, h)` is in schematic sheet coordinates (mm, Y down); renderers
+/// draw a titled frame at that rectangle. `symbols` lists the reference designators that
+/// belong to the block (used for organization, highlighting and block bounding boxes).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SchBlock {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub x: f64,
+    #[serde(default)]
+    pub y: f64,
+    #[serde(default)]
+    pub w: f64,
+    #[serde(default)]
+    pub h: f64,
+    /// Optional `#rrggbb` accent color (palette color is used when absent).
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub symbols: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------

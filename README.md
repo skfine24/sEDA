@@ -3,12 +3,12 @@
   <h1>sEDA</h1>
   <p><strong>AI-first electronic design automation — schematic, BOM, PCB, routing, firmware logic and manufacturing outputs in one self-contained Rust toolkit.</strong></p>
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-0.1.62-4c9aff">
+    <img alt="Version" src="https://img.shields.io/badge/version-0.1.63-4c9aff">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-3fb950">
     <img alt="Rust" src="https://img.shields.io/badge/Rust-2021-black?logo=rust">
     <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0078d4">
-    <img alt="Tests" src="https://img.shields.io/badge/tests-141%20passing-3fb950">
-    <img alt="MCP tools" src="https://img.shields.io/badge/MCP%20tools-62-blueviolet">
+    <img alt="Tests" src="https://img.shields.io/badge/tests-146%20passing-3fb950">
+    <img alt="MCP tools" src="https://img.shields.io/badge/MCP%20tools-63-blueviolet">
     <img alt="UI languages" src="https://img.shields.io/badge/UI-3%20languages%20(ko%2Fes%2Fen)-d29922">
   </p>
 </div>
@@ -58,7 +58,7 @@ import.
 
 ### Windows release (recommended)
 
-1. Download / unpack `seda-0.1.62-win64.zip`.
+1. Download / unpack `seda-0.1.63-win64.zip`.
 2. Double-click **`seda-gui.exe`** — a native window opens the project in the current folder,
    or creates a demo project at `%SEDA_HOME%\demo` (default `%USERPROFILE%\sEDA\demo`).
    Microsoft Edge WebView2 Runtime is preinstalled on Windows 10/11; if it is missing, the
@@ -70,7 +70,7 @@ import.
 ```bash
 git clone <your-fork-or-repo-url> seda && cd seda
 cargo build --release        # target/release/seda(.exe) + seda-gui(.exe)
-cargo test --workspace       # 141 tests
+cargo test --workspace       # 146 tests
 ```
 
 > The native window (`seda-gui.exe`) is Windows-only; macOS/Linux build the `seda` CLI and
@@ -90,6 +90,7 @@ seda --project ./blinky sch add-part --part LED_0603      --ref D1 --value Green
 seda --project ./blinky sch add-label --name VCC --at-pin U1.2 --kind power
 seda --project ./blinky sch add-label --name VCC --at-pin U2.8 --kind power
 seda --project ./blinky sch add-label --name LED --at-pin U2.5 --kind local
+seda --project ./blinky sch block auto        # functional blocks: frame + arrange by function
 seda --project ./blinky erc && seda --project ./blinky netlist
 
 # 3. PCB + routing (sPCB-Routing)
@@ -126,6 +127,12 @@ routing/invalid firmware), `1` usage or runtime error.
 ### Schematic, ERC and BOM
 - Place library parts (embedded library + project/external JSON overlays), connect pins with
   wires or labels, add junctions and no-connects; render SVG/PDF.
+- **Functional blocks**: `seda sch block auto` classifies symbols into Power / Controller /
+  Indicators / Connectors / Other using library metadata and the netlist, frames them with
+  titled color tabs and (when the schematic has no free wires) arranges symbols with their
+  pin labels into a tidy block layout; `sch block add --name N --refs "U1,C1"`, `remove`,
+  `clear`, `auto --no-layout`. Frames render in SVG, PDF and the Web editor (palette:
+  organize / clear) and `sch describe` exposes `blocks`.
 - ERC (pin conflicts, power nets, single-pin nets, schematic parity), netlist extraction.
 - BOM as JSON/CSV/Markdown/XLSX/JLCPCB format with sourcing verification
   (`lib verify`), DNP handling and BOM rules from design skills.
@@ -181,13 +188,13 @@ routing/invalid firmware), `1` usage or runtime error.
 - Read-only project tools via function calling + `seda_propose_edit` (validated edit
   proposals, never auto-applied; review cards with Apply/Dismiss in the Web UI, `seda
   apply-actions` in the CLI). Streaming replies, model discovery, persisted chat history.
-- MCP stdio server (`seda mcp`, **62 tools**):
+- MCP stdio server (`seda mcp`, **63 tools**):
 
 | Group | Tools |
 |---|---|
 | Project | `seda_project_new`, `seda_project_info`, `seda_save`, `seda_undo`, `seda_redo`, `seda_archive_export`, `seda_archive_import` |
 | Library | `seda_library_search`, `seda_library_get`, `seda_library_verify` |
-| Schematic / checks | `seda_schematic_describe`, `seda_schematic_add_part`, `seda_schematic_connect`, `seda_schematic_wire`, `seda_schematic_label`, `seda_schematic_add_junction`, `seda_schematic_add_nc`, `seda_schematic_move`, `seda_schematic_set`, `seda_erc`, `seda_netlist`, `seda_bom` |
+| Schematic / checks | `seda_schematic_describe`, `seda_schematic_add_part`, `seda_schematic_connect`, `seda_schematic_wire`, `seda_schematic_label`, `seda_schematic_add_junction`, `seda_schematic_add_nc`, `seda_schematic_move`, `seda_schematic_set`, `seda_schematic_blocks`, `seda_erc`, `seda_netlist`, `seda_bom` |
 | PCB | `seda_board_sync`, `seda_board_describe`, `seda_board_setup`, `seda_board_move`, `seda_board_netclass`, `seda_board_waivers`, `seda_board_stats`, `seda_board_rules`, `seda_board_set`, `seda_board_add_footprint`, `seda_board_remove_footprint`, `seda_board_add_track`, `seda_board_add_via`, `seda_board_add_zone`, `seda_board_add_text`, `seda_board_remove_track`, `seda_board_remove_via`, `seda_board_check`, `seda_render` |
 | Routing / firmware | `seda_route`, `seda_firmware_describe`, `seda_firmware_set`, `seda_firmware_validate`, `seda_firmware_generate`, `seda_firmware_simulate` |
 | Import / export | `seda_kicad_import`, `seda_kicad_import_sch`, `seda_step_import`, `seda_export_gerber`, `seda_package` |
@@ -210,7 +217,7 @@ Example MCP client entry:
   inspector, layers, library search, design rules/netclasses/waivers, DRC/ERC panel,
   firmware Logic tab, command palette (`Ctrl+K`), keyboard shortcuts (`?`), AI chat panel
   and live incremental rerouting when footprints are dragged (**Auto-route** toggle).
-- UI languages: **한국어 / Español / English** (649 translated strings per non-English
+- UI languages: **한국어 / Español / English** (654 translated strings per non-English
   language), light/dark theme, DPI-aware native manifest.
 
 ### Project hygiene
@@ -245,7 +252,7 @@ optional `.seda/` settings/history/skills, `out/` artifacts, `firmware/` generat
 
 ```bash
 cargo build --release            # target/release/seda(.exe) + seda-gui(.exe)
-cargo test --workspace           # 141 tests
+cargo test --workspace           # 146 tests
 python scripts/check_i18n.py     # dictionary parity + static coverage + node --check
 powershell -ExecutionPolicy Bypass -File scripts/make_dist.ps1 [-SkipBuild]
 ```

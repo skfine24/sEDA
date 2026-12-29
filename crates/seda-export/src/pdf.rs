@@ -24,6 +24,18 @@ fn rgb(r: u8, g: u8, b: u8) -> Rgb {
     (r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0)
 }
 
+/// Parse `#rrggbb` into an RGB color.
+fn hex_rgb(s: &str) -> Option<Rgb> {
+    let h = s.trim().strip_prefix('#')?;
+    if h.len() != 6 || !h.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let r = u8::from_str_radix(&h[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&h[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&h[4..6], 16).ok()?;
+    Some(rgb(r, g, b))
+}
+
 fn pdf_text_escape(s: &str) -> String {
     let mut out = String::new();
     for c in s.chars() {
@@ -486,6 +498,10 @@ fn schematic_bbox(project: &Project, library: &Library) -> Option<[f32; 4]> {
     for l in &project.schematic.labels {
         grow(l.x as f32, l.y as f32);
     }
+    for b in &project.schematic.blocks {
+        grow(b.x as f32 - 2.0, b.y as f32 - 8.0);
+        grow(b.x as f32 + b.w as f32 + 2.0, b.y as f32 + b.h as f32 + 2.0);
+    }
     for sym in &project.schematic.symbols {
         if let Some(part) = library.get(&sym.part_id) {
             let br = part.symbol.body_rect;
@@ -535,6 +551,33 @@ pub fn schematic_pdf(project: &Project, library: &Library) -> Result<Vec<u8>, St
     let body_fill = rgb(255, 246, 232);
     let ink = rgb(24, 28, 34);
     let muted = rgb(95, 104, 115);
+    // functional block frames (behind wires and symbols)
+    for (bi, b) in project.schematic.blocks.iter().enumerate() {
+        let color = b
+            .color
+            .as_deref()
+            .and_then(hex_rgb)
+            .or_else(|| hex_rgb(seda_schematic::blocks::palette_color(bi)))
+            .unwrap_or_else(|| rgb(47, 129, 247));
+        let tint: Rgb = (
+            color.0 * 0.08 + 0.92,
+            color.1 * 0.08 + 0.92,
+            color.2 * 0.08 + 0.92,
+        );
+        let p0 = view.pt(Point2::new(b.x, b.y));
+        let p1 = view.pt(Point2::new(b.x + b.w.max(1.0), b.y + b.h.max(1.0)));
+        let (bx, by) = (p0.0.min(p1.0), p0.1.min(p1.1));
+        let bw = (p1.0 - p0.0).abs().max(2.0);
+        let bh = (p1.1 - p0.1).abs().max(2.0);
+        c.rect_fill(bx, by, bw, bh, tint);
+        c.dash(3.0, 2.0);
+        c.rect(bx, by, bw, bh, color, 1.1);
+        c.solid();
+        let label = if b.name.trim().is_empty() { "Block" } else { b.name.trim() };
+        let tab_w = ((label.chars().count() as f32) * 5.2 + 12.0).clamp(30.0, (bw - 2.0).max(30.0));
+        c.rect_fill(bx, by - 12.0, tab_w, 11.0, color);
+        c.text(bx + 4.5, by - 4.0, 7.5, "F2", "left", label, rgb(255, 255, 255));
+    }
     // wires
     for w in &project.schematic.wires {
         if w.points.len() < 2 {

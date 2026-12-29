@@ -363,6 +363,7 @@ pub fn schematic_describe(project: &Project, library: &Library) -> Value {
         "labels": project.schematic.labels,
         "no_connects": project.schematic.no_connects,
         "texts": project.schematic.texts,
+        "blocks": project.schematic.blocks,
         "pins": pins,
         "stats": {
             "symbols": project.schematic.symbols.len(),

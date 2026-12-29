@@ -833,6 +833,12 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
                 ctx.project.routing = routing;
                 json!({"ok": true, "routing": ctx.project.routing})
             }
+            "schematic_blocks_auto" => {
+                let layout = req.get("layout").and_then(|v| v.as_bool()).unwrap_or(true);
+                let report = seda_schematic::blocks::auto_blocks(&mut ctx.project, &lib, layout);
+                report
+            }
+            "schematic_blocks_clear" => seda_schematic::blocks::clear_blocks(&mut ctx.project),
             "update_firmware" => {
                 let doc_val = req.get("firmware").unwrap_or(req);
                 let doc = crate::firmware::doc_from_json(doc_val)?;
