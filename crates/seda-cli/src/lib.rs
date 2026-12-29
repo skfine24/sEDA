@@ -649,6 +649,30 @@ struct RouteArgs {
     neck_down_width: Option<f64>,
     #[arg(long)]
     auto_neck_down: bool,
+    /// Retry remaining unrouted nets with a full-board global neck-down width cap.
+    #[arg(long)]
+    auto_neck_down_all: bool,
+    /// Allow adjacent-layer microvia transitions (laser microvias).
+    #[arg(long)]
+    microvias: bool,
+    /// Optional microvia diameter override in mm.
+    #[arg(long)]
+    microvia_diameter: Option<f64>,
+    /// Optional microvia drill override in mm.
+    #[arg(long)]
+    microvia_drill: Option<f64>,
+    /// Additional blind/buried via layer pairs, comma-separated LAYER:LAYER.
+    #[arg(long)]
+    via_pairs: Option<String>,
+    /// Experimental: allow soft pad-escape anchors during congestion passes.
+    #[arg(long)]
+    soft_pad_escape: bool,
+    /// Disable automatic plane-net return/stitching vias.
+    #[arg(long)]
+    no_stitch_vias: bool,
+    /// Do not keep impedance/diff-pair tracks off uncovered reference-plane voids.
+    #[arg(long)]
+    no_avoid_plane_voids: bool,
     #[arg(long, default_value = "completion")]
     objective: String,
     #[arg(long)]
@@ -2571,6 +2595,14 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
             fixed: merged.fixed.clone(),
             plane_layers: merged.plane_layers.clone(),
             auto_neck_down: args.auto_neck_down,
+            auto_neck_down_all: args.auto_neck_down_all,
+            microvias: args.microvias,
+            microvia_diameter: args.microvia_diameter,
+            microvia_drill: args.microvia_drill,
+            via_pairs: args.via_pairs.clone(),
+            soft_pad_escape: args.soft_pad_escape,
+            no_stitch_vias: args.no_stitch_vias,
+            no_avoid_plane_voids: args.no_avoid_plane_voids,
         };
         let (mut report, joint_ok) = joint::run_joint(&mut ctx, &library, &cfg)?;
         let mut ok = joint_ok;
@@ -2628,6 +2660,14 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
             via_cost,
             soft_penalty,
             plane_layers: merged.plane_layers.clone(),
+            auto_neck_down_all: args.auto_neck_down_all,
+            microvias: args.microvias,
+            microvia_diameter: args.microvia_diameter,
+            microvia_drill: args.microvia_drill,
+            via_pairs: args.via_pairs.clone(),
+            soft_pad_escape: args.soft_pad_escape,
+            no_stitch_vias: args.no_stitch_vias,
+            no_avoid_plane_voids: args.no_avoid_plane_voids,
         };
         let mut report =
             incremental::run_incremental_route(&mut ctx.project, &library, &cfg, &nets)?;
@@ -2787,6 +2827,30 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         if args.auto_neck_down {
             spcb_args.push("--auto-neck-down".into());
         }
+    }
+    if args.auto_neck_down_all {
+        spcb_args.push("--auto-neck-down-all".into());
+    }
+    if args.microvias {
+        spcb_args.push("--microvias".into());
+    }
+    if let Some(d) = args.microvia_diameter {
+        spcb_args.extend(["--microvia-diameter".into(), d.to_string()]);
+    }
+    if let Some(d) = args.microvia_drill {
+        spcb_args.extend(["--microvia-drill".into(), d.to_string()]);
+    }
+    if let Some(p) = &args.via_pairs {
+        spcb_args.extend(["--via-pairs".into(), p.clone()]);
+    }
+    if args.soft_pad_escape {
+        spcb_args.push("--soft-pad-escape".into());
+    }
+    if args.no_stitch_vias {
+        spcb_args.push("--no-stitch-vias".into());
+    }
+    if args.no_avoid_plane_voids {
+        spcb_args.push("--no-avoid-plane-voids".into());
     }
     if !merged.fixed.is_empty() {
         spcb_args.extend(["--fixed".into(), merged.fixed.join(",")]);

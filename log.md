@@ -2156,3 +2156,34 @@
     embedded, release package verified from zip.
 - **Known limitations:** native window is Windows-only; requires Microsoft Edge WebView2
   Runtime (falls back to default browser); no tray icon / multiple tabs / native menu yet.
+
+## 2026-12-29 — sPCB bridge compatibility (via kinds/spans, replaced_nets, router flags)
+
+- **Summary:**
+  - `seda-core`: added `ViaKind` (`through` default, `blind`, `buried`, `micro`; omitted from
+    JSON when through) and `Via.kind`, backward compatible with existing `seda/1` files.
+  - `seda-cad`: sPCB plan import reads `replaced_nets` (when non-empty, copper of nets not in
+    the list is preserved and IDs are deduplicated) and `via.kind` (falls back to layer-span
+    inference); native DRC exempts microvias from through-via minimum diameter/drill while
+    checking two-layer span and keeping annular-ring checks.
+  - `seda-kicad`: KiCad writer preserves via span and emits `(via micro ...)` / `(via blind
+    ...)` tokens; importer parses via kind and infers buried vias from inner-layer spans.
+  - `seda-cli`: `route` adds `--auto-neck-down-all`, `--microvias`, `--microvia-diameter`,
+    `--microvia-drill`, `--via-pairs`, `--soft-pad-escape`, `--no-stitch-vias`,
+    `--no-avoid-plane-voids`, forwarded to `spcb plan`/`optimize` including joint candidates,
+    refinement and incremental reroutes; MCP `seda_route` exposes the same fields.
+- **Files Changed:** `crates/seda-core/src/model.rs`, `crates/seda-cad/src/lib.rs`,
+  `crates/seda-cad/src/drc.rs`, `crates/seda-kicad/src/lib.rs`,
+  `crates/seda-kicad/src/import.rs`, `crates/seda-cli/src/lib.rs`,
+  `crates/seda-cli/src/joint.rs`, `crates/seda-cli/src/incremental.rs`,
+  `crates/seda-cli/src/serve.rs`, `crates/seda-cli/src/mcp.rs`,
+  `crates/seda-cad/tests/cad.rs`, `crates/seda-kicad/tests/kicad.rs`, `README.md`, `log.md`.
+- **Reason:** sEDA is the primary front end for the sPCB routing engine; its bridge must
+  expose current sPCB options and preserve additive plan fields so microvia/blind via routes
+  survive import, native DRC and KiCad mirror round trips.
+- **Validation:** `cargo test --workspace`: 117 tests pass (new via kind/span roundtrip and
+  plan `replaced_nets`/via-kind/DRC tests). Real 4-layer `examples/blinky` copy with
+  `seda route --optimize --auto-neck-down-all --microvias --via-pairs F.Cu:In1.Cu,B.Cu:In2.Cu
+  --no-avoid-plane-voids`: `ok=true`, spcb exit 0, 13 tracks / 1 microvia, native DRC ok,
+  saved `.seda.json` via `kind=micro, layers=[0,1]`, KiCad mirror `(via micro ... layers
+  "F.Cu" "In1.Cu")`.

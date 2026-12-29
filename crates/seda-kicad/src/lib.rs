@@ -17,7 +17,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use seda_cad::{collect_pads, pad_net_map};
-use seda_core::{write_text_atomic, LabelKind, PartDef, Project, Side};
+use seda_core::{write_text_atomic, LabelKind, PartDef, Project, Side, ViaKind};
 use seda_library::Library;
 use seda_schematic::extract_netlist;
 
@@ -440,19 +440,37 @@ pub fn write_kicad_pcb(
                 warnings.push(format!("via {} references undeclared net '{}'", v.id, v.net));
                 continue;
             };
+            let span = v.layer_span(count);
+            let top_idx = span.first().copied().unwrap_or(0).min(count.saturating_sub(1));
+            let bottom_idx = span
+                .last()
+                .copied()
+                .unwrap_or(count.saturating_sub(1))
+                .min(count.saturating_sub(1));
             let top = board
                 .copper_layers
-                .first()
+                .get(top_idx)
                 .map(|l| l.name.clone())
+                .or_else(|| board.copper_layers.first().map(|l| l.name.clone()))
                 .unwrap_or_else(|| "F.Cu".into());
             let bottom = board
                 .copper_layers
-                .last()
+                .get(bottom_idx)
                 .map(|l| l.name.clone())
+                .or_else(|| board.copper_layers.last().map(|l| l.name.clone()))
                 .unwrap_or_else(|| "B.Cu".into());
+            let partial_span = !(top_idx == 0 && bottom_idx + 1 == count);
+            // KiCad only distinguishes through, blind/buried (`blind`) and microvia (`micro`).
+            let kind_token = match v.kind {
+                ViaKind::Micro => " micro",
+                ViaKind::Blind | ViaKind::Buried => " blind",
+                ViaKind::Through if partial_span => " blind",
+                ViaKind::Through => "",
+            };
             let _ = writeln!(
                 s,
-                "\t(via\n\t\t(at {} {})\n\t\t(size {})\n\t\t(drill {})\n\t\t(layers \"{}\" \"{}\")\n\t\t(net {})\n\t\t(uuid \"{}\")\n\t)",
+                "\t(via{}\n\t\t(at {} {})\n\t\t(size {})\n\t\t(drill {})\n\t\t(layers \"{}\" \"{}\")\n\t\t(net {})\n\t\t(uuid \"{}\")\n\t)",
+                kind_token,
                 fmt_num(v.x),
                 fmt_num(v.y),
                 fmt_num(v.diameter),

@@ -25,6 +25,14 @@ pub struct IncrementalConfig {
     pub via_cost: Option<f64>,
     pub soft_penalty: Option<f64>,
     pub plane_layers: Vec<String>,
+    pub auto_neck_down_all: bool,
+    pub microvias: bool,
+    pub microvia_diameter: Option<f64>,
+    pub microvia_drill: Option<f64>,
+    pub via_pairs: Option<String>,
+    pub soft_pad_escape: bool,
+    pub no_stitch_vias: bool,
+    pub no_avoid_plane_voids: bool,
 }
 
 /// All non-empty net names on a footprint's pads (schematic netlist + imported pad nets).
@@ -141,6 +149,30 @@ pub fn run_incremental_route(
     }
     if !cfg.plane_layers.is_empty() {
         args.extend(["--plane-layers".into(), cfg.plane_layers.join(",")]);
+    }
+    if cfg.auto_neck_down_all {
+        args.push("--auto-neck-down-all".into());
+    }
+    if cfg.microvias {
+        args.push("--microvias".into());
+    }
+    if let Some(d) = cfg.microvia_diameter {
+        args.extend(["--microvia-diameter".into(), d.to_string()]);
+    }
+    if let Some(d) = cfg.microvia_drill {
+        args.extend(["--microvia-drill".into(), d.to_string()]);
+    }
+    if let Some(p) = &cfg.via_pairs {
+        args.extend(["--via-pairs".into(), p.clone()]);
+    }
+    if cfg.soft_pad_escape {
+        args.push("--soft-pad-escape".into());
+    }
+    if cfg.no_stitch_vias {
+        args.push("--no-stitch-vias".into());
+    }
+    if cfg.no_avoid_plane_voids {
+        args.push("--no-avoid-plane-voids".into());
     }
     let output = Command::new(&cfg.spcb)
         .args(&args)

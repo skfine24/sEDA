@@ -95,6 +95,14 @@ fn incremental_config_for(ctx: &ProjectCtx, req: &Value) -> Option<crate::increm
         via_cost: ctx.project.routing.via_cost,
         soft_penalty: ctx.project.routing.soft_penalty,
         plane_layers: Vec::new(),
+        auto_neck_down_all: false,
+        microvias: false,
+        microvia_diameter: None,
+        microvia_drill: None,
+        via_pairs: None,
+        soft_pad_escape: false,
+        no_stitch_vias: false,
+        no_avoid_plane_voids: false,
     })
 }
 

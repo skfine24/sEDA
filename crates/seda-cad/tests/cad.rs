@@ -1149,3 +1149,45 @@ fn drc_impedance_check_uses_stackup_dielectrics_and_netclass_target() {
     assert!(c.ok, "{}", c.detail);
     assert!(c.detail.contains("no impedance_ohm limits configured"));
 }
+
+#[test]
+fn plan_import_uses_replaced_nets_and_via_kind() {
+    let lib = Library::builtin();
+    let mut project = two_connector_project(&lib);
+    sync_board(&mut project, &lib);
+    add_track(&mut project, "N1", "F.Cu", Some(0.25), vec![Point2::new(5.0, 5.0), Point2::new(10.0, 5.0)]).unwrap();
+    add_track(&mut project, "OTHER", "F.Cu", Some(0.25), vec![Point2::new(5.0, 8.0), Point2::new(10.0, 8.0)]).unwrap();
+    add_via(&mut project, "N1", 10.0, 5.0, None, None).unwrap();
+    add_via(&mut project, "OTHER", 10.0, 8.0, None, None).unwrap();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!("seda-replace-{}-{stamp}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let route = dir.join("route.json");
+    std::fs::write(
+        &route,
+        r#"{"schema":"spcb/1","replaced_nets":["N1"],
+            "tracks":[{"net":"N1","layer":1,"width":0.25,"points":[{"x":6,"y":6},{"x":11,"y":6},{"x":11,"y":9}]}],
+            "vias":[{"net":"N1","x":11,"y":9,"diameter":0.45,"drill":0.15,"layers":[0,1],"kind":"micro"}],
+            "unrouted":[]}"#,
+    )
+    .unwrap();
+    let other_tracks_before = project.board.tracks.iter().filter(|t| t.net == "OTHER").count();
+    let other_vias_before = project.board.vias.iter().filter(|v| v.net == "OTHER").count();
+    let report = import_spcb_plans(&mut project, None, Some(&route)).unwrap();
+    assert_eq!(report.applied_tracks, 1);
+    assert_eq!(report.applied_vias, 1);
+    assert_eq!(project.board.tracks.iter().filter(|t| t.net == "N1").count(), 1);
+    assert_eq!(project.board.vias.iter().filter(|v| v.net == "N1").count(), 1);
+    assert_eq!(project.board.tracks.iter().filter(|t| t.net == "OTHER").count(), other_tracks_before);
+    assert_eq!(project.board.vias.iter().filter(|v| v.net == "OTHER").count(), other_vias_before);
+    let via = project.board.vias.iter().find(|v| v.net == "N1").unwrap();
+    assert_eq!(via.kind, seda_core::ViaKind::Micro);
+    assert_eq!(via.layers, vec![0, 1]);
+    let drc = run_drc(&project, &lib);
+    let via_size = drc.checks.iter().find(|c| c.name == "via_size").unwrap();
+    assert!(via_size.ok, "microvia below through-via minimum should pass microvia DRC: {}", via_size.detail);
+    let _ = std::fs::remove_dir_all(&dir);
+}

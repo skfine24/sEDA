@@ -759,6 +759,33 @@ impl Track {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ViaKind {
+    #[default]
+    Through,
+    Blind,
+    Buried,
+    Micro,
+}
+
+fn via_kind_is_through(kind: &ViaKind) -> bool {
+    matches!(kind, ViaKind::Through)
+}
+
+impl ViaKind {
+    /// Parse an sPCB/KiCad via kind token; `None` for unknown tokens.
+    pub fn from_token(token: &str) -> Option<Self> {
+        match token.trim().to_ascii_lowercase().as_str() {
+            "through" => Some(ViaKind::Through),
+            "blind" => Some(ViaKind::Blind),
+            "buried" => Some(ViaKind::Buried),
+            "micro" | "microvia" => Some(ViaKind::Micro),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Via {
     pub id: String,
@@ -772,6 +799,9 @@ pub struct Via {
     pub layers: Vec<usize>,
     #[serde(default)]
     pub locked: bool,
+    /// Through (default, omitted from JSON), blind, buried or microvia.
+    #[serde(default, skip_serializing_if = "via_kind_is_through")]
+    pub kind: ViaKind,
 }
 
 impl Via {

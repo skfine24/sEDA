@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use seda_core::{
     default_copper_layers, polygon_bbox, rotate_ccw, BoardFootprint, BoardPad, CopperLayer,
-    FootprintDef, PartDef, Point2, Project, SchSymbol, Side, Track, Via,
+    FootprintDef, PartDef, Point2, Project, SchSymbol, Side, Track, Via, ViaKind,
 };
 use seda_library::Library;
 use seda_schematic::extract_netlist;
@@ -725,6 +725,7 @@ pub fn add_via(
         drill,
         layers: Vec::new(),
         locked: false,
+        kind: seda_core::ViaKind::Through,
     });
     Ok(id)
 }
@@ -838,6 +839,9 @@ struct SpcbRoutePlan {
     vias: Vec<SpcbVia>,
     #[serde(default)]
     unrouted: Vec<serde_json::Value>,
+    /// Authoritative nets replaced by this plan; empty for older plans.
+    #[serde(default)]
+    replaced_nets: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -861,6 +865,42 @@ struct SpcbVia {
     layers: Vec<usize>,
     #[serde(default)]
     uuid: Option<String>,
+    #[serde(default)]
+    kind: Option<String>,
+}
+
+fn spcb_via_kind(kind: Option<&str>, layers: &[usize], copper_count: usize) -> ViaKind {
+    if let Some(k) = kind.and_then(ViaKind::from_token) {
+        return k;
+    }
+    let full = layers.len() == copper_count
+        && layers.first() == Some(&0)
+        && layers.last() == Some(&copper_count.saturating_sub(1));
+    if layers.len() >= 2 && !full {
+        if layers.first().copied().unwrap_or(0) > 0
+            && layers.last().copied().unwrap_or(0) + 1 < copper_count
+        {
+            ViaKind::Buried
+        } else {
+            ViaKind::Blind
+        }
+    } else {
+        ViaKind::Through
+    }
+}
+
+fn unique_spcb_id(base: &str, used: &mut BTreeSet<String>) -> String {
+    if used.insert(base.to_string()) {
+        return base.to_string();
+    }
+    let mut n = 0usize;
+    loop {
+        let cand = format!("{base}-{n}");
+        if used.insert(cand.clone()) {
+            return cand;
+        }
+        n += 1;
+    }
 }
 
 pub fn import_spcb_plans(
@@ -913,6 +953,17 @@ pub fn import_spcb_plans(
         let text = seda_core::read_text_bom(p)?;
         let plan: SpcbRoutePlan = serde_json::from_str(&text)
             .map_err(|e| format!("invalid sPCB route plan {}: {e}", p.display()))?;
+        let replacing = !plan.replaced_nets.is_empty();
+        let replaced: BTreeSet<&str> = plan.replaced_nets.iter().map(|s| s.as_str()).collect();
+        let mut existing_ids: BTreeSet<String> = BTreeSet::new();
+        if replacing {
+            // Authoritative replacement scope: preserve copper of nets the plan did not
+            // select (for example zone nets left to the pour) and replace only listed nets.
+            project.board.tracks.retain(|t| !replaced.contains(t.net.as_str()));
+            project.board.vias.retain(|v| !replaced.contains(v.net.as_str()));
+            existing_ids.extend(project.board.tracks.iter().map(|t| t.id.clone()));
+            existing_ids.extend(project.board.vias.iter().map(|v| v.id.clone()));
+        }
         let mut tracks = Vec::new();
         for (i, t) in plan.tracks.into_iter().enumerate() {
             if t.layer >= copper_count {
@@ -921,14 +972,25 @@ pub fn import_spcb_plans(
                     .push(format!("route plan track #{i} uses layer {} outside board stack; skipped", t.layer));
                 continue;
             }
-            tracks.push(Track {
-                id: t.uuid.unwrap_or_else(|| format!("spcb-track-{i}")),
+            let base = t.uuid.unwrap_or_else(|| format!("spcb-track-{i}"));
+            let id = if replacing {
+                unique_spcb_id(&base, &mut existing_ids)
+            } else {
+                base
+            };
+            let track = Track {
+                id,
                 net: t.net,
                 layer: t.layer,
                 width: t.width,
                 points: t.points,
                 locked: false,
-            });
+            };
+            if replacing {
+                project.board.tracks.push(track);
+            } else {
+                tracks.push(track);
+            }
         }
         let mut vias = Vec::new();
         for (i, v) in plan.vias.into_iter().enumerate() {
@@ -937,8 +999,15 @@ pub fn import_spcb_plans(
             if layers.is_empty() {
                 layers = (0..copper_count).collect();
             }
-            vias.push(Via {
-                id: v.uuid.unwrap_or_else(|| format!("spcb-via-{i}")),
+            let kind = spcb_via_kind(v.kind.as_deref(), &layers, copper_count);
+            let base = v.uuid.unwrap_or_else(|| format!("spcb-via-{i}"));
+            let id = if replacing {
+                unique_spcb_id(&base, &mut existing_ids)
+            } else {
+                base
+            };
+            let via = Via {
+                id,
                 net: v.net,
                 x: v.x,
                 y: v.y,
@@ -946,12 +1015,33 @@ pub fn import_spcb_plans(
                 drill: v.drill,
                 layers,
                 locked: false,
-            });
+                kind,
+            };
+            if replacing {
+                project.board.vias.push(via);
+            } else {
+                vias.push(via);
+            }
         }
-        report.applied_tracks = tracks.len();
-        report.applied_vias = vias.len();
-        project.board.tracks = tracks;
-        project.board.vias = vias;
+        report.applied_tracks = if replacing { 0 } else { tracks.len() };
+        report.applied_vias = if replacing { 0 } else { vias.len() };
+        if !replacing {
+            project.board.tracks = tracks;
+            project.board.vias = vias;
+        } else {
+            report.applied_tracks = project
+                .board
+                .tracks
+                .iter()
+                .filter(|t| replaced.contains(t.net.as_str()))
+                .count();
+            report.applied_vias = project
+                .board
+                .vias
+                .iter()
+                .filter(|v| replaced.contains(v.net.as_str()))
+                .count();
+        }
         for u in plan.unrouted {
             let name = u
                 .get("net")
@@ -1045,6 +1135,7 @@ pub fn import_spcb_route_incremental(
                 n += 1;
             }
         }
+        let kind = spcb_via_kind(v.kind.as_deref(), &layers, copper_count);
         project.board.vias.push(Via {
             id,
             net: v.net,
@@ -1054,6 +1145,7 @@ pub fn import_spcb_route_incremental(
             drill: v.drill,
             layers,
             locked: false,
+            kind,
         });
         added_vias += 1;
     }

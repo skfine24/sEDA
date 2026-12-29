@@ -106,6 +106,15 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   routing fails the move is reverted. `incremental_route` HTTP command reroutes arbitrary
   nets/reference; MCP `seda_route` accepts `joint`, `place_candidates`, `refine`,
   `place_iterations`, `incremental`, `nets`, `footprint`.
+- **sPCB engine parity (build 58+ bridge):** the route bridge forwards `--auto-neck-down-all`,
+  `--microvias`, `--microvia-diameter`, `--microvia-drill`, `--via-pairs`,
+  `--soft-pad-escape`, `--no-stitch-vias` and `--no-avoid-plane-voids` to `spcb plan` /
+  `optimize` (also joint and incremental reroutes), with matching `seda_route` MCP fields.
+  Plan import honors authoritative `replaced_nets` (copper of nets not selected by the plan
+  is preserved), imports `via.kind` (`blind`/`buried`/`micro`), and native DRC applies
+  through-via minimum size rules only to non-microvias while keeping annular-ring checks.
+  KiCad mirrors preserve via kind and layer spans (`(via micro|blind ...)` with the actual
+  first/last copper layers) on export and import.
 - **Web editor editing completeness (build 36+)**: multi-select with Shift+click on
   footprints (selected parts highlighted, dragging any selected part moves the whole group in
   one `move_footprints` command); schematic delete tool (`D` in Schematic) removes wires,

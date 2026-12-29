@@ -43,6 +43,14 @@ pub struct JointConfig {
     pub fixed: Vec<String>,
     pub plane_layers: Vec<String>,
     pub auto_neck_down: bool,
+    pub auto_neck_down_all: bool,
+    pub microvias: bool,
+    pub microvia_diameter: Option<f64>,
+    pub microvia_drill: Option<f64>,
+    pub via_pairs: Option<String>,
+    pub soft_pad_escape: bool,
+    pub no_stitch_vias: bool,
+    pub no_avoid_plane_voids: bool,
 }
 
 fn round3(v: f64) -> f64 {
@@ -201,6 +209,30 @@ pub fn run_joint(
         }
         if cfg.auto_neck_down {
             rargs.push("--rescue".into());
+        }
+        if cfg.auto_neck_down_all {
+            rargs.push("--auto-neck-down-all".into());
+        }
+        if cfg.microvias {
+            rargs.push("--microvias".into());
+        }
+        if let Some(d) = cfg.microvia_diameter {
+            rargs.extend(["--microvia-diameter".into(), d.to_string()]);
+        }
+        if let Some(d) = cfg.microvia_drill {
+            rargs.extend(["--microvia-drill".into(), d.to_string()]);
+        }
+        if let Some(p) = &cfg.via_pairs {
+            rargs.extend(["--via-pairs".into(), p.clone()]);
+        }
+        if cfg.soft_pad_escape {
+            rargs.push("--soft-pad-escape".into());
+        }
+        if cfg.no_stitch_vias {
+            rargs.push("--no-stitch-vias".into());
+        }
+        if cfg.no_avoid_plane_voids {
+            rargs.push("--no-avoid-plane-voids".into());
         }
         let (rexit, rerr, rsum) = run_spcb(&cfg.spcb, &rargs)?;
         let route_plan = route_dir.join(format!("{}.route.json", cfg.stem));
@@ -378,6 +410,30 @@ pub fn run_joint(
                 }
                 if let Some(v) = cfg.via_cost {
                     args.extend(["--via-cost".into(), v.to_string()]);
+                }
+                if cfg.auto_neck_down_all {
+                    args.push("--auto-neck-down-all".into());
+                }
+                if cfg.microvias {
+                    args.push("--microvias".into());
+                }
+                if let Some(d) = cfg.microvia_diameter {
+                    args.extend(["--microvia-diameter".into(), d.to_string()]);
+                }
+                if let Some(d) = cfg.microvia_drill {
+                    args.extend(["--microvia-drill".into(), d.to_string()]);
+                }
+                if let Some(p) = &cfg.via_pairs {
+                    args.extend(["--via-pairs".into(), p.clone()]);
+                }
+                if cfg.soft_pad_escape {
+                    args.push("--soft-pad-escape".into());
+                }
+                if cfg.no_stitch_vias {
+                    args.push("--no-stitch-vias".into());
+                }
+                if cfg.no_avoid_plane_voids {
+                    args.push("--no-avoid-plane-voids".into());
                 }
                 let (_exit, _err, _sum) = run_spcb(&cfg.spcb, &args)?;
                 eval_count += 1;

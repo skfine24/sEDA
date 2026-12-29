@@ -498,6 +498,14 @@ fn tools() -> Value {
                 "net_weights": {"type": "array", "items": {"type": "string"}},
                 "neck_down_width": {"type": "number"},
                 "auto_neck_down": {"type": "boolean"},
+                "auto_neck_down_all": {"type": "boolean", "description": "Retry remaining unrouted nets with a full-board global neck-down width cap"},
+                "microvias": {"type": "boolean", "description": "Allow adjacent-layer microvia transitions (laser microvias)"},
+                "microvia_diameter": {"type": "number"},
+                "microvia_drill": {"type": "number"},
+                "via_pairs": {"type": "string", "description": "Additional blind/buried via layer pairs, comma-separated LAYER:LAYER"},
+                "soft_pad_escape": {"type": "boolean"},
+                "no_stitch_vias": {"type": "boolean"},
+                "no_avoid_plane_voids": {"type": "boolean"},
                 "objective": {"type": "string", "enum": ["completion", "width", "vias"]},
                 "neck_caps": {"type": "string"},
                 "spcb": {"type": "string"},
@@ -1369,6 +1377,14 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
             }
             if let Some(v) = num_arg(args, "neck_down_width") { cli.extend(["--neck-down-width".into(), v.to_string()]); }
             if bool_arg(args, "auto_neck_down").unwrap_or(false) { cli.push("--auto-neck-down".into()); }
+            if bool_arg(args, "auto_neck_down_all").unwrap_or(false) { cli.push("--auto-neck-down-all".into()); }
+            if bool_arg(args, "microvias").unwrap_or(false) { cli.push("--microvias".into()); }
+            if let Some(v) = num_arg(args, "microvia_diameter") { cli.extend(["--microvia-diameter".into(), v.to_string()]); }
+            if let Some(v) = num_arg(args, "microvia_drill") { cli.extend(["--microvia-drill".into(), v.to_string()]); }
+            if let Some(v) = str_arg(args, "via_pairs") { cli.extend(["--via-pairs".into(), v]); }
+            if bool_arg(args, "soft_pad_escape").unwrap_or(false) { cli.push("--soft-pad-escape".into()); }
+            if bool_arg(args, "no_stitch_vias").unwrap_or(false) { cli.push("--no-stitch-vias".into()); }
+            if bool_arg(args, "no_avoid_plane_voids").unwrap_or(false) { cli.push("--no-avoid-plane-voids".into()); }
             if let Some(v) = str_arg(args, "objective") { cli.extend(["--objective".into(), v]); }
             if let Some(v) = str_arg(args, "neck_caps") { cli.extend(["--neck-caps".into(), v]); }
             if let Some(v) = str_arg(args, "spcb") { cli.extend(["--spcb".into(), v]); }

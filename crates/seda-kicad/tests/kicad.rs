@@ -429,3 +429,48 @@ fn kicad_schematic_flat_import_builds_parts_labels_and_netlist() {
     let erc = seda_schematic::run_erc(&import.project, &lib);
     assert_eq!(erc.errors, 0, "unexpected ERC errors: {:?}", erc.violations.iter().filter(|v| v.severity == "error").map(|v| v.message.clone()).collect::<Vec<_>>());
 }
+
+#[test]
+fn via_kinds_and_spans_roundtrip_through_kicad_mirror() {
+    let (lib, mut project) = fixture();
+    project.board.copper_layers = seda_core::default_copper_layers(4);
+    let via = |id: &str, x: f64, layers: Vec<usize>, kind: seda_core::ViaKind| seda_core::Via {
+        id: id.into(),
+        net: "LED".into(),
+        x,
+        y: 12.0,
+        diameter: 0.3,
+        drill: 0.15,
+        layers,
+        locked: false,
+        kind,
+    };
+    project.board.vias = vec![
+        via("v-through", 20.0, Vec::new(), seda_core::ViaKind::Through),
+        via("v-blind", 22.0, vec![0, 1], seda_core::ViaKind::Blind),
+        via("v-buried", 24.0, vec![1, 2], seda_core::ViaKind::Buried),
+        via("v-micro", 26.0, vec![0, 1], seda_core::ViaKind::Micro),
+    ];
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("seda-kicad-via-{}-{stamp}", std::process::id()));
+    export_kicad(&project, &lib, &dir, "via", true).unwrap();
+    let text = std::fs::read_to_string(dir.join("via.kicad_pcb")).unwrap();
+    assert_eq!(text.matches("(via micro\n").count(), 1, "{text}");
+    assert_eq!(text.matches("(via blind\n").count(), 2, "{text}");
+    assert!(text.contains("(layers \"F.Cu\" \"B.Cu\")"), "{text}");
+    assert!(text.contains("(layers \"F.Cu\" \"In1.Cu\")"), "{text}");
+    assert!(text.contains("(layers \"In1.Cu\" \"In2.Cu\")"), "{text}");
+    let (imported, report) = seda_kicad::parse_kicad_pcb(&text, "via").unwrap();
+    assert_eq!(report.vias, 4);
+    let kinds: Vec<(seda_core::ViaKind, Vec<usize>)> = imported
+        .board
+        .vias
+        .iter()
+        .map(|v| (v.kind, v.layers.clone()))
+        .collect();
+    assert_eq!(kinds[0], (seda_core::ViaKind::Through, Vec::new()));
+    assert_eq!(kinds[1], (seda_core::ViaKind::Blind, vec![0, 1]));
+    assert_eq!(kinds[2], (seda_core::ViaKind::Buried, vec![1, 2]));
+    assert_eq!(kinds[3], (seda_core::ViaKind::Micro, vec![0, 1]));
+    let _ = std::fs::remove_dir_all(&dir);
+}

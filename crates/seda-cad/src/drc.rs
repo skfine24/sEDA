@@ -627,16 +627,26 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
     {
         let mut items = Vec::new();
         for v in &board.vias {
-            if v.diameter + 1e-9 < project.design_rules.min_via_diameter {
+            let is_micro = matches!(v.kind, seda_core::ViaKind::Micro);
+            // Microvias are laser-drilled adjacent-layer vias: size is governed by
+            // stackup/supplier microvia rules, not the through-via netclass minimum.
+            if !is_micro && v.diameter + 1e-9 < project.design_rules.min_via_diameter {
                 items.push(format!(
                     "via {} diameter {:.3} mm < minimum {:.3} mm",
                     v.id, v.diameter, project.design_rules.min_via_diameter
                 ));
             }
-            if v.drill + 1e-9 < project.design_rules.min_via_drill {
+            if !is_micro && v.drill + 1e-9 < project.design_rules.min_via_drill {
                 items.push(format!(
                     "via {} drill {:.3} mm < minimum {:.3} mm",
                     v.id, v.drill, project.design_rules.min_via_drill
+                ));
+            }
+            if is_micro && v.layer_span(board.copper_count()).len() != 2 {
+                items.push(format!(
+                    "microvia {} spans {} layer(s); expected exactly two adjacent layers",
+                    v.id,
+                    v.layer_span(board.copper_count()).len()
                 ));
             }
             let ring = (v.diameter - v.drill) / 2.0;

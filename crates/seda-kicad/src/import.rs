@@ -15,7 +15,7 @@ use std::path::Path;
 
 use seda_core::{
     default_copper_layers, now_unix, BoardDoc, BoardFootprint, BoardPad, BoardText, CopperLayer,
-    DesignRules, NetClass, PadShape, Point2, Project, Side, Track, Via, Zone,
+    DesignRules, NetClass, PadShape, Point2, Project, Side, Track, Via, ViaKind, Zone,
 };
 use seda_core::{polygon_area, polygon_bbox};
 
@@ -1063,6 +1063,31 @@ pub fn parse_kicad_pcb(text: &str, name: &str) -> Result<(Project, KicadImportRe
                 }
             }
         }
+        let full = span.len() == count_layers
+            && span.first() == Some(&0)
+            && span.last() == Some(&(count_layers.saturating_sub(1)));
+        let inner = !span.is_empty()
+            && span.first().copied().unwrap_or(0) > 0
+            && span.last().copied().unwrap_or(0) + 1 < count_layers;
+        let kind = match v.arg(0) {
+            Some("micro") => ViaKind::Micro,
+            Some("blind") => {
+                if inner {
+                    ViaKind::Buried
+                } else {
+                    ViaKind::Blind
+                }
+            }
+            Some("buried") => ViaKind::Buried,
+            _ if !span.is_empty() && !full => {
+                if inner {
+                    ViaKind::Buried
+                } else {
+                    ViaKind::Blind
+                }
+            }
+            _ => ViaKind::Through,
+        };
         board.vias.push(Via {
             id: format!("kicad-via-{i}"),
             net,
@@ -1072,6 +1097,7 @@ pub fn parse_kicad_pcb(text: &str, name: &str) -> Result<(Project, KicadImportRe
             drill,
             layers: span,
             locked: false,
+            kind,
         });
         via_count += 1;
     }
