@@ -9,6 +9,9 @@ and quick start.
 > Build 62 (v0.1.62) was a documentation/presentation build (GitHub-ready README,
 > screenshots, LICENSE, packaged docs). Build 63 (v0.1.63) adds schematic functional
 > blocks (`seda sch block ...`, SVG/PDF/Web frames, `seda_schematic_blocks` MCP tool).
+> Build 64 (v0.1.64) adds a Windows installer (Inno Setup 6): `seda-<version>-setup.exe`
+> installs to `C:\Program Files\SYUBEA\sEDA` with Start Menu/desktop shortcuts, an optional
+> PATH entry and an uninstaller (`scripts/seda.iss`, `scripts/make_installer.ps1`).
 
 ## Overview
 
@@ -303,7 +306,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   static HTML coverage and runs `node --check` on the editor script; the Rust test
   `editor_i18n_dictionary_covers_ko_es_en` validates the embedded dictionary.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.63`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.64`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -1284,22 +1287,43 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) + seda-gui(.exe) (v0.1.63, build 63)
+cargo build --release        # target/release/seda(.exe) + seda-gui(.exe) (v0.1.64, build 64)
 cargo test --workspace       # 146 tests
 ```
 
 - **Release distribution (`scripts/make_dist.ps1`)**: run
-  `powershell -ExecutionPolicy Bypass -File scripts\make_dist.ps1 [-SkipBuild]` to build the
-  release binaries (unless `-SkipBuild`) and package `dist\seda-<version>-win64\` with
-  `seda-gui.exe` (native window app), `seda.exe` (CLI), `README.md`, `RELEASE_NOTES.md`
-  (version, commit, UTC build time, sizes, SHA-256, quick start), and the `examples\blinky`
-  sample project, plus a portable
+  `powershell -ExecutionPolicy Bypass -File scripts\make_dist.ps1 [-SkipBuild] [-SkipInstaller]`
+  to build the release binaries (unless `-SkipBuild`) and package `dist\seda-<version>-win64\`
+  with `seda-gui.exe` (native window app), `seda.exe` (CLI), `README.md`, `RELEASE_NOTES.md`
+  (version, commit, UTC build time, sizes, SHA-256, quick start), `LICENSE`, `docs\` and the
+  `examples\blinky` sample project, plus a portable
   `dist\seda-<version>-win64.zip` (forward-slash entry names with the folder prefix),
-  `dist\seda.exe` (latest standalone copy) and `dist\SHA256SUMS.txt` (every packaged file and
-  the zip). `dist/` is gitignored.
+  `dist\seda-<version>-setup.exe` (Inno Setup installer, unless `-SkipInstaller`),
+  `dist\seda.exe` (latest standalone copy) and `dist\SHA256SUMS.txt` (every packaged file,
+  the zip and the installer). `dist/` is gitignored.
+- **Windows installer (`scripts/make_installer.ps1`, `scripts/seda.iss`, build 64+)**:
+  Inno Setup 6.3+ script (`ISCC.exe`, auto-detected under
+  `%LOCALAPPDATA%\Programs\Inno Setup 6`, `C:\Program Files (x86)\Inno Setup 6` or via
+  `-Iscc`; install with `winget install --id JRSoftware.InnoSetup --scope user`). Output
+  `dist\seda-<version>-setup.exe`, also hashed in `SHA256SUMS.txt`. `seda.iss` is UTF-8 with
+  BOM (Korean/Spanish custom messages). `DefaultDirName={autopf}\SYUBEA\sEDA`:
+  `C:\Program Files\SYUBEA\sEDA` for the default all-users install (admin approval),
+  `%LOCALAPPDATA%\Programs\SYUBEA\sEDA` for `/CURRENTUSER` or the non-admin "Install for
+  me only" wizard choice. Wizard languages: English (fallback), Korean, Spanish; modern
+  style with a generated 138x140 small image (`scripts/make_wizard_image.py` ->
+  `scripts/installer/wizard-small.bmp`). Payload is the `dist\seda-<version>-win64` folder.
+  Tasks page options (all `checkedonce`, i.e. checked by default on a first install and
+  remembered across upgrades): `startmenuicon` creates Start Menu shortcuts (`sEDA`,
+  `sEDA CLI`, uninstall in group `sEDA`), `desktopicon` creates `{autodesktop}\sEDA`, and
+  `addtopath` appends the install folder once to HKLM system PATH in admin mode or HKCU user
+  PATH in per-user mode, broadcasts `WM_SETTINGCHANGE` so new terminals see `seda`, and
+  removes the entry on uninstall. Deselecting a task creates no shortcut for it; uninstall
+  removes the shortcuts Inno Setup created. Stable AppId `{8E5C7C2A-9B31-4F0B-9D7F-3E7A6C1B2D40}`; upgrades refresh
+  `docs\` and `examples\` and keep user projects outside `{app}`. `x64compatible`,
+  `MinVersion=10.0`, `SetupLogging=yes`. The installer is not code-signed.
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 63 = `0.1.63`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 64 = `0.1.64`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -1338,6 +1362,22 @@ cargo test --workspace       # 146 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.64 (build 64) Windows installer validation:**
+  `cargo test --workspace -j 2` 146 tests pass (32 binaries); `scripts\check_i18n.py` OK.
+  Inno Setup 6.7.3 build: `scripts\make_dist.ps1 -SkipBuild` emits the 16-entry portable zip
+  `dist\seda-0.1.64-win64.zip` and `dist\seda-0.1.64-setup.exe`; `SHA256SUMS.txt` 18/18
+  entries verified; setup VERSIONINFO 0.1.64.0 / sEDA / SYUBEA. Silent per-user install
+  (`/CURRENTUSER /DIR=<temp>`, all tasks): payload files, docs and examples installed,
+  Start Menu shortcuts `sEDA`, `sEDA CLI`, `Uninstall sEDA`, desktop shortcut `sEDA.lnk`,
+  uninstall registry entry, installed `seda.exe --version` -> 0.1.64; install with
+  `/TASKS=""` creates no Start Menu folder and no desktop icon; default per-user destination without `/DIR` is
+  `%LOCALAPPDATA%\Programs\SYUBEA\sEDA` (all-users default `{autopf}\SYUBEA\sEDA` =
+  `C:\Program Files\SYUBEA\sEDA`). PATH task validation (HKCU): appends the install folder
+  exactly once, repeat install does not duplicate, uninstall restores the original PATH
+  value; uninstaller removes the app folder, shortcuts and uninstall entry. Upgrade
+  validation: 0.1.63 setup then 0.1.64 setup over the same folder updates the binaries to
+  0.1.64. Extracted-zip release check under restricted `PATH=System32` serves `/api/health`
+  0.1.64 and launches the native window `sEDA - demo`, exit 0.
 - **v0.1.63 (build 63) schematic functional blocks validation:**
   `cargo test --workspace -j 2` 146 tests pass (new seda-schematic `blocks::tests::*` x4:
   blinky-like classification -> Power [#FLG1,#FLG2,C1,C2,J1,U1] / Controller [U2] /
@@ -2046,6 +2086,11 @@ cargo test --workspace       # 146 tests
 
 ## Current limitations (honest scope)
 
+- **Windows installer (build 64+):** `seda-<version>-setup.exe` is not code-signed, so
+  Windows SmartScreen/User Account Control may warn; the default all-users install needs
+  administrator approval (`{autopf}\SYUBEA\sEDA` = `C:\Program Files\SYUBEA\sEDA`), while
+  `/CURRENTUSER` installs under `%LOCALAPPDATA%\Programs\SYUBEA\sEDA`. Inno Setup 6.3+
+  (`ISCC.exe`) is needed only to rebuild the installer, not to run it.
 - **Schematic functional blocks (build 63+):** block frames are sEDA-only metadata (not
   mirrored into `.kicad_sch`); automatic classification is heuristic (part metadata + net
   names), custom groupings can be added manually; auto layout is skipped when the

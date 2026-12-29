@@ -3,14 +3,17 @@
 # Usage:
 #   powershell -ExecutionPolicy Bypass -File scripts\make_dist.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts\make_dist.ps1 -SkipBuild
+#   powershell -ExecutionPolicy Bypass -File scripts\make_dist.ps1 -SkipBuild -SkipInstaller
 #
 # Outputs:
-#   dist\seda-<version>-win64\seda.exe, README.md, RELEASE_NOTES.md, examples\blinky\...
+#   dist\seda-<version>-win64\seda.exe, seda-gui.exe, README.md, LICENSE, RELEASE_NOTES.md, docs\..., examples\blinky\...
 #   dist\seda-<version>-win64.zip
+#   dist\seda-<version>-setup.exe  (Inno Setup installer; default dir C:\Program Files\SYUBEA\sEDA)
 #   dist\seda.exe                 (latest standalone executable copy)
-#   dist\SHA256SUMS.txt           (hashes of every packaged file and the zip)
+#   dist\SHA256SUMS.txt           (hashes of every packaged file, the zip and the installer)
 param(
     [switch]$SkipBuild,
+    [switch]$SkipInstaller,
     [string]$Version = ""
 )
 $ErrorActionPreference = "Stop"
@@ -80,6 +83,7 @@ routing bridge, embedded Web editor, MCP stdio server and AI assistant.
 - Commit: $commit
 - Native window app: seda-gui.exe ($guiSize bytes, SHA-256 $guiSha)
 - CLI executable: seda.exe ($size bytes, SHA-256 $sha)
+- Windows installer: seda-$Version-setup.exe (Inno Setup; default folder C:\Program Files\SYUBEA\sEDA)
 - Languages: editor UI in Korean, Spanish and English (select in the top bar; ?lang=ko|es|en URL override)
 - Platform: Windows x64, statically linked C runtime (no extra DLLs required)
 
@@ -101,6 +105,10 @@ full CLI is available from seda.exe:
     .\seda.exe --project .\demo board step --out .\demo\out\board.step --fuse-shapes --copper --silkscreen --drill-holes
     .\seda.exe step-import .\demo\out\board.step --out .\demo\out\board_mesh.stl
     .\seda.exe --project .\demo serve --host 127.0.0.1 --port 8765
+
+The Windows installer (seda-$Version-setup.exe) installs this folder to
+C:\Program Files\SYUBEA\sEDA (all users) and creates Start Menu shortcuts, an optional
+desktop icon and an optional PATH entry (uninstall removes them again).
 
 Sample project: examples\blinky (run .\seda.exe --project .\examples\blinky info).
 
@@ -160,10 +168,24 @@ foreach ($f in $files) {
 }
 $zh = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
 $lines += "$zh  $name.zip"
+
+$setupLine = ""
+if (-not $SkipInstaller) {
+    & (Join-Path $root "scripts\make_installer.ps1") -Version $Version -PayloadDir $pkg -OutputDir $dist
+    if ($LASTEXITCODE -ne 0) { throw "installer build failed" }
+    $setupPath = Join-Path $dist "seda-$Version-setup.exe"
+    if (-not (Test-Path $setupPath)) { throw "installer not found: $setupPath" }
+    $sh = (Get-FileHash $setupPath -Algorithm SHA256).Hash.ToLower()
+    $ss = (Get-Item $setupPath).Length
+    $lines += "$sh  seda-$Version-setup.exe"
+    $setupLine = "setup:   $setupPath ($ss bytes)  sha256=$sh"
+}
+
 Set-Content -Path (Join-Path $dist "SHA256SUMS.txt") -Value $lines -Encoding ASCII
 
 Write-Output "package: $pkg"
 Write-Output "zip:     $zip ($((Get-Item $zip).Length) bytes)"
 Write-Output "exe:     $((Get-Item (Join-Path $pkg 'seda.exe')).Length) bytes  sha256=$sha"
 Write-Output "gui:     $((Get-Item (Join-Path $pkg 'seda-gui.exe')).Length) bytes  sha256=$guiSha"
+if ($setupLine) { Write-Output $setupLine }
 Write-Output "commit:  $commit"

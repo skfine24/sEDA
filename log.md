@@ -2474,3 +2474,58 @@
 - **Known limitations:** blocks are sEDA-only (not written to `.kicad_sch`); classification is
   heuristic; auto layout is skipped when free wires exist; layout moves pin-attached
   labels/no-connects but not free-standing texts.
+
+
+## 2026-12-29 — Build 64 (v0.1.64): Windows installer (Inno Setup) to Program Files\SYUBEA\sEDA
+
+- **Version:** `0.1.64` (build 64).
+- **Summary:**
+  - New `scripts/seda.iss` (Inno Setup 6.3+, UTF-8 with BOM, CRLF): AppId
+    `{8E5C7C2A-9B31-4F0B-9D7F-3E7A6C1B2D40}`, `DefaultDirName={autopf}\SYUBEA\sEDA`
+    (`C:\Program Files\SYUBEA\sEDA` for the default all-users install;
+    `%LOCALAPPDATA%\Programs\SYUBEA\sEDA` with `/CURRENTUSER` or non-admin "Install for me
+    only"), x64compatible, MinVersion 10.0, modern wizard with generated 138x140
+    `scripts/installer/wizard-small.bmp` (`scripts/make_wizard_image.py`), license page,
+    English (default fallback) / Korean / Spanish languages, custom Korean/Spanish messages.
+  - Tasks page options (all `checkedonce`): `startmenuicon` (Start Menu group `sEDA` with
+    `sEDA`, `sEDA CLI`, uninstall shortcuts), `desktopicon` (`{autodesktop}\sEDA`), and
+    `addtopath` (append install dir once to HKLM system PATH in admin mode or HKCU user PATH
+    in per-user mode, broadcast `WM_SETTINGCHANGE` via `SendMessageTimeoutW`, remove entry
+    on uninstall). Uninstaller removes app files, shortcuts, uninstall registry entry and
+    restores PATH. Upgrade deletes stale `docs`/`examples` before reinstalling payload;
+    user projects live outside `{app}`.
+  - New `scripts/make_installer.ps1` (ASCII-only; locates `ISCC.exe` under
+    `%LOCALAPPDATA%\Programs\Inno Setup 6`, `Program Files (x86)\Inno Setup 6` or `-Iscc`;
+    verifies payload; writes `dist\seda-<version>-setup.exe` and prints size/SHA-256).
+    `scripts/make_dist.ps1` now builds the installer by default (`-SkipInstaller` skips),
+    adds the setup hash to `SHA256SUMS.txt` and updates release notes.
+  - Docs: README quick start (installer + portable zip), installer bullet, build section;
+    `docs/REFERENCE.md` build/installer section, versioning, validation and limitations.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `scripts/seda.iss` (new),
+  `scripts/make_installer.ps1` (new), `scripts/make_wizard_image.py` (new),
+  `scripts/installer/wizard-small.bmp` (new), `scripts/make_dist.ps1`, `README.md`,
+  `docs/REFERENCE.md`, `log.md`.
+- **Reason:** user asked for a Windows installer installing to `Programs Files\SYUBEA\sEDA`
+  with options to register desktop and Start Menu icons.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 146 tests pass (32 test binaries);
+    `python scripts/check_i18n.py`: OK (654/654 keys).
+  - Release build 0.1.64: `seda.exe` 12,660,224 B sha256 `0933f5c9f369509befbb04243b72a063181dee1bed8b38a483854d4b495207e4`, `seda-gui.exe`
+    8,259,584 B sha256 `19c6054c7e99281ccf5cb8f65a64f77c2d6443cf8600d450e032e9f4727710bf`.
+  - `scripts/make_dist.ps1 -SkipBuild` -> `dist\seda-0.1.64-win64.zip` 7,678,842 B
+    sha256 `7922951063bd87590e10d4af323cdc89a81112a4b07fba3dda4b98b901a1fb90` (16 entries), `dist\seda-0.1.64-setup.exe` 7,441,888 B sha256
+    `ce3666605718c4456645909520f0a08bed085545bfd3e9970941f50f441a6d74`; `SHA256SUMS.txt` 18/18 verified; setup VERSIONINFO 0.1.64.0 / sEDA /
+    SYUBEA.
+  - Silent installer verification (`/CURRENTUSER`, real `dist\seda-0.1.64-setup.exe`, 29
+    checks PASS): `/TASKS=""` installs payload with no Start Menu folder, no desktop icon and
+    unchanged PATH; all tasks create Start Menu links (`sEDA`, `sEDA CLI`, `Uninstall
+    sEDA.lnk`), desktop `sEDA.lnk`, PATH entry once (reinstall does not duplicate), and
+    uninstall removes app/shortcuts/registry entry and restores the original PATH; default
+    destination without `/DIR` is `%LOCALAPPDATA%\Programs\SYUBEA\sEDA`; upgrade
+    0.1.63 -> 0.1.64 refreshes binaries and RELEASE_NOTES with one uninstall entry.
+  - Extracted-zip smoke test under restricted `PATH=System32`: `/api/health` version 0.1.64,
+    demo state, native window `sEDA - demo`, exit 0.
+- **Known limitations:** installer is not code-signed (SmartScreen/UAC warning); default
+  all-users `C:\Program Files\SYUBEA\sEDA` install requires admin approval (not executed
+  silently in this non-admin session; verified via `DefaultDirName={autopf}\SYUBEA\sEDA`
+  and the per-user `{autopf}` mapping). Inno Setup 6.3+ is required only to rebuild.

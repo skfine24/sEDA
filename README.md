@@ -3,7 +3,7 @@
   <h1>sEDA</h1>
   <p><strong>AI-first electronic design automation — schematic, BOM, PCB, routing, firmware logic and manufacturing outputs in one self-contained Rust toolkit.</strong></p>
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-0.1.63-4c9aff">
+    <img alt="Version" src="https://img.shields.io/badge/version-0.1.64-4c9aff">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-3fb950">
     <img alt="Rust" src="https://img.shields.io/badge/Rust-2021-black?logo=rust">
     <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0078d4">
@@ -58,12 +58,24 @@ import.
 
 ### Windows release (recommended)
 
-1. Download / unpack `seda-0.1.63-win64.zip`.
-2. Double-click **`seda-gui.exe`** — a native window opens the project in the current folder,
+**Installer (recommended)** — run `seda-0.1.64-setup.exe`:
+
+- Default install folder: `C:\Program Files\SYUBEA\sEDA` (all users; Windows asks for
+  administrator approval). Non-administrator accounts can choose *Install for me only*
+  (`%LOCALAPPDATA%\Programs\SYUBEA\sEDA`), or run setup with `/CURRENTUSER`.
+- Options page (all three checked by default on first install): create Start Menu shortcuts
+  (`sEDA`, `sEDA CLI`, uninstall), create a desktop icon, and add the install folder to `PATH`
+  so `seda` works in new terminals (uninstall removes the `PATH` entry again).
+- Wizard languages: English, 한국어, Español. Uninstall from Settings → Apps → sEDA.
+- The installer is not code-signed, so Windows SmartScreen may ask for confirmation.
+
+**Portable zip** — download / unpack `seda-0.1.64-win64.zip`:
+
+1. Double-click **`seda-gui.exe`** — a native window opens the project in the current folder,
    or creates a demo project at `%SEDA_HOME%\demo` (default `%USERPROFILE%\sEDA\demo`).
    Microsoft Edge WebView2 Runtime is preinstalled on Windows 10/11; if it is missing, the
    editor opens in your default browser instead.
-3. Prefer the terminal? `seda.exe` is the full CLI (`seda.exe --help`, `seda.exe doctor`).
+2. Prefer the terminal? `seda.exe` is the full CLI (`seda.exe --help`, `seda.exe doctor`).
 
 ### Build from source
 
@@ -213,6 +225,10 @@ Example MCP client entry:
 ### Web editor and desktop window
 - Embedded, offline, single-file editor served by `seda serve` (std-only HTTP server) and
   hosted natively by `seda-gui.exe` (tao + wry + WebView2).
+- **Windows installer** (Inno Setup 6): `seda-<version>-setup.exe` installs `seda-gui.exe`,
+  `seda.exe`, docs and examples to `C:\Program Files\SYUBEA\sEDA` with selectable Start Menu
+  and desktop shortcut options, an optional `PATH` entry and an uninstaller
+  (English/Korean/Spanish wizard).
 - PCB/schematic views with drag-to-move, group multi-select, track/wire/via/zone tools,
   inspector, layers, library search, design rules/netclasses/waivers, DRC/ERC panel,
   firmware Logic tab, command palette (`Ctrl+K`), keyboard shortcuts (`?`), AI chat panel
@@ -241,7 +257,8 @@ crates/
                      AI assistant, embedded editor HTML/CSS/JS (10 crates total)
 docs/                Reference manual, screenshots
 examples/blinky/     Sample ATtiny85 LED board project
-scripts/             Release packaging, icon generator, i18n build/check scripts
+scripts/             Release packaging (portable zip + Inno Setup installer), icon/wizard
+                     image generators, i18n build/check scripts
 skills/, library/     Design skill packs and component library data
 ```
 
@@ -254,11 +271,12 @@ optional `.seda/` settings/history/skills, `out/` artifacts, `firmware/` generat
 cargo build --release            # target/release/seda(.exe) + seda-gui(.exe)
 cargo test --workspace           # 146 tests
 python scripts/check_i18n.py     # dictionary parity + static coverage + node --check
-powershell -ExecutionPolicy Bypass -File scripts/make_dist.ps1 [-SkipBuild]
+powershell -ExecutionPolicy Bypass -File scripts/make_dist.ps1 [-SkipBuild] [-SkipInstaller]
 ```
 
 `make_dist.ps1` packages `dist/seda-<version>-win64/` (binaries, README, docs, LICENSE,
-example project), a portable zip and `SHA256SUMS.txt`.
+example project), a portable zip, the Inno Setup installer `dist/seda-<version>-setup.exe`
+(when Inno Setup 6 is installed; `-SkipInstaller` skips it) and `SHA256SUMS.txt`.
 
 ## 📚 Documentation
 
