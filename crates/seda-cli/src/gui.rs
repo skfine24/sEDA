@@ -53,6 +53,47 @@ mod gui {
         }
     }
 
+    /// Message-box texts in the Windows UI language (Korean / Spanish / English).
+    struct GuiText {
+        open_failed: &'static str,
+        server_failed: &'static str,
+        window_failed_before: &'static str,
+        window_failed_after: &'static str,
+        webview_failed_before: &'static str,
+        webview_failed_after: &'static str,
+    }
+
+    fn gui_text() -> GuiText {
+        // Primary language id of the Windows UI language: 0x12 = Korean, 0x0A = Spanish.
+        let langid = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() };
+        match langid & 0x03ff {
+            0x12 => GuiText {
+                open_failed: "sEDA가 프로젝트를 열 수 없습니다:\n\n",
+                server_failed: "sEDA가 편집기 서버를 시작할 수 없습니다:\n\n",
+                window_failed_before: "sEDA가 애플리케이션 창을 만들 수 없습니다:\n\n",
+                window_failed_after: "\n\n대신 기본 브라우저에서 웹 편집기를 열었습니다.",
+                webview_failed_before: "sEDA가 내장 WebView2 뷰를 만들 수 없습니다:\n\n",
+                webview_failed_after: "\n\n네이티브 창에는 Microsoft Edge WebView2 런타임이 필요합니다(Windows 10/11 기본 탑재).\n대신 기본 브라우저에서 웹 편집기를 열었습니다.",
+            },
+            0x0a => GuiText {
+                open_failed: "sEDA no pudo abrir el proyecto:\n\n",
+                server_failed: "sEDA no pudo iniciar el servidor del editor:\n\n",
+                window_failed_before: "sEDA no pudo crear la ventana de la aplicación:\n\n",
+                window_failed_after: "\n\nEl editor web se ha abierto en el navegador predeterminado.",
+                webview_failed_before: "sEDA no pudo crear la vista WebView2 integrada:\n\n",
+                webview_failed_after: "\n\nLa ventana nativa requiere Microsoft Edge WebView2 Runtime (preinstalado en Windows 10/11).\nEl editor web se ha abierto en el navegador predeterminado.",
+            },
+            _ => GuiText {
+                open_failed: "sEDA could not open a project:\n\n",
+                server_failed: "sEDA could not start the editor server:\n\n",
+                window_failed_before: "sEDA could not create the application window:\n\n",
+                window_failed_after: "\n\nThe Web editor has been opened in your default browser instead.",
+                webview_failed_before: "sEDA could not create the embedded WebView2 view:\n\n",
+                webview_failed_after: "\n\nMicrosoft Edge WebView2 Runtime is required for the native window (preinstalled on Windows 10/11).\nThe Web editor has been opened in your default browser instead.",
+            },
+        }
+    }
+
     fn pick_port(start: u16) -> u16 {
         for p in start..start.saturating_add(32) {
             if std::net::TcpListener::bind(("127.0.0.1", p)).is_ok() {
@@ -94,11 +135,12 @@ mod gui {
     }
 
     pub fn run() -> i32 {
+        let text = gui_text();
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         let project_dir = match seda_cli::resolve_launcher_project(&cwd) {
             Ok(d) => d,
             Err(e) => {
-                message_box(&format!("sEDA could not open a project:\n\n{e}"), true);
+                message_box(&format!("{}{e}", text.open_failed), true);
                 return 1;
             }
         };
@@ -113,7 +155,7 @@ mod gui {
         let url = match seda_cli::serve::spawn_server(&project_dir, "127.0.0.1", port) {
             Ok(u) => u,
             Err(e) => {
-                message_box(&format!("sEDA could not start the editor server:\n\n{e}"), true);
+                message_box(&format!("{}{e}", text.server_failed), true);
                 return 1;
             }
         };
@@ -131,10 +173,7 @@ mod gui {
             Err(e) => {
                 return fallback_browser(
                     &url,
-                    &format!(
-                        "sEDA could not create the application window:\n\n{e}\n\n\
-                         The Web editor has been opened in your default browser instead."
-                    ),
+                    &format!("{}{e}{}", text.window_failed_before, text.window_failed_after),
                 );
             }
         };
@@ -164,12 +203,7 @@ mod gui {
             Err(e) => {
                 return fallback_browser(
                     &url,
-                    &format!(
-                        "sEDA could not create the embedded WebView2 view:\n\n{e}\n\n\
-                         Microsoft Edge WebView2 Runtime is required for the native window \
-                         (preinstalled on Windows 10/11).\n\
-                         The Web editor has been opened in your default browser instead."
-                    ),
+                    &format!("{}{e}{}", text.webview_failed_before, text.webview_failed_after),
                 );
             }
         };

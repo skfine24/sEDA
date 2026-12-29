@@ -80,6 +80,8 @@
   .segmented button { height:25px; padding:0 10px; border:0; border-radius:5px; background:transparent; color:var(--muted); font-size:12px; font-weight:600; display:inline-flex; align-items:center; gap:5px; }
   .segmented button:hover { color:var(--text); }
   .segmented button.active { background:var(--panel-3); color:#fff; box-shadow:0 1px 3px rgba(0,0,0,.35); }
+  .lang-select { height:27px; padding:0 6px; font-size:12px; font-weight:600; color:var(--muted); background:#0a0f16; border:1px solid var(--border); border-radius:6px; cursor:pointer; }
+  .lang-select:hover { color:var(--text); border-color:var(--accent); }
   .top-divider { width:1px; height:20px; background:var(--border); margin:0 3px; }
 
   /* ---------- main + rail + center ---------- */
@@ -182,6 +184,7 @@
   .tool-options { display:flex; flex-direction:column; gap:7px; }
   .tool-options .row > input[type=number], .tool-options .row > input[type=text] { flex:1; }
   #pcb-controls .row > label, #sch-controls .row > label { width:42px; flex:none; }
+  #pcb-controls .row > label.chk-wide, #sch-controls .row > label.chk-wide { width:auto; flex:1 1 100%; min-width:0; }
 
   /* layers */
   #layer-toggles { display:flex; flex-direction:column; gap:2px; }
@@ -419,6 +422,12 @@
       <button class="btn ghost" id="btn-check" onclick="checkDrc()" title="Run PCB DRC / schematic ERC"><svg class="ico"><use href="#i-shield"/></svg><span class="btn-label">Check</span></button>
       <button class="btn primary" id="btn-save" onclick="saveNow()" title="Save project (Ctrl+S)"><svg class="ico"><use href="#i-save"/></svg><span class="btn-label">Save</span></button>
       <button class="btn active" id="btn-ai" onclick="toggleAiPanel()" title="Toggle AI Assistant"><svg class="ico"><use href="#i-sparkles"/></svg><span class="btn-label">AI</span></button>
+      <span class="top-divider"></span>
+      <select id="lang-select" class="lang-select" onchange="setLanguage(this.value)" title="Interface language" aria-label="Language">
+        <option value="ko">한국어</option>
+        <option value="es">Español</option>
+        <option value="en">English</option>
+      </select>
     </div>
   </header>
   <main>
@@ -491,8 +500,8 @@
                 <div class="row"><label for="net-select">Net</label><select id="net-select" class="grow"></select></div>
                 <div class="row"><label for="layer-select">Layer</label><select id="layer-select" class="grow"></select></div>
                 <div class="row"><label for="track-width">Width</label><input id="track-width" class="grow" type="number" step="0.05" min="0.05" value="0.25" title="Track width (mm)"><span class="muted">mm</span></div>
-                <div class="row tight"><label for="zone-keepout" style="display:flex;gap:6px;align-items:center;text-transform:none"><input type="checkbox" id="zone-keepout"> Keepout zone (no copper)</label></div>
-                <div class="row tight"><label for="zone-poly" style="display:flex;gap:6px;align-items:center;text-transform:none"><input type="checkbox" id="zone-poly"> Polygon zone (click vertices; Enter/double-click finishes)</label></div>
+                <div class="row tight"><label for="zone-keepout" class="chk-wide" style="display:flex;gap:6px;align-items:center;text-transform:none"><input type="checkbox" id="zone-keepout"> Keepout zone (no copper)</label></div>
+                <div class="row tight"><label for="zone-poly" class="chk-wide" style="display:flex;gap:6px;align-items:center;text-transform:none"><input type="checkbox" id="zone-poly"> Polygon zone (click vertices; Enter/double-click finishes)</label></div>
                 <div class="row tight"><button class="btn mini" onclick="rotateSelection(-90)" title="Rotate selected footprints -90? ([)">Rotate -90?</button><button class="btn mini" onclick="rotateSelection(90)" title="Rotate selected footprints +90? (])">Rotate +90?</button></div>
                 <div class="row tight"><button class="btn mini" onclick="finishTrack()">Finish Track</button><button class="btn mini ghost" onclick="cancelDraw()">Cancel</button><span class="spacer"></span><kbd>Enter</kbd></div>
               </div>
@@ -508,7 +517,7 @@
           <div id="inspector">
             <div id="insp-empty" class="insp-empty">
               <svg class="ico"><use href="#i-inspect"/></svg>
-              <span>Select a footprint or symbol with <b>Select / Move</b> to inspect and edit its properties.</span>
+              <span data-i18n-html="Select a footprint or symbol with <b>Select / Move</b> to inspect and edit its properties.">Select a footprint or symbol with <b>Select / Move</b> to inspect and edit its properties.</span>
             </div>
             <div id="fp-props" style="display:none">
               <div class="insp-head"><span class="insp-ref" id="fp-title"></span><span class="pill mono" id="fp-pkg"></span><span class="pill" id="fp-board-only" style="display:none">board-only</span></div>
@@ -550,7 +559,7 @@
               </div>
             </div>
           </div>
-          <details class="raw-box" id="project-summary"><summary>Project summary</summary><pre id="info">loading...</pre></details>
+          <details class="raw-box" id="project-summary"><summary>Project summary</summary><pre id="info" data-i18n-skip>loading...</pre></details>
         </section>
 
         <section class="dock-pane" id="pane-layers">
@@ -599,7 +608,7 @@
               <div class="statusline">Adds a schematic symbol (auto reference when Reference is empty). Run Sync afterwards to create PCB footprints.</div>
             </div>
           </div>
-          <div class="hint">Parts come from the embedded library plus project overlays. Board-only footprints are for mechanical parts; schematic parts can be synchronized to the board with <b>Sync</b>.</div>
+          <div class="hint" data-i18n-html="Parts come from the embedded library plus project overlays. Board-only footprints are for mechanical parts; schematic parts can be synchronized to the board with <b>Sync</b>.">Parts come from the embedded library plus project overlays. Board-only footprints are for mechanical parts; schematic parts can be synchronized to the board with <b>Sync</b>.</div>
         </section>
 
         <section class="dock-pane" id="pane-rules">
@@ -636,7 +645,7 @@
             <div class="row" style="margin-top:5px"><input id="waiver-check" class="grow" list="waiver-check-list" placeholder="check (e.g. dangling_tracks or *)"><datalist id="waiver-check-list"></datalist></div>
             <div class="row" style="margin-top:5px"><input id="waiver-contains" class="grow" placeholder="item contains..."><input id="waiver-reason" class="grow" placeholder="reason (audit)"></div>
             <div class="row" style="margin-top:5px"><button class="btn mini" onclick="addWaiver()">Add Waiver</button><span id="waiver-msg" class="statusline"></span></div>
-            <div class="statusline" style="margin-top:5px">Waived items remain visible in the DRC report under <code>waived</code>.</div>
+            <div class="statusline" style="margin-top:5px" data-i18n-html="Waived items remain visible in the DRC report under <code>waived</code>.">Waived items remain visible in the DRC report under <code>waived</code>.</div>
           </details>
         </section>
 
@@ -646,7 +655,7 @@
             <span class="statusline grow" id="check-meta">No check run yet</span>
           </div>
           <div id="check-view"></div>
-          <details class="raw-box"><summary>Raw JSON</summary><pre id="check-result">not run</pre></details>
+          <details class="raw-box"><summary>Raw JSON</summary><pre id="check-result" data-i18n-skip>not run</pre></details>
         </section>
       </div>
     </aside>
@@ -678,7 +687,7 @@
           <button class="btn mini ghost" onclick="clearAiPrompt()">Clear Prompt</button>
         </div>
         <div id="ai-settings-msg" class="statusline"></div>
-        <div class="ai-settings-note">OpenAI-compatible /chat/completions endpoint (OpenAI, OpenRouter, Ollama, LM Studio, vLLM). Saved in <code>.seda/ai.json</code>; env vars SEDA_AI_BASE_URL / SEDA_AI_MODEL / SEDA_AI_API_KEY override it. The API key is never shown again after saving.</div>
+        <div class="ai-settings-note" data-i18n-html="OpenAI-compatible /chat/completions endpoint (OpenAI, OpenRouter, Ollama, LM Studio, vLLM). Saved in <code>.seda/ai.json</code>; env vars SEDA_AI_BASE_URL / SEDA_AI_MODEL / SEDA_AI_API_KEY override it. The API key is never shown again after saving.">OpenAI-compatible /chat/completions endpoint (OpenAI, OpenRouter, Ollama, LM Studio, vLLM). Saved in <code>.seda/ai.json</code>; env vars SEDA_AI_BASE_URL / SEDA_AI_MODEL / SEDA_AI_API_KEY override it. The API key is never shown again after saving.</div>
       </div>
       <div id="ai-messages"></div>
       <div id="ai-quick">
@@ -726,6 +735,9 @@
   </div>
 </div>
 
+<script id="i18n-data" type="application/json">
+{"language":"en","languages":["ko","es","en"],"labels":{"ko":"한국어","es":"Español","en":"English"},"ko":{"no project":"프로젝트 없음","loading":"불러오는 중","loading...":"불러오는 중...","Editor mode":"편집기 모드","PCB layout":"PCB 레이아웃","PCB Layout":"PCB 레이아웃","Schematic editor":"회로도 편집기","Schematic":"회로도","Undo (Ctrl+Z)":"실행 취소 (Ctrl+Z)","Redo (Ctrl+Y)":"다시 실행 (Ctrl+Y)","Sync board footprints from schematic":"회로도에서 보드 풋프린트 동기화","Sync":"동기화","Joint placement + routing with sPCB (routing-optimized placement)":"sPCB로 배치+라우팅 동시 수행 (라우팅 최적화 배치)","Route":"라우팅","Auto-route affected nets when a footprint moves (incremental sPCB)":"풋프린트 이동 시 영향받는 네트 자동 라우팅 (증분 sPCB)","Auto-route":"자동 라우팅","Run PCB DRC / schematic ERC":"PCB DRC / 회로도 ERC 실행","Check":"검사","Save project (Ctrl+S)":"프로젝트 저장 (Ctrl+S)","Save":"저장","Toggle AI Assistant":"AI 어시스턴트 전환","Language":"언어","Interface language":"인터페이스 언어","Tools":"도구","Select / Move (S)":"선택 / 이동 (S)","Marquee box select (B)":"박스 선택 (B)","Route track (T)":"트랙 라우팅 (T)","Place via (V)":"비아 배치 (V)","Add zone (Z)":"영역 추가 (Z)","Delete track or via (D)":"트랙 또는 비아 삭제 (D)","Draw wire (W)":"와이어 그리기 (W)","Place net label (L)":"네트 라벨 배치 (L)","Place junction (J)":"접점 배치 (J)","Place no-connect (N)":"미연결 표시 배치 (N)","Delete wire, label, junction, no-connect or symbol (D)":"와이어·라벨·접점·미연결·심볼 삭제 (D)","Run DRC / ERC":"DRC / ERC 실행","Command palette (Ctrl+K)":"명령 팔레트 (Ctrl+K)","Keyboard shortcuts (?)":"키보드 단축키 (?)","Zoom in (+)":"확대 (+)","Zoom out (-)":"축소 (-)","Fit to view (F)":"화면에 맞추기 (F)","Working...":"작업 중...","Drag to resize panel":"끌어서 패널 크기 조절","Drag to resize AI panel":"끌어서 AI 패널 크기 조절","Inspector dock":"검사기 도크","Inspector and tool options":"검사기 및 도구 옵션","Inspect":"검사","Layers and canvas settings":"레이어 및 캔버스 설정","Layers":"레이어","Component library":"부품 라이브러리","Library":"라이브러리","Design rules, netclasses and waivers":"설계 규칙, 네트클래스 및 예외","Rules":"규칙","DRC / ERC results":"DRC / ERC 결과","Ready":"준비됨","Click to change grid (G)":"클릭하여 그리드 변경 (G)","Check: -":"검사: -","Select":"선택","Box":"박스","Track":"트랙","Via":"비아","Zone":"영역","Delete":"삭제","Wire":"와이어","Label":"라벨","Junction":"접점","Nc":"NC","PCB tool: Select":"PCB 도구: 선택","PCB tool: Box":"PCB 도구: 박스","PCB tool: Track":"PCB 도구: 트랙","PCB tool: Via":"PCB 도구: 비아","PCB tool: Zone":"PCB 도구: 영역","PCB tool: Delete":"PCB 도구: 삭제","Schematic tool: Select":"회로도 도구: 선택","Schematic tool: Wire":"회로도 도구: 와이어","Schematic tool: Label":"회로도 도구: 라벨","Schematic tool: Junction":"회로도 도구: 접점","Schematic tool: Nc":"회로도 도구: NC","Schematic tool: Delete":"회로도 도구: 삭제","PCB / Select":"PCB / 선택","PCB / Box":"PCB / 박스","PCB / Track":"PCB / 트랙","PCB / Via":"PCB / 비아","PCB / Zone":"PCB / 영역","PCB / Delete":"PCB / 삭제","SCH / Select":"SCH / 선택","SCH / Wire":"SCH / 와이어","SCH / Label":"SCH / 라벨","SCH / Junction":"SCH / 접점","SCH / Nc":"SCH / NC","Top":"윗면","Bottom":"아랫면","Inner":"내부","Tool Options":"도구 옵션","Net":"네트","Layer":"레이어","Width":"폭","Track width (mm)":"트랙 폭 (mm)","Keepout zone (no copper)":"키프아웃 영역 (구리 금지)","Polygon zone (click vertices; Enter/double-click finishes)":"다각형 영역 (꼭짓점 클릭, Enter/더블클릭으로 완료)","Rotate selected footprints -90? ([)":"선택한 풋프린트 왼쪽 90° 회전 ([)","Rotate selected footprints +90? (])":"선택한 풋프린트 오른쪽 90° 회전 (])","Rotate -90?":"왼쪽 90° 회전","Rotate +90?":"오른쪽 90° 회전","Finish Track":"트랙 끝내기","Finish Wire":"와이어 끝내기","Cancel":"취소","Kind":"종류","power":"전원","local":"로컬","global":"전역","Select a footprint to inspect or drag it to move. Shift+drag or middle-drag pans; wheel zooms.":"풋프린트를 클릭해 검사하거나 끌어서 이동하세요. Shift+드래그 또는 휠클릭 드래그로 화면 이동, 휠로 확대/축소.","Properties":"속성","Select a footprint or symbol with <b>Select / Move<\/b> to inspect and edit its properties.":"<b>선택 / 이동<\/b>으로 풋프린트 또는 심볼을 선택해 속성을 보고 편집하세요.","Select a footprint with Select / Move to inspect and edit it.":"선택 / 이동으로 풋프린트를 선택하면 검사하고 편집할 수 있습니다.","Select a symbol with Select / Move to inspect and edit it.":"선택 / 이동으로 심볼을 선택하면 검사하고 편집할 수 있습니다.","board-only":"보드 전용","Value":"값","Rot (°)":"회전 (°)","Side":"면","top":"윗면","bottom":"아랫면","locked":"잠금","Apply":"적용","Rotate 90°":"90° 회전","Flip":"뒤집기","Remove":"삭제","Pads and nets":"패드 및 네트","Value changes mirror to the schematic symbol and BOM.":"값 변경은 회로도 심볼과 BOM에 반영됩니다.","Flags":"플래그","Toggle DNP":"DNP 전환","Project summary":"프로젝트 요약","Canvas":"캔버스","Show all":"모두 표시","Grid":"그리드","Snap":"스냅","Dim inactive copper layers":"비활성 구리 레이어 흐리게","Copper Layers":"구리 레이어","Click a layer name to make it active. Visibility controls rendering; the active layer is used for new tracks and zones.":"레이어 이름을 클릭하면 활성 레이어가 됩니다. 표시 여부는 렌더링에만 영향을 주며, 새 트랙과 영역은 활성 레이어에 생성됩니다.","Add Board Footprint":"보드 풋프린트 추가","Search: MountingHole, Tactile...":"검색: MountingHole, Tactile...","Search":"검색","Add":"추가","Adds a board-only footprint (no schematic symbol), e.g. a mounting hole.":"회로도 심볼 없이 보드 전용 풋프린트를 추가합니다 (예: 마운팅 홀).","Add Component":"부품 추가","Search: R_0603, AMS1117, LED...":"검색: R_0603, AMS1117, LED...","Reference":"레퍼런스","auto":"자동","part name":"부품 이름","Add Part":"부품 추가","Adds a schematic symbol (auto reference when Reference is empty). Run Sync afterwards to create PCB footprints.":"회로도 심볼을 추가합니다 (레퍼런스가 비어 있으면 자동 지정). 이후 동기화를 실행하면 PCB 풋프린트가 생성됩니다.","Parts come from the embedded library plus project overlays. Board-only footprints are for mechanical parts; schematic parts can be synchronized to the board with <b>Sync<\/b>.":"부품은 내장 라이브러리와 프로젝트 오버레이에서 제공됩니다. 보드 전용 풋프린트는 기계 부품용이며, 회로도 부품은 <b>동기화<\/b>로 보드에 동기화할 수 있습니다.","no matching board parts":"일치하는 보드 부품 없음","no matching parts":"일치하는 부품 없음","Design Rules & Waivers":"설계 규칙 및 예외","Min track width":"최소 트랙 폭","Min clearance":"최소 간격","Min via diameter":"최소 비아 지름","Min via drill":"최소 비아 드릴","Hole clearance":"홀 간격","Copper edge":"구리-보드 가장자리","Min annular ring":"최소 애뉼러 링","Hole to board edge":"홀-보드 가장자리","Apply Rules":"규칙 적용","Netclasses":"네트클래스","Class name (e.g. POWER)":"클래스 이름 (예: POWER)","Clear":"지우기","Width (mm)":"폭 (mm)","Clearance (mm)":"간격 (mm)","Via dia (mm)":"비아 지름 (mm)","Via drill (mm)":"비아 드릴 (mm)","Nets (comma separated; replaces membership)":"네트 (쉼표로 구분, 멤버십 대체)","DRC Waivers":"DRC 예외","check (e.g. dangling_tracks or *)":"검사 (예: dangling_tracks 또는 *)","item contains...":"항목에 포함...","reason (audit)":"사유 (감사용)","Add Waiver":"예외 추가","Waived items remain visible in the DRC report under <code>waived<\/code>.":"예외 처리된 항목은 DRC 보고서의 <code>waived<\/code> 아래에 계속 표시됩니다.","No DRC waivers.":"DRC 예외가 없습니다.","Edit":"편집","Load this netclass into the form":"이 네트클래스를 양식에 불러오기","Remove this netclass (nets fall back to Default)":"이 네트클래스 삭제 (네트는 Default로 대체)","fallback for unassigned nets":"미지정 네트의 기본값","no nets assigned":"할당된 네트 없음","Netclass name is required":"네트클래스 이름이 필요합니다","The Default netclass cannot be removed":"Default 네트클래스는 삭제할 수 없습니다","Waiver check and item substring are required":"예외 검사와 항목 부분 문자열이 필요합니다","No check run yet":"아직 검사하지 않음","Raw JSON":"원시 JSON","not run":"실행 안 됨","PASS":"통과","FAIL":"실패","passed":"통과","DRC PASS":"DRC 통과","DRC FAIL":"DRC 실패","ERC PASS":"ERC 통과","ERC FAIL":"ERC 실패","Waive":"예외 처리","Add an audited DRC waiver for this item":"이 항목에 대한 감사 가능한 DRC 예외 추가","Add DRC waiver":"DRC 예외 추가","Waive this finding:":"이 발견 항목을 예외 처리합니다:","Reason (audit trail)":"사유 (감사 추적)","No ERC violations.":"ERC 위반이 없습니다.","AI Assistant":"AI 어시스턴트","checking...":"확인 중...","AI endpoint / model settings":"AI 엔드포인트 / 모델 설정","AI settings":"AI 설정","Hide AI panel":"AI 패널 숨기기","Model":"모델","Fetch model ids from the configured endpoint":"설정된 엔드포인트에서 모델 ID 가져오기","Load models":"모델 불러오기","Path":"경로","API key":"API 키","no key set":"키 없음","Temperature":"온도","Timeout (s)":"타임아웃 (초)","Extra system prompt":"추가 시스템 프롬프트","optional extra instructions":"추가 지시사항 (선택)","Save AI Settings":"AI 설정 저장","Clear Key":"키 지우기","Clear Prompt":"프롬프트 지우기","OpenAI-compatible /chat/completions endpoint (OpenAI, OpenRouter, Ollama, LM Studio, vLLM). Saved in <code>.seda/ai.json<\/code>; env vars SEDA_AI_BASE_URL / SEDA_AI_MODEL / SEDA_AI_API_KEY override it. The API key is never shown again after saving.":"OpenAI 호환 /chat/completions 엔드포인트 (OpenAI, OpenRouter, Ollama, LM Studio, vLLM). <code>.seda/ai.json<\/code>에 저장되며 환경 변수 SEDA_AI_BASE_URL / SEDA_AI_MODEL / SEDA_AI_API_KEY가 우선합니다. API 키는 저장 후 다시 표시되지 않습니다.","Design review":"설계 검토","ERC/BOM status":"ERC/BOM 상태","Next steps":"다음 단계","Fix DRC":"DRC 수정","Ask the AI about this design... (Enter to send, Shift+Enter for newline)":"이 설계에 대해 AI에게 질문... (Enter 전송, Shift+Enter 줄바꿈)","Send":"전송","Stop":"중지","Clear chat":"채팅 지우기","AI design assistant":"AI 설계 어시스턴트","Ask about ERC, BOM, placement, routing or manufacturing. Project context and read-only design tools are attached automatically. Proposed edits are validated first and applied only when you press Apply.":"ERC, BOM, 배치, 라우팅, 제조에 대해 질문하세요. 프로젝트 컨텍스트와 읽기 전용 설계 도구가 자동으로 첨부됩니다. 제안된 편집은 먼저 검증되며 적용을 누를 때만 반영됩니다.","Thinking...":"생각 중...","Using project tool: {tool}...":"프로젝트 도구 사용 중: {tool}...","JSON details (diff preview)":"JSON 세부정보 (차이 미리보기)","All":"전체","None":"없음","Dismiss":"닫기","Copy":"복사","Copy this reply":"이 답변 복사","Reply copied":"답변을 복사했습니다","Copy failed: {err}":"복사 실패: {err}","Select at least one action to apply":"적용할 작업을 하나 이상 선택하세요","Apply selected ({n}/{total})":"선택 항목 적용 ({n}/{total})","Apply AI proposal":"AI 제안 적용","Proposed edits - {n} action(s) - {summary}":"제안된 편집 - 작업 {n}개 - {summary}","Apply {n} of {total} proposed edit(s) to the project? (validated all-or-nothing on this subset)":"제안된 편집 {total}개 중 {n}개를 프로젝트에 적용할까요? (이 하위 집합은 전부 아니면 전무로 검증됩니다)","AI is thinking...":"AI가 생각 중...","AI is calling project tool: {tool}":"AI가 프로젝트 도구 호출 중: {tool}","AI replied":"AI가 응답했습니다","AI request failed":"AI 요청 실패","AI stream ended unexpectedly":"AI 스트림이 예기치 않게 종료되었습니다","AI returned an empty reply":"AI가 빈 응답을 반환했습니다","AI response stopped":"AI 응답 중지됨","AI chat cleared":"AI 채팅을 지웠습니다","AI settings saved":"AI 설정을 저장했습니다","AI API key cleared":"AI API 키를 지웠습니다","AI system prompt cleared":"AI 시스템 프롬프트를 지웠습니다","API key cleared":"API 키를 지웠습니다","extra system prompt cleared":"추가 시스템 프롬프트를 지웠습니다","loading models...":"모델 불러오는 중...","saving...":"저장 중...","saved, but base URL and model are still required":"저장했지만 Base URL과 모델이 아직 필요합니다","saved - AI ready (key: {source})":"저장됨 - AI 준비 완료 (키: {source})","ready - {model}":"준비됨 - {model}","config error":"설정 오류","not configured":"설정 안 됨","Open AI settings to configure an OpenAI-compatible endpoint":"AI 설정을 열어 OpenAI 호환 엔드포인트를 구성하세요","key set ({source}) - leave blank to keep":"키 설정됨 ({source}) - 유지하려면 비워 두세요","no key set (optional for local models)":"키 없음 (로컬 모델은 선택 사항)","custom system prompt set - type to replace":"사용자 시스템 프롬프트 설정됨 - 바꾸려면 입력하세요","configured":"설정됨","{n} model(s) from {url}":"{url}에서 모델 {n}개","AI models loaded ({n})":"AI 모델 {n}개를 불러왔습니다","Command palette":"명령 팔레트","Type a command...":"명령 입력...","navigate":"이동","run":"실행","close":"닫기","No matching commands":"일치하는 명령 없음","Save project":"프로젝트 저장","Undo last change":"마지막 변경 실행 취소","Redo change":"변경 다시 실행","Fit to view":"화면에 맞추기","Zoom in":"확대","Zoom out":"축소","Cycle grid size":"그리드 크기 순환","Toggle snap to grid":"그리드 스냅 전환","Switch to PCB layout":"PCB 레이아웃으로 전환","Switch to schematic":"회로도로 전환","Run PCB DRC":"PCB DRC 실행","Run schematic ERC":"회로도 ERC 실행","Synchronize board from schematic":"회로도에서 보드 동기화","Route with sPCB (place and route)":"sPCB로 라우팅 (배치 및 라우팅)","Show Inspect panel":"검사 패널 표시","Show Layers panel":"레이어 패널 표시","Show Library panel":"라이브러리 패널 표시","Show Rules and Netclasses panel":"규칙 및 네트클래스 패널 표시","Show Check results panel":"검사 결과 패널 표시","Show all copper layers":"모든 구리 레이어 표시","Disable dim inactive copper layers":"비활성 구리 레이어 흐리게 끄기","Enable dim inactive copper layers":"비활성 구리 레이어 흐리게 켜기","Add board footprint":"보드 풋프린트 추가","Add schematic component":"회로도 부품 추가","Remove selected footprint":"선택한 풋프린트 삭제","Clear selection and cancel drawing":"선택 해제 및 그리기 취소","Toggle AI Assistant panel":"AI 어시스턴트 패널 전환","Open AI settings":"AI 설정 열기","Keyboard shortcuts":"키보드 단축키","outline":"보드 외곽선","footprints_inside_outline":"풋프린트 외곽선 내부","schematic_parity":"회로도 일치","courtyard_overlap":"코트야드 겹침","track_width":"트랙 폭","via_size":"비아 크기","pad_annular_ring":"패드 애뉼러 링","zone_fill":"영역 채움","clearance":"간격","connectivity":"연결성","isolated_copper":"고립 구리","starved_thermal":"열 방출 패드 부족","reference_plane":"기준 평면","impedance":"임피던스","dangling_tracks":"미완성 트랙","keepout":"키프아웃","hole_clearance":"홀 간격","board_edge_clearance":"보드 가장자리 간격","hole_to_board_edge":"홀-보드 가장자리","net_length":"네트 길이","diff_pair":"차동 쌍","solder_mask_web":"솔더 마스크 웹","W {w}  C {c}  Via {vd}/{vr}":"폭 {w}  간격 {c}  비아 {vd}/{vr}","no copper zones defined":"정의된 구리 영역 없음","no same-net plated through-hole pads inside zone fills":"영역 채움 내 동일 네트 도금 스루홀 패드 없음","no inner reference-plane fills (2-layer or plane-less stackup)":"내부 기준 평면 채움 없음 (2층 또는 평면 없는 스택업)","no impedance_ohm limits configured":"설정된 impedance_ohm 제한 없음","no keepout zones defined":"정의된 키프아웃 영역 없음","disabled (solder_mask_web_mm = 0)":"비활성화됨 (solder_mask_web_mm = 0)","General":"일반","Undo / Redo":"실행 취소 / 다시 실행","Fit view":"화면 맞추기","Cycle grid":"그리드 순환","Shortcuts help":"단축키 도움말","Cancel / close":"취소 / 닫기","Select / Move":"선택 / 이동","Track tool":"트랙 도구","Via tool":"비아 도구","Zone tool":"영역 도구","Box select":"박스 선택","Rotate selection -90 / +90":"선택 회전 -90 / +90","Delete tool":"삭제 도구","Finish track":"트랙 끝내기","Pan canvas":"캔버스 이동","Zoom":"확대/축소","Wire tool":"와이어 도구","Label tool":"라벨 도구","Junction tool":"접점 도구","No-connect tool":"미연결 도구","Schematic delete tool":"회로도 삭제 도구","Finish wire":"와이어 끝내기","Close":"닫기","OK":"확인","Confirm":"확인","PCB layout editor":"PCB 레이아웃 편집기","Drag a rectangle to select multiple footprints (drag any selected part to move them together).":"직사각형을 끌어 여러 풋프린트를 선택하세요 (선택한 부품을 끌면 함께 이동).","Click a footprint to select it; Shift+click multi-selects; drag to move. Shift+drag or middle-drag pans; the wheel zooms.":"풋프린트를 클릭해 선택, Shift+클릭으로 다중 선택, 끌어서 이동. Shift+드래그 또는 휠클릭 드래그로 화면 이동, 휠로 확대/축소.","Click to add track vertices on the active layer. Double-click, right-click or Enter finishes; Esc cancels.":"활성 레이어에 트랙 꼭짓점을 클릭해 추가하세요. 더블클릭·오른쪽 클릭·Enter로 완료, Esc로 취소.","Click to place a via on the selected net at the snapped cursor.":"스냅된 커서 위치에 선택한 네트의 비아를 배치하려면 클릭하세요.","Click two opposite corners for a rectangular zone, or enable Polygon zone to click vertices (Enter/double-click finishes).":"직사각형 영역은 반대쪽 두 모서리를 클릭하고, 다각형 영역은 다각형 영역을 켜고 꼭짓점을 클릭하세요 (Enter/더블클릭으로 완료).","Click a track, via or zone to remove it.":"트랙, 비아 또는 영역을 클릭해 삭제하세요.","Click a symbol to select it; drag to move. Shift+drag or middle-drag pans; the wheel zooms.":"심볼을 클릭해 선택하고 끌어서 이동하세요. Shift+드래그 또는 휠클릭 드래그로 화면 이동, 휠로 확대/축소.","Click to add wire points. Double-click, right-click or Enter finishes; Esc cancels.":"와이어 점을 클릭해 추가하세요. 더블클릭·오른쪽 클릭·Enter로 완료, Esc로 취소.","Click a wire or pin endpoint to place the named label.":"와이어나 핀 끝점을 클릭해 이름이 있는 라벨을 배치하세요.","Click to add a junction dot.":"접점을 추가하려면 클릭하세요.","Click to place a no-connect flag on a pin.":"핀에 미연결 표시를 배치하려면 클릭하세요.","Click a wire, label, junction, no-connect or symbol to delete it.":"와이어, 라벨, 접점, 미연결 표시 또는 심볼을 클릭해 삭제하세요.","Active layer: {name}":"활성 레이어: {name}","Unknown":"알 수 없음","Load failed":"불러오기 실패","Saving...":"저장 중...","Routing...":"라우팅 중...","Unsaved":"저장 안 됨","Saved":"저장됨","Saved native + KiCad files":"네이티브 및 KiCad 파일 저장됨","Project saved":"프로젝트를 저장했습니다","Undid last change":"마지막 변경을 실행 취소했습니다","Redid change":"변경을 다시 실행했습니다","Undo complete":"실행 취소 완료","Redo complete":"다시 실행 완료","Board synced from schematic":"회로도에서 보드를 동기화했습니다","Board synchronized from schematic":"회로도에서 보드를 동기화했습니다","Auto-route on move enabled":"이동 시 자동 라우팅 켜짐","Auto-route on move disabled":"이동 시 자동 라우팅 꺼짐","Auto-route ON: moving a footprint reroutes its affected nets incrementally":"자동 라우팅 켜짐: 풋프린트를 이동하면 영향받는 네트를 증분 재라우팅합니다","Auto-route OFF: moving a footprint only moves it":"자동 라우팅 꺼짐: 풋프린트는 이동만 합니다","Select a footprint or multi-select to rotate":"회전할 풋프린트를 선택하거나 다중 선택하세요","Select one or more footprints to rotate":"회전할 풋프린트를 하나 이상 선택하세요","Select a net first":"먼저 네트를 선택하세요","Select a net before finishing the track":"트랙을 끝내기 전에 네트를 선택하세요","Select a net before placing a via":"비아를 배치하기 전에 네트를 선택하세요","Select a net first (or enable Keepout zone)":"먼저 네트를 선택하세요 (또는 키프아웃 영역 활성화)","Select a net or enable Keepout zone":"네트를 선택하거나 키프아웃 영역을 활성화하세요","Zone is too small":"영역이 너무 작습니다","Nothing to delete at this point":"이 위치에 삭제할 항목이 없습니다","Label name is empty":"라벨 이름이 비어 있습니다","Junction added":"접점을 추가했습니다","Junction removed":"접점을 삭제했습니다","No-connect added":"미연결 표시를 추가했습니다","No-connect removed":"미연결 표시를 삭제했습니다","Wire added":"와이어를 추가했습니다","Wire removed":"와이어를 삭제했습니다","Track removed":"트랙을 삭제했습니다","Via removed":"비아를 삭제했습니다","Zone removed":"영역을 삭제했습니다","Polygon zone needs at least 3 points (Esc cancels)":"다각형 영역은 점이 3개 이상 필요합니다 (Esc 취소)","Track added on {layer} ({net})":"{layer}에 트랙 추가됨 ({net})","Keepout zone added ({layer})":"키프아웃 영역 추가됨 ({layer})","Zone added ({net}, {layer})":"영역 추가됨 ({net}, {layer})","Keepout polygon added ({layer})":"키프아웃 다각형 추가됨 ({layer})","Polygon zone added ({net}, {layer})":"다각형 영역 추가됨 ({net}, {layer})","Via added ({net})":"비아 추가됨 ({net})","Label {name} added":"라벨 {name} 추가됨","Label {name} removed":"라벨 {name} 삭제됨","Symbol {ref} removed":"심볼 {ref} 삭제됨","Selected {ref}":"선택됨: {ref}","{n} footprints selected (drag any selected part to move all)":"풋프린트 {n}개 선택됨 (선택한 부품을 끌어 함께 이동)","{n} footprint(s) selected in box (drag any selected part to move all)":"상자에서 풋프린트 {n}개 선택됨 (선택한 부품을 끌어 함께 이동)","No footprints in box":"상자에 풋프린트가 없습니다","Track point {n} at {x}, {y} mm":"트랙 점 {n} 위치 {x}, {y} mm","Polygon zone point {n} at {x}, {y} mm - double-click or Enter to finish, Esc cancels":"다각형 영역 점 {n} 위치 {x}, {y} mm - 더블클릭 또는 Enter로 완료, Esc 취소","Zone first corner {x}, {y} mm - click the opposite corner":"영역 첫 모서리 {x}, {y} mm - 반대쪽 모서리를 클릭하세요","Wire point {n} at {x}, {y}":"와이어 점 {n} 위치 {x}, {y}","Empty selection":"선택 없음","All copper layers visible":"모든 구리 레이어가 표시됩니다","Snap on":"스냅 켬","Snap off":"스냅 끔","Selection cleared":"선택을 해제했습니다","Cancelled":"취소됨","Updated footprint {ref}":"풋프린트 {ref}를 업데이트했습니다","Updated symbol {ref}":"심볼 {ref}를 업데이트했습니다","Rotated {ref} to {deg} deg":"{ref}을(를) {deg}도로 회전했습니다","Moved {ref} to {side}":"{ref}을(를) {side}(으)로 이동했습니다","Moved {ref} to {x}, {y} mm":"{ref}을(를) {x}, {y} mm로 이동했습니다","Moved {ref} to {x}, {y} mm; {msg}":"{ref}을(를) {x}, {y} mm로 이동함; {msg}","Removed {ref} from board":"{ref}을(를) 보드에서 삭제했습니다","Remove {ref} from the board?":"{ref}을(를) 보드에서 삭제할까요?"," The schematic symbol stays; board sync can re-add it.":" 회로도 심볼은 유지되며, 보드 동기화 시 다시 추가될 수 있습니다.","Remove footprint":"풋프린트 삭제","Remove zone":"영역 삭제","Remove symbol":"심볼 삭제","Remove symbol {ref} from the schematic? (board footprint remains until Sync)":"회로도에서 심볼 {ref}을(를) 삭제할까요? (보드 풋프린트는 동기화 전까지 유지됩니다)","Remove keepout zone?":"키프아웃 영역을 삭제할까요?","Remove copper zone {net}?":"구리 영역 {net}을(를) 삭제할까요?","(unassigned)":"(미지정)","keepout zone":"키프아웃 영역","copper zone":"구리 영역","Cleared DNP on {ref}":"{ref}의 DNP를 해제했습니다","Marked DNP: {ref}":"DNP 표시됨: {ref}","Footprint X, Y and rotation must be numbers":"풋프린트 X, Y 및 회전은 숫자여야 합니다","Footprint value must not be empty":"풋프린트 값은 비어 있을 수 없습니다","Symbol X, Y and rotation must be numbers":"심볼 X, Y 및 회전은 숫자여야 합니다","Choose a library part first":"먼저 라이브러리 부품을 선택하세요","X and Y must be numbers":"X와 Y는 숫자여야 합니다","Added board footprint from {part}":"{part}에서 보드 풋프린트를 추가했습니다","Added board footprint {part}":"보드 풋프린트 {part}을(를) 추가했습니다","Added {part} to schematic":"회로도에 {part}을(를) 추가했습니다","{n} board part(s)":"보드 부품 {n}개","{n} library part(s)":"라이브러리 부품 {n}개","Error: {err}":"오류: {err}","error: {err}":"오류: {err}","Load failed: {err}":"불러오기 실패: {err}","Failed to load project state: {err}":"프로젝트 상태를 불러오지 못했습니다: {err}","Library search failed: {err}":"라이브러리 검색 실패: {err}","Network error: {err}":"네트워크 오류: {err}","Command failed: {err}":"명령 실패: {err}","Move failed: {err}":"이동 실패: {err}","Incremental route failed: {err}":"증분 라우팅 실패: {err}","DRC failed: {err}":"DRC 실패: {err}","DRC request failed: {err}":"DRC 요청 실패: {err}","Route request failed: {err}":"라우팅 요청 실패: {err}","sPCB route failed: {err}":"sPCB 라우팅 실패: {err}","Waive failed: {err}":"예외 처리 실패: {err}","AI error: {err}":"AI 오류: {err}","sPCB route completed and saved":"sPCB 라우팅이 완료되어 저장되었습니다","Moving {label} and rerouting affected nets...":"{label} 이동 및 영향받는 네트 재라우팅 중...","{n} footprints":"풋프린트 {n}개","nets":"네트","error":"오류","move failed":"이동 실패","see raw JSON":"원시 JSON 참조","model":"모델","model list failed":"모델 목록 실패","save failed":"저장 실패","none":"없음","Last PCB DRC:":"마지막 PCB DRC:","Last schematic ERC:":"마지막 회로도 ERC:","{n} failed":"{n}건 실패","Moved {label}; rerouted {nets} ({tracks} tracks, {vias} vias)":"{label} 이동됨; {nets} 재라우팅됨 (트랙 {tracks}개, 비아 {vias}개)","Moved {label} -> {x}, {y} mm; rerouted {nets} ({tracks} tracks, {vias} vias)":"{label} 이동됨 -> {x}, {y} mm; {nets} 재라우팅됨 (트랙 {tracks}개, 비아 {vias}개)"," - DRC errors: {n}":" - DRC 오류: {n}","Routed, but DRC reports {n} error(s)":"라우팅했지만 DRC에서 오류 {n}건을 보고했습니다","Incremental route: {nets}":"증분 라우팅: {nets}","footprints moved (no routed nets updated)":"풋프린트 이동됨 (재라우팅된 네트 없음)","footprint moved (no routed nets updated)":"풋프린트 이동됨 (재라우팅된 네트 없음)","Rotated {label} by {deg}°":"{label}을(를) {deg}° 회전했습니다","Live route preview: {nets} ({tracks} tracks, {vias} vias)":"실시간 라우팅 미리보기: {nets} (트랙 {tracks}개, 비아 {vias}개)","Joint route: candidate #{best} of {total}, refinement {accepted}/{evaluated} moves accepted, {vias} vias, {length} mm":"동시 라우팅: 후보 #{best}/{total}, 개선 {accepted}/{evaluated} 이동 수용, 비아 {vias}개, {length} mm","tracks {tracks}, vias {vias}":"트랙 {tracks}, 비아 {vias}","{n} layers: {layers}":"레이어 {n}개: {layers}","Loaded {name} ({layers})":"{name} 불러옴 ({layers})","Netclass {name} saved":"네트클래스 {name}을(를) 저장했습니다","Netclass {name} removed":"네트클래스 {name}을(를) 삭제했습니다","Remove netclass":"네트클래스 삭제","Remove netclass \"{name}\"? Nets assigned to it fall back to Default.":"네트클래스 \"{name}\"을(를) 삭제할까요? 할당된 네트는 Default로 대체됩니다.","Editing {name}":"{name} 편집 중","{key} must be a positive number":"{key}은(는) 양수여야 합니다","Rule {key} must be a finite number >= 0":"규칙 {key}은(는) 0 이상의 유한한 숫자여야 합니다","Design rules updated":"설계 규칙을 업데이트했습니다","Waiver added":"예외를 추가했습니다","Waiver {id} removed":"예외 {id}을(를) 삭제했습니다","Waiver added ({id})":"예외 추가됨 ({id})","Waiver {id} added":"예외 {id} 추가됨","Running native PCB DRC...":"네이티브 PCB DRC 실행 중...","Native PCB DRC passed":"네이티브 PCB DRC 통과","Native PCB DRC reported errors":"네이티브 PCB DRC에서 오류를 보고했습니다","{n} footprint(s) marked on canvas":"캔버스에 풋프린트 {n}개 표시","DRC reported {n} failed check(s)":"DRC에서 실패한 검사 {n}건을 보고했습니다","Schematic ERC passed":"회로도 ERC 통과","Schematic ERC reported errors":"회로도 ERC에서 오류를 보고했습니다","ERC reported {n} error(s)":"ERC에서 오류 {n}건을 보고했습니다","{failed} failed check(s), {waived} waived item(s)":"실패한 검사 {failed}건, 예외 항목 {waived}개","{errors} error(s), {warnings} warning(s)":"오류 {errors}건, 경고 {warnings}건","Refs: {refs}":"참조: {refs}","Waived: {items}":"예외 처리됨: {items}","Applied proposal: {summary} ({n} action(s))":"제안 적용됨: {summary} (작업 {n}개)","Applied {n} of {total} action(s) from proposal: {summary} ({remaining} remaining)":"제안에서 작업 {total}개 중 {n}개 적용됨: {summary} ({remaining}개 남음)","Applied {n} proposed edit(s)":"제안된 편집 {n}개를 적용했습니다"," - {n} left":" - {n}개 남음","apply failed: {err}":"적용 실패: {err}","Net {net}":"네트 {net}","no net":"네트 없음","net {net}":"네트 {net}","hole {d} mm":"홀 {d} mm","Pad {num}{net}{kind}{hole}":"패드 {num}{net}{kind}{hole}"," - net {net}":" - 네트 {net}"," - no net":" - 네트 없음"," (SMD)":" (SMD)"," (THT)":" (THT)",", hole {d} mm":", 홀 {d} mm","[bottom]":"[아랫면]","[locked]":"[잠금]","[DNP]":"[DNP]"},"es":{"no project":"sin proyecto","loading":"cargando","loading...":"cargando...","Editor mode":"Modo del editor","PCB layout":"Diseño PCB","PCB Layout":"Diseño PCB","Schematic editor":"Editor de esquemático","Schematic":"Esquemático","Undo (Ctrl+Z)":"Deshacer (Ctrl+Z)","Redo (Ctrl+Y)":"Rehacer (Ctrl+Y)","Sync board footprints from schematic":"Sincronizar huellas de la placa desde el esquemático","Sync":"Sincronizar","Joint placement + routing with sPCB (routing-optimized placement)":"Colocación + enrutado conjuntos con sPCB (colocación optimizada para enrutado)","Route":"Enrutar","Auto-route affected nets when a footprint moves (incremental sPCB)":"Enrutar automáticamente las redes afectadas al mover una huella (sPCB incremental)","Auto-route":"Auto-enrutar","Run PCB DRC / schematic ERC":"Ejecutar DRC de PCB / ERC del esquemático","Check":"Comprobar","Save project (Ctrl+S)":"Guardar proyecto (Ctrl+S)","Save":"Guardar","Toggle AI Assistant":"Alternar asistente de IA","Language":"Idioma","Interface language":"Idioma de la interfaz","Tools":"Herramientas","Select / Move (S)":"Seleccionar / Mover (S)","Marquee box select (B)":"Selección por caja (B)","Route track (T)":"Trazar pista (T)","Place via (V)":"Colocar vía (V)","Add zone (Z)":"Añadir zona (Z)","Delete track or via (D)":"Eliminar pista o vía (D)","Draw wire (W)":"Dibujar cable (W)","Place net label (L)":"Colocar etiqueta de red (L)","Place junction (J)":"Colocar unión (J)","Place no-connect (N)":"Colocar no conectado (N)","Delete wire, label, junction, no-connect or symbol (D)":"Eliminar cable, etiqueta, unión, no conectado o símbolo (D)","Run DRC / ERC":"Ejecutar DRC / ERC","Command palette (Ctrl+K)":"Paleta de comandos (Ctrl+K)","Keyboard shortcuts (?)":"Atajos de teclado (?)","Zoom in (+)":"Acercar (+)","Zoom out (-)":"Alejar (-)","Fit to view (F)":"Ajustar a la vista (F)","Working...":"Trabajando...","Drag to resize panel":"Arrastrar para cambiar el tamaño del panel","Drag to resize AI panel":"Arrastrar para cambiar el tamaño del panel de IA","Inspector dock":"Panel de inspección","Inspector and tool options":"Inspector y opciones de herramienta","Inspect":"Inspector","Layers and canvas settings":"Capas y ajustes del lienzo","Layers":"Capas","Component library":"Biblioteca de componentes","Library":"Biblioteca","Design rules, netclasses and waivers":"Reglas de diseño, clases de red y exenciones","Rules":"Reglas","DRC / ERC results":"Resultados DRC / ERC","Ready":"Listo","Click to change grid (G)":"Clic para cambiar la rejilla (G)","Check: -":"Comprobación: -","Select":"Seleccionar","Box":"Caja","Track":"Pista","Via":"Vía","Zone":"Zona","Delete":"Eliminar","Wire":"Cable","Label":"Etiqueta","Junction":"Unión","Nc":"NC","PCB tool: Select":"Herramienta PCB: Seleccionar","PCB tool: Box":"Herramienta PCB: Caja","PCB tool: Track":"Herramienta PCB: Pista","PCB tool: Via":"Herramienta PCB: Vía","PCB tool: Zone":"Herramienta PCB: Zona","PCB tool: Delete":"Herramienta PCB: Eliminar","Schematic tool: Select":"Herramienta de esquemático: Seleccionar","Schematic tool: Wire":"Herramienta de esquemático: Cable","Schematic tool: Label":"Herramienta de esquemático: Etiqueta","Schematic tool: Junction":"Herramienta de esquemático: Unión","Schematic tool: Nc":"Herramienta de esquemático: NC","Schematic tool: Delete":"Herramienta de esquemático: Eliminar","PCB / Select":"PCB / Seleccionar","PCB / Box":"PCB / Caja","PCB / Track":"PCB / Pista","PCB / Via":"PCB / Vía","PCB / Zone":"PCB / Zona","PCB / Delete":"PCB / Eliminar","SCH / Select":"SCH / Seleccionar","SCH / Wire":"SCH / Cable","SCH / Label":"SCH / Etiqueta","SCH / Junction":"SCH / Unión","SCH / Nc":"SCH / NC","Top":"Superior","Bottom":"Inferior","Inner":"Interna","Tool Options":"Opciones de herramienta","Net":"Red","Layer":"Capa","Width":"Ancho","Track width (mm)":"Ancho de pista (mm)","Keepout zone (no copper)":"Zona de exclusión (sin cobre)","Polygon zone (click vertices; Enter/double-click finishes)":"Zona poligonal (clic en vértices; Enter/doble clic para terminar)","Rotate selected footprints -90? ([)":"Rotar huellas seleccionadas -90° ([)","Rotate selected footprints +90? (])":"Rotar huellas seleccionadas +90° (])","Rotate -90?":"Rotar -90°","Rotate +90?":"Rotar +90°","Finish Track":"Terminar pista","Finish Wire":"Terminar cable","Cancel":"Cancelar","Kind":"Tipo","power":"alimentación","local":"local","global":"global","Select a footprint to inspect or drag it to move. Shift+drag or middle-drag pans; wheel zooms.":"Haga clic en una huella para inspeccionarla o arrástrela para moverla. Mayús+arrastrar o botón central desplaza; la rueda hace zoom.","Properties":"Propiedades","Select a footprint or symbol with <b>Select / Move<\/b> to inspect and edit its properties.":"Seleccione una huella o símbolo con <b>Seleccionar / Mover<\/b> para ver y editar sus propiedades.","Select a footprint with Select / Move to inspect and edit it.":"Seleccione una huella con Seleccionar / Mover para inspeccionarla y editarla.","Select a symbol with Select / Move to inspect and edit it.":"Seleccione un símbolo con Seleccionar / Mover para inspeccionarlo y editarlo.","board-only":"solo placa","Value":"Valor","Rot (°)":"Rot. (°)","Side":"Cara","top":"superior","bottom":"inferior","locked":"bloqueado","Apply":"Aplicar","Rotate 90°":"Rotar 90°","Flip":"Voltear","Remove":"Eliminar","Pads and nets":"Pads y redes","Value changes mirror to the schematic symbol and BOM.":"Los cambios de valor se reflejan en el símbolo del esquemático y la BOM.","Flags":"Indicadores","Toggle DNP":"Alternar DNP","Project summary":"Resumen del proyecto","Canvas":"Lienzo","Show all":"Mostrar todo","Grid":"Rejilla","Snap":"Ajustar","Dim inactive copper layers":"Atenuar capas de cobre inactivas","Copper Layers":"Capas de cobre","Click a layer name to make it active. Visibility controls rendering; the active layer is used for new tracks and zones.":"Haga clic en el nombre de una capa para activarla. La visibilidad controla el dibujado; la capa activa se usa para nuevas pistas y zonas.","Add Board Footprint":"Añadir huella de placa","Search: MountingHole, Tactile...":"Buscar: MountingHole, Tactile...","Search":"Buscar","Add":"Añadir","Adds a board-only footprint (no schematic symbol), e.g. a mounting hole.":"Añade una huella solo de placa (sin símbolo de esquemático), p. ej. un agujero de montaje.","Add Component":"Añadir componente","Search: R_0603, AMS1117, LED...":"Buscar: R_0603, AMS1117, LED...","Reference":"Referencia","auto":"automático","part name":"nombre del componente","Add Part":"Añadir componente","Adds a schematic symbol (auto reference when Reference is empty). Run Sync afterwards to create PCB footprints.":"Añade un símbolo de esquemático (referencia automática si está vacía). Ejecute Sincronizar después para crear las huellas de PCB.","Parts come from the embedded library plus project overlays. Board-only footprints are for mechanical parts; schematic parts can be synchronized to the board with <b>Sync<\/b>.":"Los componentes provienen de la biblioteca integrada y de superposiciones del proyecto. Las huellas solo de placa son para piezas mecánicas; los componentes de esquemático se pueden sincronizar con la placa mediante <b>Sincronizar<\/b>.","no matching board parts":"no hay huellas de placa coincidentes","no matching parts":"no hay componentes coincidentes","Design Rules & Waivers":"Reglas de diseño y exenciones","Min track width":"Ancho mínimo de pista","Min clearance":"Separación mínima","Min via diameter":"Diámetro mínimo de vía","Min via drill":"Taladro mínimo de vía","Hole clearance":"Separación de agujeros","Copper edge":"Cobre al borde","Min annular ring":"Anillo anular mínimo","Hole to board edge":"Agujero al borde","Apply Rules":"Aplicar reglas","Netclasses":"Clases de red","Class name (e.g. POWER)":"Nombre de clase (p. ej. POWER)","Clear":"Limpiar","Width (mm)":"Ancho (mm)","Clearance (mm)":"Separación (mm)","Via dia (mm)":"Diám. vía (mm)","Via drill (mm)":"Taladro vía (mm)","Nets (comma separated; replaces membership)":"Redes (separadas por comas; reemplaza la pertenencia)","DRC Waivers":"Exenciones de DRC","check (e.g. dangling_tracks or *)":"comprobación (p. ej. dangling_tracks o *)","item contains...":"el elemento contiene...","reason (audit)":"motivo (auditoría)","Add Waiver":"Añadir exención","Waived items remain visible in the DRC report under <code>waived<\/code>.":"Los elementos exentos siguen visibles en el informe DRC bajo <code>waived<\/code>.","No DRC waivers.":"No hay exenciones de DRC.","Edit":"Editar","Load this netclass into the form":"Cargar esta clase de red en el formulario","Remove this netclass (nets fall back to Default)":"Eliminar esta clase de red (las redes vuelven a Default)","fallback for unassigned nets":"respaldo para redes sin asignar","no nets assigned":"sin redes asignadas","Netclass name is required":"Se requiere el nombre de la clase de red","The Default netclass cannot be removed":"La clase de red Default no se puede eliminar","Waiver check and item substring are required":"Se requieren la comprobación y la subcadena del elemento para la exención","No check run yet":"Aún no se ha ejecutado ninguna comprobación","Raw JSON":"JSON sin procesar","not run":"no ejecutado","PASS":"OK","FAIL":"FALLO","passed":"superado","DRC PASS":"DRC OK","DRC FAIL":"DRC FALLO","ERC PASS":"ERC OK","ERC FAIL":"ERC FALLO","Waive":"Eximir","Add an audited DRC waiver for this item":"Añadir una exención de DRC auditada para este elemento","Add DRC waiver":"Añadir exención de DRC","Waive this finding:":"Eximir este hallazgo:","Reason (audit trail)":"Motivo (rastro de auditoría)","No ERC violations.":"No hay infracciones de ERC.","AI Assistant":"Asistente de IA","checking...":"comprobando...","AI endpoint / model settings":"Ajustes de endpoint / modelo de IA","AI settings":"Ajustes de IA","Hide AI panel":"Ocultar panel de IA","Model":"Modelo","Fetch model ids from the configured endpoint":"Obtener los ID de modelo desde el endpoint configurado","Load models":"Cargar modelos","Path":"Ruta","API key":"Clave API","no key set":"sin clave","Temperature":"Temperatura","Timeout (s)":"Tiempo de espera (s)","Extra system prompt":"Indicación de sistema adicional","optional extra instructions":"instrucciones adicionales opcionales","Save AI Settings":"Guardar ajustes de IA","Clear Key":"Borrar clave","Clear Prompt":"Borrar indicación","OpenAI-compatible /chat/completions endpoint (OpenAI, OpenRouter, Ollama, LM Studio, vLLM). Saved in <code>.seda/ai.json<\/code>; env vars SEDA_AI_BASE_URL / SEDA_AI_MODEL / SEDA_AI_API_KEY override it. The API key is never shown again after saving.":"Endpoint compatible con OpenAI /chat/completions (OpenAI, OpenRouter, Ollama, LM Studio, vLLM). Se guarda en <code>.seda/ai.json<\/code>; las variables de entorno SEDA_AI_BASE_URL / SEDA_AI_MODEL / SEDA_AI_API_KEY lo anulan. La clave API nunca se vuelve a mostrar tras guardarla.","Design review":"Revisión del diseño","ERC/BOM status":"Estado ERC/BOM","Next steps":"Próximos pasos","Fix DRC":"Corregir DRC","Ask the AI about this design... (Enter to send, Shift+Enter for newline)":"Pregunte a la IA sobre este diseño... (Enter para enviar, Mayús+Enter para nueva línea)","Send":"Enviar","Stop":"Detener","Clear chat":"Borrar chat","AI design assistant":"Asistente de diseño con IA","Ask about ERC, BOM, placement, routing or manufacturing. Project context and read-only design tools are attached automatically. Proposed edits are validated first and applied only when you press Apply.":"Pregunte sobre ERC, BOM, colocación, enrutado o fabricación. El contexto del proyecto y las herramientas de diseño de solo lectura se adjuntan automáticamente. Las ediciones propuestas se validan primero y solo se aplican al pulsar Aplicar.","Thinking...":"Pensando...","Using project tool: {tool}...":"Usando herramienta del proyecto: {tool}...","JSON details (diff preview)":"Detalles JSON (vista previa de diferencias)","All":"Todo","None":"Ninguno","Dismiss":"Descartar","Copy":"Copiar","Copy this reply":"Copiar esta respuesta","Reply copied":"Respuesta copiada","Copy failed: {err}":"Error al copiar: {err}","Select at least one action to apply":"Seleccione al menos una acción para aplicar","Apply selected ({n}/{total})":"Aplicar selección ({n}/{total})","Apply AI proposal":"Aplicar propuesta de IA","Proposed edits - {n} action(s) - {summary}":"Ediciones propuestas - {n} acción(es) - {summary}","Apply {n} of {total} proposed edit(s) to the project? (validated all-or-nothing on this subset)":"¿Aplicar {n} de {total} edición(es) propuesta(s) al proyecto? (validado todo o nada en este subconjunto)","AI is thinking...":"La IA está pensando...","AI is calling project tool: {tool}":"La IA está llamando a la herramienta del proyecto: {tool}","AI replied":"La IA respondió","AI request failed":"Error en la solicitud de IA","AI stream ended unexpectedly":"El flujo de IA terminó inesperadamente","AI returned an empty reply":"La IA devolvió una respuesta vacía","AI response stopped":"Respuesta de IA detenida","AI chat cleared":"Chat de IA borrado","AI settings saved":"Ajustes de IA guardados","AI API key cleared":"Clave API de IA borrada","AI system prompt cleared":"Indicación de sistema de IA borrada","API key cleared":"Clave API borrada","extra system prompt cleared":"Indicación de sistema adicional borrada","loading models...":"cargando modelos...","saving...":"guardando...","saved, but base URL and model are still required":"guardado, pero aún se requieren la URL base y el modelo","saved - AI ready (key: {source})":"guardado - IA lista (clave: {source})","ready - {model}":"lista - {model}","config error":"error de configuración","not configured":"no configurado","Open AI settings to configure an OpenAI-compatible endpoint":"Abra los ajustes de IA para configurar un endpoint compatible con OpenAI","key set ({source}) - leave blank to keep":"clave configurada ({source}) - déjelo vacío para conservarla","no key set (optional for local models)":"sin clave (opcional para modelos locales)","custom system prompt set - type to replace":"indicación de sistema personalizada - escriba para reemplazar","configured":"configurado","{n} model(s) from {url}":"{n} modelo(s) desde {url}","AI models loaded ({n})":"IA: {n} modelo(s) cargados","Command palette":"Paleta de comandos","Type a command...":"Escriba un comando...","navigate":"navegar","run":"ejecutar","close":"cerrar","No matching commands":"No hay comandos coincidentes","Save project":"Guardar proyecto","Undo last change":"Deshacer último cambio","Redo change":"Rehacer cambio","Fit to view":"Ajustar a la vista","Zoom in":"Acercar","Zoom out":"Alejar","Cycle grid size":"Cambiar tamaño de rejilla","Toggle snap to grid":"Alternar ajuste a la rejilla","Switch to PCB layout":"Cambiar a diseño PCB","Switch to schematic":"Cambiar a esquemático","Run PCB DRC":"Ejecutar DRC de PCB","Run schematic ERC":"Ejecutar ERC del esquemático","Synchronize board from schematic":"Sincronizar la placa desde el esquemático","Route with sPCB (place and route)":"Enrutar con sPCB (colocación y enrutado)","Show Inspect panel":"Mostrar panel Inspeccionar","Show Layers panel":"Mostrar panel Capas","Show Library panel":"Mostrar panel Biblioteca","Show Rules and Netclasses panel":"Mostrar panel Reglas y clases de red","Show Check results panel":"Mostrar panel Resultados de comprobación","Show all copper layers":"Mostrar todas las capas de cobre","Disable dim inactive copper layers":"Desactivar atenuar capas de cobre inactivas","Enable dim inactive copper layers":"Activar atenuar capas de cobre inactivas","Add board footprint":"Añadir huella de placa","Add schematic component":"Añadir componente de esquemático","Remove selected footprint":"Eliminar huella seleccionada","Clear selection and cancel drawing":"Limpiar selección y cancelar dibujo","Toggle AI Assistant panel":"Alternar panel del asistente de IA","Open AI settings":"Abrir ajustes de IA","Keyboard shortcuts":"Atajos de teclado","outline":"Contorno de la placa","footprints_inside_outline":"Huellas dentro del contorno","schematic_parity":"Paridad con esquemático","courtyard_overlap":"Solapamiento de courtyard","track_width":"Ancho de pista","via_size":"Tamaño de vía","pad_annular_ring":"Anillo anular de pad","zone_fill":"Relleno de zona","clearance":"Separación","connectivity":"Conectividad","isolated_copper":"Cobre aislado","starved_thermal":"Pad térmico insuficiente","reference_plane":"Plano de referencia","impedance":"Impedancia","dangling_tracks":"Pistas sueltas","keepout":"Zona de exclusión","hole_clearance":"Separación de agujeros","board_edge_clearance":"Separación al borde","hole_to_board_edge":"Agujero al borde","net_length":"Longitud de red","diff_pair":"Par diferencial","solder_mask_web":"Puente de máscara de solda","W {w}  C {c}  Via {vd}/{vr}":"A {w}  S {c}  Vía {vd}/{vr}","no copper zones defined":"no hay zonas de cobre definidas","no same-net plated through-hole pads inside zone fills":"sin pads PTH de la misma red dentro de rellenos de zona","no inner reference-plane fills (2-layer or plane-less stackup)":"sin rellenos de plano de referencia interno (2 capas o apilamiento sin plano)","no impedance_ohm limits configured":"sin límites de impedance_ohm configurados","no keepout zones defined":"no hay zonas de exclusión definidas","disabled (solder_mask_web_mm = 0)":"desactivado (solder_mask_web_mm = 0)","General":"General","Undo / Redo":"Deshacer / Rehacer","Fit view":"Ajustar vista","Cycle grid":"Cambiar rejilla","Shortcuts help":"Ayuda de atajos","Cancel / close":"Cancelar / cerrar","Select / Move":"Seleccionar / Mover","Track tool":"Herramienta de pista","Via tool":"Herramienta de vía","Zone tool":"Herramienta de zona","Box select":"Selección por caja","Rotate selection -90 / +90":"Rotar selección -90 / +90","Delete tool":"Herramienta de borrado","Finish track":"Terminar pista","Pan canvas":"Desplazar lienzo","Zoom":"Zoom","Wire tool":"Herramienta de cable","Label tool":"Herramienta de etiqueta","Junction tool":"Herramienta de unión","No-connect tool":"Herramienta de no conectado","Schematic delete tool":"Herramienta de borrado de esquemático","Finish wire":"Terminar cable","Close":"Cerrar","OK":"Aceptar","Confirm":"Confirmar","PCB layout editor":"Editor de diseño PCB","Drag a rectangle to select multiple footprints (drag any selected part to move them together).":"Arrastre un rectángulo para seleccionar varias huellas (arrastre cualquier pieza seleccionada para moverlas juntas).","Click a footprint to select it; Shift+click multi-selects; drag to move. Shift+drag or middle-drag pans; the wheel zooms.":"Clic en una huella para seleccionarla; Mayús+clic multiselecciona; arrastre para mover. Mayús+arrastrar o botón central desplaza; la rueda hace zoom.","Click to add track vertices on the active layer. Double-click, right-click or Enter finishes; Esc cancels.":"Clic para añadir vértices de pista en la capa activa. Doble clic, clic derecho o Enter termina; Esc cancela.","Click to place a via on the selected net at the snapped cursor.":"Clic para colocar una vía en la red seleccionada en la posición ajustada del cursor.","Click two opposite corners for a rectangular zone, or enable Polygon zone to click vertices (Enter/double-click finishes).":"Clic en dos esquinas opuestas para una zona rectangular, o active Zona poligonal para clic en vértices (Enter/doble clic termina).","Click a track, via or zone to remove it.":"Clic en una pista, vía o zona para eliminarla.","Click a symbol to select it; drag to move. Shift+drag or middle-drag pans; the wheel zooms.":"Clic en un símbolo para seleccionarlo; arrastre para mover. Mayús+arrastrar o botón central desplaza; la rueda hace zoom.","Click to add wire points. Double-click, right-click or Enter finishes; Esc cancels.":"Clic para añadir puntos de cable. Doble clic, clic derecho o Enter termina; Esc cancela.","Click a wire or pin endpoint to place the named label.":"Clic en un cable o extremo de pin para colocar la etiqueta con nombre.","Click to add a junction dot.":"Clic para añadir un punto de unión.","Click to place a no-connect flag on a pin.":"Clic para colocar una marca de no conectado en un pin.","Click a wire, label, junction, no-connect or symbol to delete it.":"Clic en un cable, etiqueta, unión, no conectado o símbolo para eliminarlo.","Active layer: {name}":"Capa activa: {name}","Unknown":"Desconocido","Load failed":"Error al cargar","Saving...":"Guardando...","Routing...":"Enrutando...","Unsaved":"Sin guardar","Saved":"Guardado","Saved native + KiCad files":"Archivos nativos y de KiCad guardados","Project saved":"Proyecto guardado","Undid last change":"Último cambio deshecho","Redid change":"Cambio rehecho","Undo complete":"Deshacer completado","Redo complete":"Rehacer completado","Board synced from schematic":"Placa sincronizada desde el esquemático","Board synchronized from schematic":"Placa sincronizada desde el esquemático","Auto-route on move enabled":"Auto-enrutado al mover activado","Auto-route on move disabled":"Auto-enrutado al mover desactivado","Auto-route ON: moving a footprint reroutes its affected nets incrementally":"Auto-enrutado ACTIVADO: mover una huella reenruta sus redes afectadas de forma incremental","Auto-route OFF: moving a footprint only moves it":"Auto-enrutado DESACTIVADO: mover una huella solo la mueve","Select a footprint or multi-select to rotate":"Seleccione una huella o multiselección para rotar","Select one or more footprints to rotate":"Seleccione una o más huellas para rotar","Select a net first":"Seleccione primero una red","Select a net before finishing the track":"Seleccione una red antes de terminar la pista","Select a net before placing a via":"Seleccione una red antes de colocar una vía","Select a net first (or enable Keepout zone)":"Seleccione primero una red (o active Zona de exclusión)","Select a net or enable Keepout zone":"Seleccione una red o active Zona de exclusión","Zone is too small":"La zona es demasiado pequeña","Nothing to delete at this point":"Nada que eliminar en este punto","Label name is empty":"El nombre de la etiqueta está vacío","Junction added":"Unión añadida","Junction removed":"Unión eliminada","No-connect added":"No conectado añadido","No-connect removed":"No conectado eliminado","Wire added":"Cable añadido","Wire removed":"Cable eliminado","Track removed":"Pista eliminada","Via removed":"Vía eliminada","Zone removed":"Zona eliminada","Polygon zone needs at least 3 points (Esc cancels)":"La zona poligonal necesita al menos 3 puntos (Esc cancela)","Track added on {layer} ({net})":"Pista añadida en {layer} ({net})","Keepout zone added ({layer})":"Zona de exclusión añadida ({layer})","Zone added ({net}, {layer})":"Zona añadida ({net}, {layer})","Keepout polygon added ({layer})":"Polígono de exclusión añadido ({layer})","Polygon zone added ({net}, {layer})":"Zona poligonal añadida ({net}, {layer})","Via added ({net})":"Vía añadida ({net})","Label {name} added":"Etiqueta {name} añadida","Label {name} removed":"Etiqueta {name} eliminada","Symbol {ref} removed":"Símbolo {ref} eliminado","Selected {ref}":"Seleccionado: {ref}","{n} footprints selected (drag any selected part to move all)":"{n} huellas seleccionadas (arrastre cualquier pieza seleccionada para moverlas juntas)","{n} footprint(s) selected in box (drag any selected part to move all)":"{n} huella(s) seleccionadas en la caja (arrastre cualquier pieza seleccionada para moverlas juntas)","No footprints in box":"No hay huellas en la caja","Track point {n} at {x}, {y} mm":"Punto de pista {n} en {x}, {y} mm","Polygon zone point {n} at {x}, {y} mm - double-click or Enter to finish, Esc cancels":"Punto de zona poligonal {n} en {x}, {y} mm - doble clic o Enter para terminar, Esc cancela","Zone first corner {x}, {y} mm - click the opposite corner":"Primera esquina de zona {x}, {y} mm - haga clic en la esquina opuesta","Wire point {n} at {x}, {y}":"Punto de cable {n} en {x}, {y}","Empty selection":"Sin selección","All copper layers visible":"Todas las capas de cobre visibles","Snap on":"Ajuste activado","Snap off":"Ajuste desactivado","Selection cleared":"Selección borrada","Cancelled":"Cancelado","Updated footprint {ref}":"Huella {ref} actualizada","Updated symbol {ref}":"Símbolo {ref} actualizado","Rotated {ref} to {deg} deg":"{ref} rotado a {deg} grados","Moved {ref} to {side}":"{ref} movido a {side}","Moved {ref} to {x}, {y} mm":"{ref} movido a {x}, {y} mm","Moved {ref} to {x}, {y} mm; {msg}":"{ref} movido a {x}, {y} mm; {msg}","Removed {ref} from board":"{ref} eliminado de la placa","Remove {ref} from the board?":"¿Eliminar {ref} de la placa?"," The schematic symbol stays; board sync can re-add it.":" El símbolo del esquemático permanece; la sincronización de la placa puede volver a añadirlo.","Remove footprint":"Eliminar huella","Remove zone":"Eliminar zona","Remove symbol":"Eliminar símbolo","Remove symbol {ref} from the schematic? (board footprint remains until Sync)":"¿Eliminar el símbolo {ref} del esquemático? (la huella de la placa permanece hasta Sincronizar)","Remove keepout zone?":"¿Eliminar la zona de exclusión?","Remove copper zone {net}?":"¿Eliminar la zona de cobre {net}?","(unassigned)":"(sin asignar)","keepout zone":"zona de exclusión","copper zone":"zona de cobre","Cleared DNP on {ref}":"DNP desactivado en {ref}","Marked DNP: {ref}":"DNP marcado: {ref}","Footprint X, Y and rotation must be numbers":"X, Y y rotación de la huella deben ser números","Footprint value must not be empty":"El valor de la huella no puede estar vacío","Symbol X, Y and rotation must be numbers":"X, Y y rotación del símbolo deben ser números","Choose a library part first":"Elija primero un componente de la biblioteca","X and Y must be numbers":"X e Y deben ser números","Added board footprint from {part}":"Huella de placa añadida desde {part}","Added board footprint {part}":"Huella de placa {part} añadida","Added {part} to schematic":"{part} añadido al esquemático","{n} board part(s)":"{n} huella(s) de placa","{n} library part(s)":"{n} componente(s) de biblioteca","Error: {err}":"Error: {err}","error: {err}":"error: {err}","Load failed: {err}":"Error al cargar: {err}","Failed to load project state: {err}":"No se pudo cargar el estado del proyecto: {err}","Library search failed: {err}":"Error en la búsqueda de biblioteca: {err}","Network error: {err}":"Error de red: {err}","Command failed: {err}":"Comando fallido: {err}","Move failed: {err}":"Error al mover: {err}","Incremental route failed: {err}":"Error de enrutado incremental: {err}","DRC failed: {err}":"DRC fallido: {err}","DRC request failed: {err}":"Error en la solicitud DRC: {err}","Route request failed: {err}":"Error en la solicitud de enrutado: {err}","sPCB route failed: {err}":"Enrutado sPCB fallido: {err}","Waive failed: {err}":"Error al eximir: {err}","AI error: {err}":"Error de IA: {err}","sPCB route completed and saved":"Enrutado sPCB completado y guardado","Moving {label} and rerouting affected nets...":"Moviendo {label} y reenrutando las redes afectadas...","{n} footprints":"{n} huellas","nets":"redes","error":"error","move failed":"error al mover","see raw JSON":"ver el JSON sin procesar","model":"modelo","model list failed":"error en la lista de modelos","save failed":"error al guardar","none":"ninguna","Last PCB DRC:":"Último DRC de PCB:","Last schematic ERC:":"Último ERC del esquemático:","{n} failed":"{n} fallidas","Moved {label}; rerouted {nets} ({tracks} tracks, {vias} vias)":"{label} movido; {nets} reenrutado ({tracks} pistas, {vias} vías)","Moved {label} -> {x}, {y} mm; rerouted {nets} ({tracks} tracks, {vias} vias)":"{label} movido -> {x}, {y} mm; {nets} reenrutado ({tracks} pistas, {vias} vías)"," - DRC errors: {n}":" - errores DRC: {n}","Routed, but DRC reports {n} error(s)":"Enrutado, pero el DRC informa {n} error(es)","Incremental route: {nets}":"Enrutado incremental: {nets}","footprints moved (no routed nets updated)":"huellas movidas (ninguna red reenrutada)","footprint moved (no routed nets updated)":"huella movida (ninguna red reenrutada)","Rotated {label} by {deg}°":"{label} rotado {deg}°","Live route preview: {nets} ({tracks} tracks, {vias} vias)":"Vista previa de enrutado en vivo: {nets} ({tracks} pistas, {vias} vías)","Joint route: candidate #{best} of {total}, refinement {accepted}/{evaluated} moves accepted, {vias} vias, {length} mm":"Enrutado conjunto: candidato #{best} de {total}, refinamiento {accepted}/{evaluated} movimientos aceptados, {vias} vías, {length} mm","tracks {tracks}, vias {vias}":"pistas {tracks}, vías {vias}","{n} layers: {layers}":"{n} capas: {layers}","Loaded {name} ({layers})":"{name} cargado ({layers})","Netclass {name} saved":"Clase de red {name} guardada","Netclass {name} removed":"Clase de red {name} eliminada","Remove netclass":"Eliminar clase de red","Remove netclass \"{name}\"? Nets assigned to it fall back to Default.":"¿Eliminar la clase de red \"{name}\"? Las redes asignadas vuelven a Default.","Editing {name}":"Editando {name}","{key} must be a positive number":"{key} debe ser un número positivo","Rule {key} must be a finite number >= 0":"La regla {key} debe ser un número finito >= 0","Design rules updated":"Reglas de diseño actualizadas","Waiver added":"Exención añadida","Waiver {id} removed":"Exención {id} eliminada","Waiver added ({id})":"Exención añadida ({id})","Waiver {id} added":"Exención {id} añadida","Running native PCB DRC...":"Ejecutando DRC nativo de PCB...","Native PCB DRC passed":"DRC nativo de PCB superado","Native PCB DRC reported errors":"El DRC nativo de PCB informó errores","{n} footprint(s) marked on canvas":"{n} huella(s) marcadas en el lienzo","DRC reported {n} failed check(s)":"El DRC informó {n} comprobación(es) fallida(s)","Schematic ERC passed":"ERC del esquemático superado","Schematic ERC reported errors":"El ERC del esquemático informó errores","ERC reported {n} error(s)":"El ERC informó {n} error(es)","{failed} failed check(s), {waived} waived item(s)":"{failed} comprobación(es) fallida(s), {waived} elemento(s) exento(s)","{errors} error(s), {warnings} warning(s)":"{errors} error(es), {warnings} aviso(s)","Refs: {refs}":"Refs.: {refs}","Waived: {items}":"Exentos: {items}","Applied proposal: {summary} ({n} action(s))":"Propuesta aplicada: {summary} ({n} acción(es))","Applied {n} of {total} action(s) from proposal: {summary} ({remaining} remaining)":"Aplicadas {n} de {total} acción(es) de la propuesta: {summary} ({remaining} restantes)","Applied {n} proposed edit(s)":"Se aplicaron {n} edición(es) propuesta(s)"," - {n} left":" - quedan {n}","apply failed: {err}":"error al aplicar: {err}","Net {net}":"Red {net}","no net":"sin red","net {net}":"red {net}","hole {d} mm":"agujero {d} mm","Pad {num}{net}{kind}{hole}":"Pad {num}{net}{kind}{hole}"," - net {net}":" - red {net}"," - no net":" - sin red"," (SMD)":" (SMD)"," (THT)":" (THT)",", hole {d} mm":", agujero {d} mm","[bottom]":"[inferior]","[locked]":"[bloqueado]","[DNP]":"[DNP]"},"rules":{"ko":[["^Grid: (.+)$","그리드: $1"],["^Grid (.+)$","그리드 $1"],["^PCB tool: (.+)$","PCB 도구: $1"],["^Schematic tool: (.+)$","회로도 도구: $1"],["^Undo \\((\\d+) available\\) - Ctrl\\+Z$","실행 취소 ($1개 가능) - Ctrl+Z"],["^Redo \\((\\d+) available\\) - Ctrl\\+Y$","다시 실행 ($1개 가능) - Ctrl+Y"],["^Undo (\\d+) / Redo (\\d+)$","실행 취소 $1 / 다시 실행 $2"],["^Saved - rev (.+)$","저장됨 - rev $1"],["^(\\d+) symbols / (\\d+) nets / (\\d+) fps / (\\d+) tracks / (\\d+) vias$","심볼 $1 / 네트 $2 / 풋프린트 $3 / 트랙 $4 / 비아 $5"],["^(\\d+)/(\\d+) visible$","$1/$2 표시"],["^Toggle (.+) visibility$","$1 표시 전환"],["^Make (.+) the active layer$","$1을(를) 활성 레이어로 설정"],["^(\\d+) track\\(s\\) on (.+)$","$2에 트랙 $1개"],["^(DRC|ERC) PASS$","$1 통과"],["^(DRC|ERC) FAIL$","$1 실패"],["^(DRC|ERC) FAIL \\((\\d+)\\)$","$1 실패 ($2)"],["^Editing (.+)$","$1 편집 중"],["^board outline: (\\d+) vertices, area ([.\\d]+) mm\\^2$","보드 외곽선: 꼭짓점 $1개, 면적 $2 mm^2"],["^(\\d+) footprint\\(s\\) inside outline$","풋프린트 $1개가 외곽선 안에 있음"],["^(\\d+) schematic symbol\\(s\\) match board footprints$","회로도 심볼 $1개가 보드 풋프린트와 일치"],["^(\\d+) footprint courtyard\\(s\\) do not overlap$","풋프린트 코트야드 $1개 겹침 없음"],["^(\\d+) track\\(s\\) meet minimum width ([.\\d]+) mm$","트랙 $1개가 최소 폭 $2 mm 충족"],["^(\\d+) via\\(s\\) meet size and annular-ring rules$","비아 $1개가 크기 및 애뉼러 링 규칙 충족"],["^(\\d+) plated through-hole pad\\(s\\) meet annular-ring ([.\\d]+) mm$","도금 스루홀 패드 $1개가 애뉼러 링 $2 mm 충족"],["^(\\d+) copper primitive\\(s\\) meet clearance rules$","구리 요소 $1개가 간격 규칙 충족"],["^(\\d+) multi-pad net\\(s\\) connected by copper$","멀티 패드 네트 $1개가 구리로 연결됨"],["^(\\d+) track\\(s\\) have no dangling endpoints$","트랙 $1개에 미완성 끝점 없음"],["^(\\d+) drill hole\\(s\\) respect hole clearance ([.\\d]+) mm$","드릴 홀 $1개가 홀 간격 $2 mm 준수"],["^(\\d+) copper pad\\(s\\), (\\d+) track\\(s\\), (\\d+) via\\(s\\) respect copper-to-edge ([.\\d]+) mm \\(outline \\+ cutouts\\)$","구리 패드 $1개, 트랙 $2개, 비아 $3개가 구리-가장자리 $4 mm 준수 (외곽선 + 컷아웃)"],["^(\\d+) drill hole\\(s\\) respect hole-to-edge ([.\\d]+) mm \\(outline \\+ cutouts\\)$","드릴 홀 $1개가 홀-가장자리 $2 mm 준수 (외곽선 + 컷아웃)"],["^no max_length_mm limits configured \\((\\d+) routed net\\(s\\) measured from track segments\\)$","설정된 max_length_mm 제한 없음 (트랙 세그먼트 기준 라우팅된 네트 $1개 측정)"],["^no max_skew_mm limits configured \\((\\d+) candidate pair\\(s\\) detected by .*\\)$","설정된 max_skew_mm 제한 없음 (후보 쌍 $1개 감지: `_P/_N`, `_DP/_DM`, `+/-` 이름)"]],"es":[["^Grid: (.+)$","Rejilla: $1"],["^Grid (.+)$","Rejilla $1"],["^PCB tool: (.+)$","Herramienta PCB: $1"],["^Schematic tool: (.+)$","Herramienta de esquemático: $1"],["^Undo \\((\\d+) available\\) - Ctrl\\+Z$","Deshacer ($1 disponible) - Ctrl+Z"],["^Redo \\((\\d+) available\\) - Ctrl\\+Y$","Rehacer ($1 disponible) - Ctrl+Y"],["^Undo (\\d+) / Redo (\\d+)$","Deshacer $1 / Rehacer $2"],["^Saved - rev (.+)$","Guardado - rev $1"],["^(\\d+) symbols / (\\d+) nets / (\\d+) fps / (\\d+) tracks / (\\d+) vias$","$1 símbolos / $2 redes / $3 huellas / $4 pistas / $5 vías"],["^(\\d+)/(\\d+) visible$","$1/$2 visibles"],["^Toggle (.+) visibility$","Alternar visibilidad de $1"],["^Make (.+) the active layer$","Hacer de $1 la capa activa"],["^(\\d+) track\\(s\\) on (.+)$","$1 pista(s) en $2"],["^(DRC|ERC) PASS$","$1 OK"],["^(DRC|ERC) FAIL$","$1 FALLO"],["^(DRC|ERC) FAIL \\((\\d+)\\)$","$1 FALLO ($2)"],["^Editing (.+)$","Editando $1"],["^board outline: (\\d+) vertices, area ([.\\d]+) mm\\^2$","contorno de placa: $1 vértices, área $2 mm^2"],["^(\\d+) footprint\\(s\\) inside outline$","$1 huella(s) dentro del contorno"],["^(\\d+) schematic symbol\\(s\\) match board footprints$","$1 símbolo(s) de esquemático coinciden con las huellas"],["^(\\d+) footprint courtyard\\(s\\) do not overlap$","$1 courtyard(s) de huella sin solaparse"],["^(\\d+) track\\(s\\) meet minimum width ([.\\d]+) mm$","$1 pista(s) cumplen el ancho mínimo $2 mm"],["^(\\d+) via\\(s\\) meet size and annular-ring rules$","$1 vía(s) cumplen las reglas de tamaño y anillo anular"],["^(\\d+) plated through-hole pad\\(s\\) meet annular-ring ([.\\d]+) mm$","$1 pad(s) PTH cumplen el anillo anular $2 mm"],["^(\\d+) copper primitive\\(s\\) meet clearance rules$","$1 primitiva(s) de cobre cumplen las reglas de separación"],["^(\\d+) multi-pad net\\(s\\) connected by copper$","$1 red(es) multipad conectadas por cobre"],["^(\\d+) track\\(s\\) have no dangling endpoints$","$1 pista(s) sin extremos sueltos"],["^(\\d+) drill hole\\(s\\) respect hole clearance ([.\\d]+) mm$","$1 agujero(s) de taladro respetan la separación de agujeros $2 mm"],["^(\\d+) copper pad\\(s\\), (\\d+) track\\(s\\), (\\d+) via\\(s\\) respect copper-to-edge ([.\\d]+) mm \\(outline \\+ cutouts\\)$","$1 pad(s) de cobre, $2 pista(s), $3 vía(s) respetan cobre-al-borde $4 mm (contorno + recortes)"],["^(\\d+) drill hole\\(s\\) respect hole-to-edge ([.\\d]+) mm \\(outline \\+ cutouts\\)$","$1 agujero(s) de taladro respetan agujero-al-borde $2 mm (contorno + recortes)"],["^no max_length_mm limits configured \\((\\d+) routed net\\(s\\) measured from track segments\\)$","sin límites max_length_mm configurados ($1 red(es) enrutadas medidas desde segmentos de pista)"],["^no max_skew_mm limits configured \\((\\d+) candidate pair\\(s\\) detected by .*\\)$","sin límites max_skew_mm configurados ($1 par(es) candidato(s) detectado(s) por nombres `_P/_N`, `_DP/_DM` o `+/-`)"]]}}
+</script>
 <script>
 
 'use strict';
@@ -787,6 +799,159 @@ function cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; }
 function round3(n) { return Math.round((Number(n) || 0) * 1000) / 1000; }
 function numVal(id) { const el = $(id); if (!el) return null; const v = parseFloat(el.value); return isFinite(v) ? v : null; }
 
+/* ---------------- i18n (ko / es / en) ---------------- */
+const I18N = (() => {
+  try { return JSON.parse($('i18n-data').textContent); }
+  catch (e) { return { languages: ['en'], labels: { en: 'English' }, ko: {}, es: {}, rules: { ko: [], es: [] } }; }
+})();
+const SUPPORTED_LANGS = Array.isArray(I18N.languages) && I18N.languages.length ? I18N.languages : ['ko', 'es', 'en'];
+let lang = 'en';
+const i18nRuleCache = {};
+const I18N_TEXT_REC = new WeakMap();
+const I18N_ATTR_REC = new WeakMap();
+const I18N_HTML_REC = new WeakMap();
+const I18N_ATTRS = ['title', 'placeholder', 'aria-label'];
+
+function detectLanguage() {
+  try {
+    const q = new URLSearchParams(window.location.search || '').get('lang');
+    if (q && SUPPORTED_LANGS.indexOf(q) >= 0) return q;
+  } catch (e) { /* ignore */ }
+  try {
+    const saved = localStorage.getItem('seda.lang');
+    if (saved && SUPPORTED_LANGS.indexOf(saved) >= 0) return saved;
+  } catch (e) { /* ignore */ }
+  const nav = String((navigator.languages && navigator.languages[0]) || navigator.language || 'en').toLowerCase();
+  if (nav.indexOf('ko') === 0) return 'ko';
+  if (nav.indexOf('es') === 0) return 'es';
+  return 'en';
+}
+function interpolate(text, vars) {
+  if (!vars) return text;
+  return String(text).replace(/\{([a-zA-Z0-9_]+)\}/g, (m, k) => (vars[k] != null ? String(vars[k]) : m));
+}
+function languageRules(l) {
+  if (!i18nRuleCache[l]) {
+    const src = (I18N.rules && I18N.rules[l]) || [];
+    const compiled = [];
+    for (const row of src) {
+      try { compiled.push([new RegExp(row[0]), row[1]]); } catch (e) { /* skip bad rule */ }
+    }
+    i18nRuleCache[l] = compiled;
+  }
+  return i18nRuleCache[l];
+}
+function tr(text, vars) {
+  if (text == null) return text;
+  const src = String(text);
+  if (lang === 'en' || !src) return vars ? interpolate(src, vars) : src;
+  const table = I18N[lang] || {};
+  if (Object.prototype.hasOwnProperty.call(table, src)) return interpolate(table[src], vars);
+  for (const [re, rep] of languageRules(lang)) {
+    if (re.test(src)) return interpolate(src.replace(re, rep), vars);
+  }
+  return vars ? interpolate(src, vars) : src;
+}
+function localizeTextNode(node) {
+  if (!node || node.nodeType !== 3) return;
+  const parent = node.parentElement;
+  if (parent && parent.closest('[data-i18n-skip], script, style, svg, kbd, [data-i18n-html]')) return;
+  const raw = node.nodeValue;
+  if (!raw) return;
+  let rec = I18N_TEXT_REC.get(node);
+  if (!rec || raw !== rec.applied) {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    const idx = raw.indexOf(trimmed);
+    rec = { src: trimmed, lead: raw.slice(0, idx), trail: raw.slice(idx + trimmed.length), applied: raw };
+    I18N_TEXT_REC.set(node, rec);
+  }
+  const want = rec.lead + tr(rec.src) + rec.trail;
+  if (raw !== want) node.nodeValue = want;
+  rec.applied = want;
+}
+function localizeAttrs(el) {
+  if (!el || el.nodeType !== 1) return;
+  if (el.closest('[data-i18n-skip], svg')) return;
+  let recs = null;
+  for (const a of I18N_ATTRS) {
+    if (!el.hasAttribute(a)) continue;
+    const cur = el.getAttribute(a);
+    if (!cur) continue;
+    if (!recs) { recs = I18N_ATTR_REC.get(el); if (!recs) { recs = {}; I18N_ATTR_REC.set(el, recs); } }
+    let rec = recs[a];
+    if (!rec || cur !== rec.applied) { rec = { src: cur, applied: cur }; recs[a] = rec; }
+    const want = tr(rec.src);
+    if (want !== cur) el.setAttribute(a, want);
+    rec.applied = want;
+  }
+}
+function localizeHtmlBlock(el) {
+  const key = el.getAttribute('data-i18n-html');
+  if (key == null) return;
+  let rec = I18N_HTML_REC.get(el);
+  if (!rec || rec.src !== key) { rec = { src: key }; I18N_HTML_REC.set(el, rec); }
+  const want = tr(rec.src);
+  if (rec.applied !== want) {
+    if (el.innerHTML !== want) el.innerHTML = want;
+    rec.applied = want;
+  }
+}
+function localizeTree(root) {
+  if (!root) return;
+  if (root.nodeType === 1) {
+    localizeAttrs(root);
+    if (root.hasAttribute('data-i18n-html')) localizeHtmlBlock(root);
+  }
+  const scope = root.nodeType === 1 ? root : document.body;
+  if (!scope || !scope.querySelectorAll) return;
+  scope.querySelectorAll('[data-i18n-html]').forEach(localizeHtmlBlock);
+  scope.querySelectorAll('[title],[placeholder],[aria-label]').forEach(localizeAttrs);
+  const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT, null);
+  let node;
+  while ((node = walker.nextNode())) localizeTextNode(node);
+}
+function setLocalText(el, text) {
+  if (!el) return;
+  el.textContent = String(text == null ? '' : text);
+  localizeTree(el);
+}
+function setLanguage(l) {
+  if (SUPPORTED_LANGS.indexOf(l) < 0) return;
+  lang = l;
+  try { localStorage.setItem('seda.lang', l); } catch (e) { /* ignore */ }
+  document.documentElement.lang = l;
+  const sel = $('lang-select');
+  if (sel && sel.value !== l) sel.value = l;
+  try {
+    const u = new URL(window.location.href);
+    if (u.searchParams.has('lang')) { u.searchParams.delete('lang'); window.history.replaceState(null, '', u.pathname + u.search + u.hash); }
+  } catch (e) { /* ignore */ }
+  ['status', 'save-state', 'loading-text'].forEach(id => {
+    const el = $(id);
+    if (!el) return;
+    if (typeof el.__i18nFn === 'function') el.textContent = String(el.__i18nFn());
+    else if (el.__i18nMsg != null) el.textContent = tr(el.__i18nMsg);
+  });
+  document.querySelectorAll('#toast-stack .toast').forEach(t => {
+    const span = t.lastElementChild;
+    if (span && span.__i18nMsg != null) span.textContent = tr(span.__i18nMsg);
+  });
+  if (typeof syncLiveRouteButton === 'function') syncLiveRouteButton();
+  if (typeof updateHud === 'function') updateHud();
+  if (typeof updateToolHint === 'function') updateToolHint();
+  if (typeof updateLayerSummary === 'function') updateLayerSummary();
+  if (typeof populateControls === 'function' && state) populateControls();
+  if (typeof renderInspector === 'function') renderInspector();
+  if (typeof renderRulesAndWaivers === 'function' && state) renderRulesAndWaivers();
+  if (typeof renderAiConfig === 'function' && aiConfig) renderAiConfig(false);
+  if (typeof renderAiMessages === 'function') renderAiMessages();
+  if (typeof renderLastCheckView === 'function') renderLastCheckView();
+  if (typeof refreshI18nExtras === 'function') refreshI18nExtras();
+  localizeTree(document.body);
+}
+lang = detectLanguage();
+
 function activeView() { return view[tab]; }
 function w2s(p) { const t = activeView(); return { x: p.x * t.scale + t.tx, y: p.y * t.scale + t.ty }; }
 function s2w(x, y) { const t = activeView(); return { x: (x - t.tx) / t.scale, y: (y - t.ty) / t.scale }; }
@@ -804,7 +969,16 @@ function zoomPercent() {
 function setStatus(msg, tone) {
   const el = $('status');
   if (!el) return;
-  el.textContent = msg;
+  if (typeof msg === 'function') {
+    el.__i18nFn = msg;
+    el.__i18nMsg = null;
+    el.textContent = String(msg());
+  } else {
+    el.__i18nFn = null;
+    const src = String(msg == null ? '' : msg);
+    el.__i18nMsg = src;
+    el.textContent = tr(src);
+  }
   el.className = tone || '';
 }
 function toast(msg, kind) {
@@ -817,7 +991,9 @@ function toast(msg, kind) {
   const mark = document.createElement('span');
   mark.className = 'toast-mark';
   const text = document.createElement('span');
-  text.textContent = msg;
+  const src = String(msg == null ? '' : msg);
+  text.__i18nMsg = src;
+  text.textContent = tr(src);
   t.appendChild(mark); t.appendChild(text);
   stack.appendChild(t);
   setTimeout(() => { if (t.parentNode === stack) stack.removeChild(t); }, k === 'error' ? 6500 : 3800);
@@ -826,12 +1002,15 @@ function setLoading(on, text) {
   const el = $('loading');
   if (!el) return;
   el.classList.toggle('on', !!on);
-  if (text) $('loading-text').textContent = text;
+  const txt = $('loading-text');
+  if (text && txt) { const src = String(text); txt.__i18nMsg = src; txt.textContent = tr(src); }
 }
 function setSaveState(text, cls) {
   const el = $('save-state');
   if (!el) return;
-  el.textContent = text;
+  const src = String(text == null ? '' : text);
+  el.__i18nMsg = src;
+  el.textContent = tr(src);
   el.className = 'save-state' + (cls ? ' ' + cls : '');
 }
 function updateHud() {
@@ -847,6 +1026,9 @@ function updateHud() {
   const g = gridSize() + ' mm' + (snapEnabled ? '' : ' (off)');
   if ($('hud-snap')) $('hud-snap').textContent = 'Grid ' + g;
   if ($('sb-grid')) $('sb-grid').textContent = 'Grid ' + g;
+  for (const id of ['hud-coords', 'hud-zoom', 'hud-tool', 'hud-snap', 'sb-coords', 'sb-zoom', 'sb-tool', 'sb-grid', 'tool-badge']) {
+    localizeTree($(id));
+  }
 }
 
 /* ---------------- modal helpers ---------------- */
@@ -868,23 +1050,23 @@ function openModal(opts) {
     if (modalResolver) closeModal(null);
     modalResolver = resolve;
     modalThen = opts.then || null;
-    $('modal-title').textContent = opts.title || '';
+    $('modal-title').textContent = tr(opts.title || '');
     const body = $('modal-body');
-    if (opts.html) { body.innerHTML = opts.html; body.className = 'rich'; }
-    else { body.textContent = opts.message || ''; body.className = ''; }
+    if (opts.html) { body.innerHTML = opts.html; body.className = 'rich'; localizeTree(body); }
+    else { body.textContent = tr(opts.message || ''); body.className = ''; }
     const input = $('modal-input');
     if (opts.input) {
       input.style.display = '';
       input.value = opts.defaultValue || '';
-      input.placeholder = opts.placeholder || '';
+      input.placeholder = tr(opts.placeholder || '');
       input.type = opts.inputType || 'text';
     } else {
       input.style.display = 'none';
     }
     const ok = $('modal-ok'), cancel = $('modal-cancel');
-    ok.textContent = opts.okLabel || 'OK';
+    ok.textContent = tr(opts.okLabel || 'OK');
     ok.className = 'btn ' + (opts.danger ? 'danger' : 'primary');
-    cancel.textContent = opts.cancelLabel || 'Cancel';
+    cancel.textContent = tr(opts.cancelLabel || 'Cancel');
     cancel.style.display = opts.hideCancel ? 'none' : '';
     $('modal').classList.toggle('wide', !!opts.wide);
     $('modal-backdrop').classList.add('open');
@@ -960,7 +1142,7 @@ function updateToolHint() {
   const el = $('tool-hint');
   if (!el) return;
   const set = tab === 'pcb' ? TOOL_HINTS.pcb : TOOL_HINTS.sch;
-  el.textContent = set[tab === 'pcb' ? tool : schTool] || '';
+  setLocalText(el, set[tab === 'pcb' ? tool : schTool] || '');
 }
 function updateCanvasCursor() {
   let c = 'default';
@@ -977,7 +1159,7 @@ function setTool(t) {
     if (b) b.classList.toggle('active', id === t);
   }
   updateCanvasCursor(); updateHud(); updateToolHint(); draw();
-  if (state) setStatus('PCB tool: ' + t);
+  if (state) setStatus('PCB tool: ' + cap(t));
 }
 function setSchTool(t) {
   schTool = t; pendingWire = []; hover = null; hideTooltip();
@@ -986,7 +1168,7 @@ function setSchTool(t) {
     if (b) b.classList.toggle('active', id === t);
   }
   updateCanvasCursor(); updateHud(); updateToolHint(); draw();
-  if (state) setStatus('Schematic tool: ' + t);
+  if (state) setStatus('Schematic tool: ' + cap(t));
 }
 function cancelDraw() {
   if (dragRouteTimer) { clearTimeout(dragRouteTimer); dragRouteTimer = null; }
@@ -1018,16 +1200,19 @@ function setCheckStatus(kind, ok, errors) {
   const badge = $('problems-badge');
   const label = (kind === 'drc' ? 'DRC' : 'ERC') + ' ' + (ok ? 'PASS' : 'FAIL');
   if (el) {
-    el.textContent = label + (ok ? '' : ' (' + (errors || 0) + ')');
+    setLocalText(el, label + (ok ? '' : ' (' + (errors || 0) + ')'));
     el.className = 'status-item opt ' + (ok ? 'ok' : 'err');
   }
   if (badge) {
+    badge.setAttribute('data-i18n-skip', '');
     badge.textContent = ok ? 'OK' : String(errors || 0);
     badge.className = 'tab-badge show' + (ok ? ' ok' : '');
   }
   const meta = $('check-meta');
   if (meta) {
-    meta.textContent = (kind === 'drc' ? 'Last PCB DRC: ' : 'Last schematic ERC: ') + (ok ? 'passed' : (errors || 0) + ' failed');
+    const prefix = kind === 'drc' ? 'Last PCB DRC:' : 'Last schematic ERC:';
+    const verdict = ok ? 'passed' : (errors || 0) + ' failed';
+    meta.textContent = tr(prefix) + ' ' + tr(verdict);
     meta.className = 'statusline grow ' + (ok ? 'ok' : 'err');
   }
 }
@@ -1113,7 +1298,7 @@ function updateLayerSummary() {
   const layers = (state && state.board.layers) || [];
   const visible = layers.filter(l => !hiddenLayers.has(l.stack_index)).length;
   const el = $('layer-summary');
-  if (el) el.textContent = visible + '/' + layers.length + ' visible';
+  if (el) setLocalText(el, visible + '/' + layers.length + ' visible');
 }
 function setActiveLayer(name) {
   const sel = $('layer-select');
@@ -1179,6 +1364,7 @@ function populateControls() {
       lab.appendChild(cb); lab.appendChild(dot); lab.appendChild(nm); lab.appendChild(role); lab.appendChild(count);
       lt.appendChild(lab);
     }
+    localizeTree(lt);
     updateLayerSummary();
   }
 }
@@ -1212,6 +1398,9 @@ async function refresh() {
   updateInfo();
   updateHud();
   draw();
+  localizeTree($('topbar'));
+  localizeTree($('docbar'));
+  localizeTree($('statusbar'));
   setSaveState('Saved - rev ' + (state.revision || '-').slice(0, 8));
   return true;
 }
@@ -1304,7 +1493,7 @@ async function requestDragPreview(d) {
   d.lastPreviewKey = key;
   if (res && res.routed && Array.isArray(res.tracks)) {
     d.preview = { tracks: res.tracks, vias: res.vias || [], nets: res.nets || [], x: target.x, y: target.y };
-    setStatus('Live route preview: ' + (d.preview.nets.join(', ') || 'nets') + ' (' + d.preview.tracks.length + ' tracks, ' + d.preview.vias.length + ' vias)');
+    setStatus(tr('Live route preview: {nets} ({tracks} tracks, {vias} vias)', { nets: d.preview.nets.join(', ') || 'nets', tracks: d.preview.tracks.length, vias: d.preview.vias.length }));
   } else {
     d.preview = null;
   }
@@ -1312,20 +1501,20 @@ async function requestDragPreview(d) {
 }
 async function applyMoves(moves, what) {
   const hasRouting = !!(state && state.board && (state.board.tracks || []).length);
-  const label = what || (moves.length === 1 ? moves[0].reference : moves.length + ' footprints');
+  const label = what || (moves.length === 1 ? moves[0].reference : tr('{n} footprints', { n: moves.length }));
   if (autoRouteOnMove && hasRouting) {
     setSaveState('Routing...', 'busy');
-    setLoading(true, 'Moving ' + label + ' and rerouting affected nets...');
-    setStatus('Moving ' + label + ' and rerouting affected nets...');
+    setLoading(true, tr('Moving {label} and rerouting affected nets...', { label }));
+    setStatus(tr('Moving {label} and rerouting affected nets...', { label }));
     try {
       const res = await api('/api/command', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ cmd: 'move_and_reroute', moves })
       });
       if (!res.ok) {
-        const err = res.error || 'move failed';
-        setStatus('Move failed: ' + err, 'err');
-        toast('Move failed: ' + err, 'error');
+        const err = res.error || tr('move failed');
+        setStatus(tr('Move failed: {err}', { err: tr(err) }), 'err');
+        toast(tr('Move failed: {err}', { err: tr(err) }), 'error');
         setSaveState('Unsaved', 'dirty');
         return;
       }
@@ -1333,30 +1522,30 @@ async function applyMoves(moves, what) {
       const rr = res.route || {};
       if (res.routed) {
         const nets = (rr.nets || []).join(', ');
-        const tr = rr.tracks != null ? rr.tracks : 0;
+        const trk = rr.tracks != null ? rr.tracks : 0;
         const vi = rr.vias != null ? rr.vias : 0;
-        let msg = 'Moved ' + label + '; rerouted ' + nets + ' (' + tr + ' tracks, ' + vi + ' vias)';
+        let msg = tr('Moved {label}; rerouted {nets} ({tracks} tracks, {vias} vias)', { label, nets, tracks: trk, vias: vi });
         if (res.drc && res.drc.ok === false) {
-          msg += ' - DRC errors: ' + res.drc.errors;
+          msg += tr(' - DRC errors: {n}', { n: res.drc.errors });
           setStatus(msg, 'warn');
-          toast('Routed, but DRC reports ' + res.drc.errors + ' error(s)', 'warn');
+          toast(tr('Routed, but DRC reports {n} error(s)', { n: res.drc.errors }), 'warn');
         } else {
           setStatus(msg, 'ok');
-          toast('Incremental route: ' + nets, 'ok');
+          toast(tr('Incremental route: {nets}', { nets }), 'ok');
         }
       } else {
-        const msg = res.warning || rr.error || 'footprints moved (no routed nets updated)';
-        setStatus('Moved ' + label + '; ' + msg, 'warn');
+        const msg = res.warning || rr.error || tr('footprints moved (no routed nets updated)');
+        setStatus(tr('Moved {label}; {msg}', { label, msg }), 'warn');
         toast(msg, 'warn');
       }
     } catch (e) {
-      setStatus('Move failed: ' + e, 'err');
-      toast('Move failed: ' + e, 'error');
+      setStatus(tr('Move failed: {err}', { err: e }), 'err');
+      toast(tr('Move failed: {err}', { err: e }), 'error');
     } finally {
       setLoading(false);
     }
   } else {
-    await command({ cmd: 'move_footprints', moves }, 'Moved ' + moves.length + ' footprints');
+    await command({ cmd: 'move_footprints', moves }, tr('Moved {n} footprints', { n: moves.length }));
   }
 }
 async function rotateSelection(angleDeg) {
@@ -1379,27 +1568,28 @@ async function rotateSelection(angleDeg) {
     if (rot < 0) rot += 360;
     return { reference: f.reference, x: round3(nx), y: round3(ny), rotation: round3(rot) };
   });
-  await applyMoves(moves, fps.length === 1 ? refs[0] : (fps.length + ' footprints'));
-  setStatus('Rotated ' + (fps.length === 1 ? refs[0] : (fps.length + ' footprints')) + ' by ' + angleDeg + '\u00b0', 'ok');
+  const rlabel = fps.length === 1 ? refs[0] : tr('{n} footprints', { n: fps.length });
+  await applyMoves(moves, rlabel);
+  setStatus(tr('Rotated {label} by {deg}°', { label: rlabel, deg: angleDeg }), 'ok');
 }
 async function moveFootprintTo(reference, nx, ny) {
   const hasRouting = !!(state && state.board && (state.board.tracks || []).length);
   if (!autoRouteOnMove || !hasRouting) {
-    await command({ cmd: 'move_footprint', reference, x: nx, y: ny }, 'Moved ' + reference + ' to ' + nx + ', ' + ny + ' mm');
+    await command({ cmd: 'move_footprint', reference, x: nx, y: ny }, tr('Moved {ref} to {x}, {y} mm', { ref: reference, x: nx, y: ny }));
     return;
   }
   setSaveState('Routing...', 'busy');
-  setLoading(true, 'Moving ' + reference + ' and rerouting affected nets...');
-  setStatus('Moving ' + reference + ' and rerouting affected nets...');
+  setLoading(true, tr('Moving {label} and rerouting affected nets...', { label: reference }));
+  setStatus(tr('Moving {label} and rerouting affected nets...', { label: reference }));
   try {
     const res = await api('/api/command', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ cmd: 'move_and_reroute', reference, x: nx, y: ny })
     });
     if (!res.ok) {
-      const err = res.error || 'move failed';
-      setStatus('Move failed: ' + err, 'err');
-      toast('Move failed: ' + err, 'error');
+      const err = res.error || tr('move failed');
+      setStatus(tr('Move failed: {err}', { err: tr(err) }), 'err');
+      toast(tr('Move failed: {err}', { err: tr(err) }), 'error');
       setSaveState('Unsaved', 'dirty');
       return;
     }
@@ -1407,25 +1597,25 @@ async function moveFootprintTo(reference, nx, ny) {
     const rr = res.route || {};
     if (res.routed) {
       const nets = (rr.nets || []).join(', ');
-      const tr = rr.tracks != null ? rr.tracks : 0;
+      const trk = rr.tracks != null ? rr.tracks : 0;
       const vi = rr.vias != null ? rr.vias : 0;
-      let msg = 'Moved ' + reference + ' -> ' + nx + ', ' + ny + ' mm; rerouted ' + nets + ' (' + tr + ' tracks, ' + vi + ' vias)';
+      let msg = tr('Moved {label} -> {x}, {y} mm; rerouted {nets} ({tracks} tracks, {vias} vias)', { label: reference, x: nx, y: ny, nets, tracks: trk, vias: vi });
       if (res.drc && res.drc.ok === false) {
-        msg += ' - DRC errors: ' + res.drc.errors;
+        msg += tr(' - DRC errors: {n}', { n: res.drc.errors });
         setStatus(msg, 'warn');
-        toast('Routed, but DRC reports ' + res.drc.errors + ' error(s)', 'warn');
+        toast(tr('Routed, but DRC reports {n} error(s)', { n: res.drc.errors }), 'warn');
       } else {
         setStatus(msg, 'ok');
-        toast('Incremental route: ' + nets, 'ok');
+        toast(tr('Incremental route: {nets}', { nets }), 'ok');
       }
     } else {
-      const msg = res.warning || rr.error || 'footprint moved (no routed nets updated)';
-      setStatus('Moved ' + reference + ' -> ' + nx + ', ' + ny + ' mm; ' + msg, 'warn');
+      const msg = res.warning || rr.error || tr('footprint moved (no routed nets updated)');
+      setStatus(tr('Moved {ref} to {x}, {y} mm; {msg}', { ref: reference, x: nx, y: ny, msg }), 'warn');
       toast(msg, 'warn');
     }
   } catch (e) {
-    setStatus('Incremental route failed: ' + e, 'err');
-    toast('Incremental route failed: ' + e, 'error');
+    setStatus(tr('Incremental route failed: {err}', { err: e }), 'err');
+    toast(tr('Incremental route failed: {err}', { err: e }), 'error');
   } finally {
     setLoading(false);
   }
@@ -1456,24 +1646,26 @@ async function routeBoard() {
       let msg = 'sPCB route completed and saved';
       if (r.mode === 'joint') {
         const p = r.placement || {}, rf = r.refinement || {}, fm = (r.final && r.final.metrics) || {};
-        msg = 'Joint route: candidate #' + (p.best_candidate != null ? p.best_candidate : '-') +
-          ' of ' + ((p.candidates || []).length) + ', refinement ' + (rf.accepted || 0) + '/' + (rf.evaluated || 0) +
-          ' moves accepted, ' + (fm.vias != null ? fm.vias : 0) + ' vias, ' + (fm.length_mm != null ? Number(fm.length_mm).toFixed(1) : '-') + ' mm';
+        msg = tr('Joint route: candidate #{best} of {total}, refinement {accepted}/{evaluated} moves accepted, {vias} vias, {length} mm', {
+          best: (p.best_candidate != null ? p.best_candidate : '-'), total: (p.candidates || []).length,
+          accepted: (rf.accepted || 0), evaluated: (rf.evaluated || 0),
+          vias: (fm.vias != null ? fm.vias : 0), length: (fm.length_mm != null ? Number(fm.length_mm).toFixed(1) : '-')
+        });
       } else {
-        const imp = r.import ? 'tracks ' + r.import.applied_tracks + ', vias ' + r.import.applied_vias : '';
+        const imp = r.import ? tr('tracks {tracks}, vias {vias}', { tracks: r.import.applied_tracks, vias: r.import.applied_vias }) : '';
         if (imp) msg += ' (' + imp + ')';
       }
       setStatus(msg, 'ok');
       toast(msg, 'ok');
       await refresh();
     } else {
-      const err = res.error || (res.route && res.route.spcb_stderr) || 'see raw JSON';
-      setStatus('sPCB route failed: ' + err, 'err');
-      toast('sPCB route failed: ' + err, 'error');
+      const err = res.error || (res.route && res.route.spcb_stderr) || tr('see raw JSON');
+      setStatus(tr('sPCB route failed: {err}', { err }), 'err');
+      toast(tr('sPCB route failed: {err}', { err }), 'error');
     }
   } catch (e) {
-    setStatus('Route request failed: ' + e, 'err');
-    toast('Route request failed: ' + e, 'error');
+    setStatus(tr('Route request failed: {err}', { err: e }), 'err');
+    toast(tr('Route request failed: {err}', { err: e }), 'error');
   } finally {
     setLoading(false);
     btn.disabled = false;
@@ -2174,9 +2366,11 @@ function updateHover() {
     const fpOfPad = pad ? (b.footprints || []).find(f => f.reference === pad.reference) : null;
     if (pad && fpOfPad) {
       hover = { kind: 'pad', pad, fp: fpOfPad };
+      const padParts = [pad.net ? tr('Net {net}', { net: pad.net }) : tr('no net'), pad.smd ? 'SMD' : 'THT'];
+      if (pad.drill_mm > 0) padParts.push(tr('hole {d} mm', { d: pad.drill_mm }));
       showTooltipParts([
         { text: fpOfPad.reference + '.' + pad.number, cls: 'tt-a' },
-        { text: '  ' + (pad.net ? 'Net ' + pad.net : 'no net') + '  ' + (pad.smd ? 'SMD' : 'THT') + (pad.drill_mm > 0 ? '  hole ' + pad.drill_mm + ' mm' : '') }
+        { text: '  ' + padParts.join('  ') }
       ], sx, sy);
       return;
     }
@@ -2185,20 +2379,20 @@ function updateHover() {
       hover = { kind: 'footprint', fp };
       showTooltipParts([
         { text: fp.reference, cls: 'tt-a' },
-        { text: '  ' + (fp.value || '') + '  -  ' + (fp.package || fp.part_id || '') + (fp.side === 'bottom' ? '  [bottom]' : '') + (fp.locked ? '  [locked]' : '') }
+        { text: '  ' + (fp.value || '') + '  -  ' + (fp.package || fp.part_id || '') + (fp.side === 'bottom' ? '  ' + tr('[bottom]') : '') + (fp.locked ? '  ' + tr('[locked]') : '') }
       ], sx, sy);
       return;
     }
     const via = hitVia(mouseWorld);
     if (via) {
       hover = { kind: 'via', via };
-      showTooltipParts([{ text: 'Via', cls: 'tt-a' }, { text: '  net ' + (via.net || '-') + '  ' + via.diameter + ' / ' + via.drill + ' mm' }], sx, sy);
+      showTooltipParts([{ text: tr('Via'), cls: 'tt-a' }, { text: '  ' + tr('net {net}', { net: via.net || '-' }) + '  ' + via.diameter + ' / ' + via.drill + ' mm' }], sx, sy);
       return;
     }
     const tr = hitTrack(mouseWorld);
     if (tr) {
       hover = { kind: 'track', track: tr };
-      showTooltipParts([{ text: 'Track', cls: 'tt-a' }, { text: '  net ' + (tr.net || '-') + '  ' + (tr.layer_name || layerName(tr.layer)) + '  ' + tr.width + ' mm' }], sx, sy);
+      showTooltipParts([{ text: tr('Track'), cls: 'tt-a' }, { text: '  ' + tr('net {net}', { net: tr.net || '-' }) + '  ' + (tr.layer_name || layerName(tr.layer)) + '  ' + tr.width + ' mm' }], sx, sy);
       return;
     }
     hideTooltip();
@@ -2208,7 +2402,7 @@ function updateHover() {
       hover = { kind: 'symbol', sym };
       showTooltipParts([
         { text: sym.reference, cls: 'tt-a' },
-        { text: '  ' + (sym.value || '') + '  -  ' + (sym.part_id || '') + (sym.dnp ? '  [DNP]' : '') + (sym.locked ? '  [locked]' : '') }
+        { text: '  ' + (sym.value || '') + '  -  ' + (sym.part_id || '') + (sym.dnp ? '  [DNP]' : '') + (sym.locked ? '  ' + tr('[locked]') : '') }
       ], sx, sy);
       return;
     }
@@ -2290,7 +2484,7 @@ canvas.addEventListener('mousedown', (e) => {
           if (multiSel.has(fp.reference)) multiSel.delete(fp.reference); else multiSel.add(fp.reference);
           selected = { kind: 'footprint', reference: fp.reference };
           showDock('inspect'); renderInspector(); draw();
-          setStatus(multiSel.size > 1 ? multiSel.size + ' footprints selected (drag any selected part to move all)' : 'Selected ' + fp.reference);
+          setStatus(multiSel.size > 1 ? tr('{n} footprints selected (drag any selected part to move all)', { n: multiSel.size }) : tr('Selected {ref}', { ref: fp.reference }));
           return;
         }
         if (!(multiSel.size > 1 && multiSel.has(fp.reference))) {
@@ -2313,7 +2507,7 @@ canvas.addEventListener('mousedown', (e) => {
       if (e.detail >= 2) { finishTrack(); return; }
       const w = snapPoint(mouseWorld);
       pendingTrack.push(w); draw();
-      setStatus('Track point ' + pendingTrack.length + ' at ' + w.x + ', ' + w.y + ' mm');
+      setStatus(tr('Track point {n} at {x}, {y} mm', { n: pendingTrack.length, x: w.x, y: w.y }));
     } else if (tool === 'via') {
       placeVia(snapPoint(mouseWorld));
     } else if (tool === 'delete') {
@@ -2329,8 +2523,8 @@ canvas.addEventListener('mousedown', (e) => {
       } else {
         const zone = hitZone(mouseWorld);
         if (zone) {
-          const desc = zone.keepout ? 'keepout zone' : ('copper zone ' + (zone.net || '(unassigned)'));
-          uiConfirm('Remove ' + desc + '?', { title: 'Remove zone', okLabel: 'Remove', danger: true }).then(ok => {
+          const question = zone.keepout ? tr('Remove keepout zone?') : tr('Remove copper zone {net}?', { net: zone.net || tr('(unassigned)') });
+          uiConfirm(question, { title: 'Remove zone', okLabel: 'Remove', danger: true }).then(ok => {
             if (ok) command({ cmd: 'remove_zone', id: zone.id }, 'Zone removed');
           });
         } else {
@@ -2343,12 +2537,12 @@ canvas.addEventListener('mousedown', (e) => {
       if (polyMode) {
         pendingZone.push(w);
         draw();
-        setStatus('Polygon zone point ' + pendingZone.length + ' at ' + w.x + ', ' + w.y + ' mm - double-click or Enter to finish, Esc cancels');
+        setStatus(tr('Polygon zone point {n} at {x}, {y} mm - double-click or Enter to finish, Esc cancels', { n: pendingZone.length, x: w.x, y: w.y }));
         return;
       }
       if (!zoneStart) {
         zoneStart = w; draw();
-        setStatus('Zone first corner ' + w.x + ', ' + w.y + ' mm - click the opposite corner');
+        setStatus(tr('Zone first corner {x}, {y} mm - click the opposite corner', { x: w.x, y: w.y }));
       } else {
         const net = $('net-select').value;
         const layer = $('layer-select').value;
@@ -2359,7 +2553,7 @@ canvas.addEventListener('mousedown', (e) => {
         const pts = [[a.x, a.y], [w.x, a.y], [w.x, w.y], [a.x, w.y]];
         command(
           { cmd: 'add_zone', net: keepout ? '' : net, layer, keepout, points: pts },
-          keepout ? ('Keepout zone added (' + layer + ')') : ('Zone added (' + net + ', ' + layer + ')')
+          keepout ? tr('Keepout zone added ({layer})', { layer }) : tr('Zone added ({net}, {layer})', { net, layer })
         );
       }
     }
@@ -2381,13 +2575,13 @@ canvas.addEventListener('mousedown', (e) => {
       if (e.detail >= 2) { finishWire(); return; }
       pendingWire.push({ x: mouseWorld.x, y: mouseWorld.y });
       draw();
-      setStatus('Wire point ' + pendingWire.length + ' at ' + mouseWorld.x.toFixed(1) + ', ' + mouseWorld.y.toFixed(1));
+      setStatus(tr('Wire point {n} at {x}, {y}', { n: pendingWire.length, x: mouseWorld.x.toFixed(1), y: mouseWorld.y.toFixed(1) }));
     } else if (schTool === 'label') {
       const name = $('label-name').value.trim();
       const kind = $('label-kind').value;
       if (!name) { setStatus('Label name is empty', 'warn'); return; }
       const w = snapPoint(mouseWorld);
-      command({ cmd: 'add_label', name, x: w.x, y: w.y, kind }, 'Label ' + name + ' added');
+      command({ cmd: 'add_label', name, x: w.x, y: w.y, kind }, tr('Label {name} added', { name }));
     } else if (schTool === 'junction') {
       const w = snapPoint(mouseWorld);
       command({ cmd: 'add_junction', points: [[w.x, w.y]] }, 'Junction added');
@@ -2398,7 +2592,7 @@ canvas.addEventListener('mousedown', (e) => {
       const wire = hitWire(mouseWorld);
       if (wire) { command({ cmd: 'remove_wire', id: wire.id }, 'Wire removed'); return; }
       const label = hitLabel(mouseWorld);
-      if (label) { command({ cmd: 'remove_label', id: label.id }, 'Label ' + label.name + ' removed'); return; }
+      if (label) { command({ cmd: 'remove_label', id: label.id }, tr('Label {name} removed', { name: label.name })); return; }
       const tol = Math.max(0.5, 8 / activeView().scale);
       const junc = hitSchematicPoint(state.schematic.junctions, mouseWorld, tol);
       if (junc) { command({ cmd: 'remove_junction', x: junc.x, y: junc.y }, 'Junction removed'); return; }
@@ -2406,8 +2600,8 @@ canvas.addEventListener('mousedown', (e) => {
       if (nc) { command({ cmd: 'remove_nc', x: nc.x, y: nc.y }, 'No-connect removed'); return; }
       const sym = hitSymbol(mouseWorld);
       if (sym) {
-        uiConfirm('Remove symbol ' + sym.reference + ' from the schematic? (board footprint remains until Sync)', { title: 'Remove symbol', okLabel: 'Remove', danger: true }).then(ok => {
-          if (ok) command({ cmd: 'remove_symbol', reference: sym.reference }, 'Symbol ' + sym.reference + ' removed');
+        uiConfirm(tr('Remove symbol {ref} from the schematic? (board footprint remains until Sync)', { ref: sym.reference }), { title: 'Remove symbol', okLabel: 'Remove', danger: true }).then(ok => {
+          if (ok) command({ cmd: 'remove_symbol', reference: sym.reference }, tr('Symbol {ref} removed', { ref: sym.reference }));
         });
         return;
       }
@@ -2435,7 +2629,7 @@ window.addEventListener('mouseup', async () => {
     selected = picked.length ? { kind: 'footprint', reference: picked[0] } : null;
     if (picked.length) showDock('inspect');
     renderInspector(); draw();
-    setStatus(picked.length ? picked.length + ' footprint(s) selected in box (drag any selected part to move all)' : 'No footprints in box', picked.length ? 'ok' : 'warn');
+    setStatus(picked.length ? tr('{n} footprint(s) selected in box (drag any selected part to move all)', { n: picked.length }) : 'No footprints in box', picked.length ? 'ok' : 'warn');
     return;
   }
   if (d.kind === 'footprint') {
@@ -2459,7 +2653,7 @@ window.addEventListener('mouseup', async () => {
     drag = null; updateCanvasCursor();
     if (d.moved) {
       const nx = round3(d.ox + d.dx), ny = round3(d.oy + d.dy);
-      await command({ cmd: 'move_symbol', reference: d.sym.reference, x: nx, y: ny }, 'Moved ' + d.sym.reference + ' to ' + nx + ', ' + ny);
+      await command({ cmd: 'move_symbol', reference: d.sym.reference, x: nx, y: ny }, tr('Moved {ref} to {x}, {y} mm', { ref: d.sym.reference, x: nx, y: ny }));
     } else draw();
   } else if (d.kind === 'pan') {
     drag = null; updateCanvasCursor();
@@ -2476,7 +2670,7 @@ async function finishTrack() {
   if (!net) { setStatus('Select a net first', 'warn'); toast('Select a net before finishing the track', 'warn'); return; }
   const pts = pendingTrack.slice();
   pendingTrack = [];
-  await command({ cmd: 'add_track', net, layer, width: isFinite(width) ? width : undefined, points: pts.map(p => [p.x, p.y]) }, 'Track added on ' + layer + ' (' + net + ')');
+  await command({ cmd: 'add_track', net, layer, width: isFinite(width) ? width : undefined, points: pts.map(p => [p.x, p.y]) }, tr('Track added on {layer} ({net})', { layer, net }));
 }
 async function finishWire() {
   if (pendingWire.length < 2) { pendingWire = []; draw(); return; }
@@ -2501,13 +2695,13 @@ async function finishZonePolygon() {
   pendingZone = [];
   await command(
     { cmd: 'add_zone', net: keepout ? '' : net, layer, keepout, points: pts.map(p => [p.x, p.y]) },
-    keepout ? ('Keepout polygon added (' + layer + ')') : ('Polygon zone added (' + net + ', ' + layer + ')')
+    keepout ? tr('Keepout polygon added ({layer})', { layer }) : tr('Polygon zone added ({net}, {layer})', { net, layer })
   );
 }
 async function placeVia(w) {
   const net = $('net-select').value;
   if (!net) { setStatus('Select a net first', 'warn'); toast('Select a net before placing a via', 'warn'); return; }
-  await command({ cmd: 'add_via', net, x: w.x, y: w.y }, 'Via added (' + net + ')');
+  await command({ cmd: 'add_via', net, x: w.x, y: w.y }, tr('Via added ({net})', { net }));
 }
 
 
@@ -2542,9 +2736,9 @@ function renderInspector() {
     use.setAttribute('href', '#i-inspect');
     svg.appendChild(use);
     const span = document.createElement('span');
-    span.textContent = tab === 'pcb'
+    span.textContent = tr(tab === 'pcb'
       ? 'Select a footprint with Select / Move to inspect and edit it.'
-      : 'Select a symbol with Select / Move to inspect and edit it.';
+      : 'Select a symbol with Select / Move to inspect and edit it.');
     empty.appendChild(svg); empty.appendChild(span);
     fpBox.style.display = 'none'; symBox.style.display = 'none';
     return;
@@ -2578,7 +2772,12 @@ function renderInspector() {
           net.textContent = pad.net;
           chip.appendChild(net);
         }
-        chip.title = 'Pad ' + pad.number + (pad.net ? ' - net ' + pad.net : ' - no net') + (pad.smd ? ' (SMD)' : ' (THT)') + (pad.drill_mm > 0 ? ', hole ' + pad.drill_mm + ' mm' : '');
+        chip.title = tr('Pad {num}{net}{kind}{hole}', {
+          num: pad.number,
+          net: pad.net ? tr(' - net {net}', { net: pad.net }) : tr(' - no net'),
+          kind: pad.smd ? tr(' (SMD)') : tr(' (THT)'),
+          hole: pad.drill_mm > 0 ? tr(', hole {d} mm', { d: pad.drill_mm }) : ''
+        });
         padsBox.appendChild(chip);
       }
     }
@@ -2593,6 +2792,7 @@ function renderInspector() {
     $('sym-dnp').checked = !!sym.dnp;
     $('sym-lock').checked = !!sym.locked;
   }
+  localizeTree($('inspector'));
 }
 async function applyFootprintProps() {
   const fp = selectedFootprint();
@@ -2605,28 +2805,29 @@ async function applyFootprintProps() {
     cmd: 'update_footprint', reference: fp.reference, value,
     mpn: $('fp-mpn').value.trim(), x, y, rotation: rot,
     side: $('fp-side').value, locked: $('fp-lock').checked
-  }, 'Updated footprint ' + fp.reference);
+  }, tr('Updated footprint {ref}', { ref: fp.reference }));
 }
 async function rotateFootprint() {
   const fp = selectedFootprint();
   if (!fp) return;
   const rot = (((Number(fp.rotation) || 0) + 90) % 360 + 360) % 360;
-  await command({ cmd: 'move_footprint', reference: fp.reference, rotation: rot }, 'Rotated ' + fp.reference + ' to ' + rot + ' deg');
+  await command({ cmd: 'move_footprint', reference: fp.reference, rotation: rot }, tr('Rotated {ref} to {deg} deg', { ref: fp.reference, deg: rot }));
 }
 async function flipFootprint() {
   const fp = selectedFootprint();
   if (!fp) return;
   const side = fp.side === 'bottom' ? 'top' : 'bottom';
-  await command({ cmd: 'move_footprint', reference: fp.reference, side }, 'Moved ' + fp.reference + ' to ' + side);
+  await command({ cmd: 'move_footprint', reference: fp.reference, side }, tr('Moved {ref} to {side}', { ref: fp.reference, side: tr(side) }));
 }
 async function deleteFootprint() {
   const fp = selectedFootprint();
   if (!fp) return;
-  const extra = fp.board_only ? '' : ' The schematic symbol stays; board sync can re-add it.';
-  const ok = await uiConfirm('Remove ' + fp.reference + ' from the board?' + extra, { title: 'Remove footprint', okLabel: 'Remove', danger: true });
+  const extra = fp.board_only ? '' : tr(' The schematic symbol stays; board sync can re-add it.');
+  const ok = await uiConfirm(tr('Remove {ref} from the board?', { ref: fp.reference }) + extra, { title: 'Remove footprint', okLabel: 'Remove', danger: true });
   if (!ok) return;
-  const done = await command({ cmd: 'remove_footprint', reference: fp.reference }, 'Removed ' + fp.reference + ' from board');
-  if (done) { selected = null; renderInspector(); draw(); toast('Removed ' + fp.reference + ' from board', 'ok'); }
+  const removedMsg = tr('Removed {ref} from board', { ref: fp.reference });
+  const done = await command({ cmd: 'remove_footprint', reference: fp.reference }, removedMsg);
+  if (done) { selected = null; renderInspector(); draw(); toast(removedMsg, 'ok'); }
 }
 async function applySymbolProps() {
   const sym = selectedSymbol();
@@ -2636,18 +2837,18 @@ async function applySymbolProps() {
   await command({
     cmd: 'update_symbol', reference: sym.reference, value: $('sym-value').value.trim(),
     x, y, rotation: rot, dnp: $('sym-dnp').checked, locked: $('sym-lock').checked
-  }, 'Updated symbol ' + sym.reference);
+  }, tr('Updated symbol {ref}', { ref: sym.reference }));
 }
 async function rotateSymbol() {
   const sym = selectedSymbol();
   if (!sym) return;
   const rot = (((Number(sym.rotation) || 0) + 90) % 360 + 360) % 360;
-  await command({ cmd: 'move_symbol', reference: sym.reference, rotation: rot }, 'Rotated ' + sym.reference + ' to ' + rot + ' deg');
+  await command({ cmd: 'move_symbol', reference: sym.reference, rotation: rot }, tr('Rotated {ref} to {deg} deg', { ref: sym.reference, deg: rot }));
 }
 async function toggleSymbolDnp() {
   const sym = selectedSymbol();
   if (!sym) return;
-  await command({ cmd: 'update_symbol', reference: sym.reference, dnp: !sym.dnp }, (sym.dnp ? 'Cleared DNP on ' : 'Marked DNP: ') + sym.reference);
+  await command({ cmd: 'update_symbol', reference: sym.reference, dnp: !sym.dnp }, sym.dnp ? tr('Cleared DNP on {ref}', { ref: sym.reference }) : tr('Marked DNP: {ref}', { ref: sym.reference }));
 }
 function showAllLayers() {
   hiddenLayers.clear();
@@ -2661,7 +2862,7 @@ async function searchAddParts() {
   if (!sel) return;
   try {
     const res = await api('/api/library?board=1&limit=300&query=' + encodeURIComponent(q));
-    if (!res.ok) { setStatus('Library search failed: ' + (res.error || 'error'), 'err'); return; }
+    if (!res.ok) { setStatus(tr('Library search failed: {err}', { err: res.error || tr('error') }), 'err'); return; }
     const prev = sel.value;
     sel.innerHTML = '';
     for (const p of res.parts || []) {
@@ -2671,14 +2872,14 @@ async function searchAddParts() {
       sel.appendChild(o);
     }
     if (!sel.options.length) {
-      const o = document.createElement('option'); o.value = ''; o.textContent = 'no matching board parts'; sel.appendChild(o);
+      const o = document.createElement('option'); o.value = ''; setLocalText(o, 'no matching board parts'); sel.appendChild(o);
     } else if (prev && Array.from(sel.options).some(o => o.value === prev)) {
       sel.value = prev;
     }
     addPartsLoaded = true;
-    setStatus((res.parts || []).length + ' board part(s)');
+    setStatus(tr('{n} board part(s)', { n: (res.parts || []).length }));
   } catch (e) {
-    setStatus('Library search failed: ' + e, 'err');
+    setStatus(tr('Library search failed: {err}', { err: e }), 'err');
   }
 }
 async function addBoardFootprint() {
@@ -2686,8 +2887,8 @@ async function addBoardFootprint() {
   const x = numVal('addfp-x'), y = numVal('addfp-y');
   if (!part) { setStatus('Choose a library part first', 'warn'); return; }
   if (x === null || y === null) { setStatus('X and Y must be numbers', 'err'); return; }
-  const ok = await command({ cmd: 'add_footprint', part, x, y }, 'Added board footprint from ' + part);
-  if (ok) toast('Added board footprint ' + part, 'ok');
+  const ok = await command({ cmd: 'add_footprint', part, x, y }, tr('Added board footprint from {part}', { part }));
+  if (ok) toast(tr('Added board footprint {part}', { part }), 'ok');
 }
 async function searchSymbolParts() {
   const q = ($('addpart-query') && $('addpart-query').value.trim()) || '';
@@ -2695,7 +2896,7 @@ async function searchSymbolParts() {
   if (!sel) return;
   try {
     const res = await api('/api/library?limit=150&query=' + encodeURIComponent(q));
-    if (!res.ok) { setStatus('Library search failed: ' + (res.error || 'error'), 'err'); return; }
+    if (!res.ok) { setStatus(tr('Library search failed: {err}', { err: res.error || tr('error') }), 'err'); return; }
     const prev = sel.value;
     sel.innerHTML = '';
     for (const p of res.parts || []) {
@@ -2706,14 +2907,14 @@ async function searchSymbolParts() {
       sel.appendChild(o);
     }
     if (!sel.options.length) {
-      const o = document.createElement('option'); o.value = ''; o.textContent = 'no matching parts'; sel.appendChild(o);
+      const o = document.createElement('option'); o.value = ''; setLocalText(o, 'no matching parts'); sel.appendChild(o);
     } else if (prev && Array.from(sel.options).some(o => o.value === prev)) {
       sel.value = prev;
     }
     addSymbolPartsLoaded = true;
-    setStatus((res.parts || []).length + ' library part(s)');
+    setStatus(tr('{n} library part(s)', { n: (res.parts || []).length }));
   } catch (e) {
-    setStatus('Library search failed: ' + e, 'err');
+    setStatus(tr('Library search failed: {err}', { err: e }), 'err');
   }
 }
 async function addSchematicPart() {
@@ -2726,11 +2927,12 @@ async function addSchematicPart() {
   const value = $('addpart-value').value.trim();
   if (ref) payload.reference = ref;
   if (value) payload.value = value;
-  const ok = await command(payload, 'Added ' + (ref || part) + ' to schematic');
+  const addedMsg = tr('Added {part} to schematic', { part: ref || part });
+  const ok = await command(payload, addedMsg);
   if (ok) {
     $('addpart-ref').value = '';
     $('addpart-value').value = '';
-    toast('Added ' + (ref || part) + ' to schematic', 'ok');
+    toast(addedMsg, 'ok');
   }
 }
 
@@ -2767,7 +2969,7 @@ function renderRulesAndWaivers() {
   if (!ws.length) {
     const hint = document.createElement('div');
     hint.className = 'statusline';
-    hint.textContent = 'No DRC waivers.';
+    setLocalText(hint, 'No DRC waivers.');
     list.appendChild(hint);
     return;
   }
@@ -2783,6 +2985,7 @@ function renderRulesAndWaivers() {
     row.appendChild(text); row.appendChild(btn);
     list.appendChild(row);
   }
+  localizeTree(list);
 }
 function renderNetclasses() {
   const list = $('netclass-list');
@@ -2798,7 +3001,7 @@ function renderNetclasses() {
     nm.className = 'nc-row-name'; nm.textContent = c.name;
     const meta = document.createElement('span');
     meta.className = 'nc-meta';
-    meta.textContent = 'W ' + c.width + '  C ' + c.clearance + '  Via ' + c.via_diameter + '/' + c.via_drill;
+    meta.textContent = tr('W {w}  C {c}  Via {vd}/{vr}', { w: c.width, c: c.clearance, vd: c.via_diameter, vr: c.via_drill });
     const edit = document.createElement('button');
     edit.className = 'btn mini ghost'; edit.textContent = 'Edit';
     edit.title = 'Load this netclass into the form';
@@ -2809,7 +3012,7 @@ function renderNetclasses() {
       $('nc-via-diameter').value = c.via_diameter;
       $('nc-via-drill').value = c.via_drill;
       $('nc-nets').value = (c.nets || []).join(', ');
-      $('nc-msg').textContent = 'Editing ' + c.name;
+      setLocalText($('nc-msg'), 'Editing ' + c.name);
       $('nc-name').focus();
     });
     head.appendChild(nm); head.appendChild(meta); head.appendChild(edit);
@@ -2837,33 +3040,37 @@ function renderNetclasses() {
     row.appendChild(netsRow);
     list.appendChild(row);
   }
+  localizeTree(list);
 }
 async function saveNetclass() {
   const msg = $('nc-msg');
   const name = $('nc-name').value.trim();
-  if (!name) { if (msg) { msg.textContent = 'Netclass name is required'; msg.className = 'statusline err'; } setStatus('Netclass name is required', 'err'); return; }
+  if (!name) { if (msg) { setLocalText(msg, 'Netclass name is required'); msg.className = 'statusline err'; } setStatus('Netclass name is required', 'err'); return; }
   const payload = { cmd: 'set_netclass', name };
   for (const [key, id] of [['width', 'nc-width'], ['clearance', 'nc-clearance'], ['via_diameter', 'nc-via-diameter'], ['via_drill', 'nc-via-drill']]) {
     const raw = $(id).value.trim();
     if (raw === '') continue;
     const v = Number(raw);
     if (!isFinite(v) || v <= 0) {
-      if (msg) { msg.textContent = key + ' must be a positive number'; msg.className = 'statusline err'; }
-      setStatus(key + ' must be a positive number', 'err'); return;
+      const badMsg = tr('{key} must be a positive number', { key });
+      if (msg) { setLocalText(msg, badMsg); msg.className = 'statusline err'; }
+      setStatus(badMsg, 'err'); return;
     }
     payload[key] = v;
   }
   payload.nets = $('nc-nets').value.split(',').map(s => s.trim()).filter(Boolean);
-  const ok = await command(payload, 'Netclass ' + name + ' saved');
-  if (msg) { msg.textContent = ok ? 'Netclass ' + name + ' saved' : ''; msg.className = 'statusline' + (ok ? ' ok' : ''); }
-  if (ok) { lastSyncedNet = null; syncTrackWidthToNet(); updateHud(); toast('Netclass ' + name + ' saved', 'ok'); }
+  const savedMsg = tr('Netclass {name} saved', { name });
+  const ok = await command(payload, savedMsg);
+  if (msg) { setLocalText(msg, ok ? savedMsg : ''); msg.className = 'statusline' + (ok ? ' ok' : ''); }
+  if (ok) { lastSyncedNet = null; syncTrackWidthToNet(); updateHud(); toast(savedMsg, 'ok'); }
 }
 async function removeNetclass(name) {
   if (name === 'Default') { setStatus('The Default netclass cannot be removed', 'warn'); return; }
-  const ok = await uiConfirm('Remove netclass "' + name + '"? Nets assigned to it fall back to Default.', { title: 'Remove netclass', okLabel: 'Remove', danger: true });
+  const ok = await uiConfirm(tr('Remove netclass "{name}"? Nets assigned to it fall back to Default.', { name }), { title: 'Remove netclass', okLabel: 'Remove', danger: true });
   if (!ok) return;
-  const done = await command({ cmd: 'remove_netclass', name }, 'Netclass ' + name + ' removed');
-  if (done) { if ($('nc-name').value.trim() === name) resetNetclassForm(); toast('Netclass ' + name + ' removed', 'ok'); }
+  const removedMsg = tr('Netclass {name} removed', { name });
+  const done = await command({ cmd: 'remove_netclass', name }, removedMsg);
+  if (done) { if ($('nc-name').value.trim() === name) resetNetclassForm(); toast(removedMsg, 'ok'); }
 }
 function resetNetclassForm() {
   for (const id of ['nc-name', 'nc-width', 'nc-clearance', 'nc-via-diameter', 'nc-via-drill', 'nc-nets']) {
@@ -2879,15 +3086,16 @@ async function applyRules() {
     const el = $(id);
     const v = parseFloat(el ? el.value : '');
     if (!isFinite(v) || v < 0) {
-      setStatus('Rule ' + key + ' must be a finite number >= 0', 'err');
-      toast('Rule ' + key + ' must be a finite number >= 0', 'warn');
+      const ruleMsg = tr('Rule {key} must be a finite number >= 0', { key });
+      setStatus(ruleMsg, 'err');
+      toast(ruleMsg, 'warn');
       return;
     }
     payload[key] = v;
   }
   const ok = await command(payload, 'Design rules updated');
   const msg = $('rules-msg');
-  if (msg) { msg.textContent = ok ? 'Saved' : ''; msg.className = 'statusline' + (ok ? ' ok' : ''); }
+  if (msg) { setLocalText(msg, ok ? 'Saved' : ''); msg.className = 'statusline' + (ok ? ' ok' : ''); }
 }
 async function addWaiver() {
   const check = $('waiver-check').value.trim();
@@ -2903,12 +3111,12 @@ async function addWaiver() {
     $('waiver-contains').value = '';
     $('waiver-reason').value = '';
     const msg = $('waiver-msg');
-    if (msg) { msg.textContent = 'Waiver added'; msg.className = 'statusline ok'; }
+    if (msg) { setLocalText(msg, 'Waiver added'); msg.className = 'statusline ok'; }
   }
 }
 async function removeWaiver(id) {
   if (!id) return;
-  await command({ cmd: 'waiver_remove', id }, 'Waiver ' + id + ' removed');
+  await command({ cmd: 'waiver_remove', id }, tr('Waiver {id} removed', { id }));
 }
 
 
@@ -2937,19 +3145,19 @@ function toggleAiSettings() {
 }
 async function loadAiModels() {
   const msg = $('ai-models-msg');
-  msg.textContent = 'loading models...'; msg.className = 'statusline grow';
+  setLocalText(msg, 'loading models...'); msg.className = 'statusline grow';
   try {
     const res = await api('/api/ai/models');
-    if (!res.ok) { msg.textContent = 'error: ' + (res.error || 'model list failed'); msg.className = 'statusline grow err'; return; }
+    if (!res.ok) { setLocalText(msg, tr('error: {err}', { err: res.error || tr('model list failed') })); msg.className = 'statusline grow err'; return; }
     const list = $('ai-model-list');
     list.innerHTML = '';
     for (const id of res.models || []) {
       const o = document.createElement('option'); o.value = id; list.appendChild(o);
     }
-    msg.textContent = (res.models || []).length + ' model(s) from ' + res.url;
-    setStatus('AI models loaded (' + (res.models || []).length + ')');
+    setLocalText(msg, tr('{n} model(s) from {url}', { n: (res.models || []).length, url: res.url }));
+    setStatus(tr('AI models loaded ({n})', { n: (res.models || []).length }));
   } catch (e) {
-    msg.textContent = 'error: ' + e; msg.className = 'statusline grow err';
+    setLocalText(msg, tr('error: {err}', { err: e })); msg.className = 'statusline grow err';
   }
 }
 async function loadAiConfig() {
@@ -2962,39 +3170,41 @@ function renderAiConfig(clearSecrets) {
   const c = aiConfig || {};
   const pill = $('ai-pill');
   if (c.configured) {
-    pill.textContent = 'ready - ' + (c.model || 'model');
+    pill.textContent = tr('ready - {model}', { model: c.model || tr('model') });
     pill.className = 'pill ok';
     pill.title = c.endpoint || '';
   } else {
-    pill.textContent = c.ok === false ? 'config error' : 'not configured';
+    pill.textContent = tr(c.ok === false ? 'config error' : 'not configured');
     pill.className = 'pill err';
-    pill.title = c.error || 'Open AI settings to configure an OpenAI-compatible endpoint';
+    pill.title = c.error || tr('Open AI settings to configure an OpenAI-compatible endpoint');
   }
   $('ai-base-url').value = c.base_url || '';
   $('ai-model').value = c.model || '';
   $('ai-path').value = c.path || '';
   $('ai-temperature').value = (c.temperature != null ? c.temperature : '');
   $('ai-timeout').value = (c.timeout_secs != null ? c.timeout_secs : '');
+  const keyEl = $('ai-api-key');
+  keyEl.placeholder = c.has_api_key
+    ? tr('key set ({source}) - leave blank to keep', { source: c.key_source || tr('configured') })
+    : tr('no key set (optional for local models)');
+  const spEl = $('ai-system-prompt');
+  spEl.placeholder = c.has_system_prompt ? tr('custom system prompt set - type to replace') : tr('optional extra instructions');
   if (clearSecrets) {
-    const keyEl = $('ai-api-key');
     keyEl.value = '';
-    keyEl.placeholder = c.has_api_key ? 'key set (' + (c.key_source || 'configured') + ') - leave blank to keep' : 'no key set (optional for local models)';
-    const spEl = $('ai-system-prompt');
     spEl.value = '';
-    spEl.placeholder = c.has_system_prompt ? 'custom system prompt set - type to replace' : 'optional extra instructions';
   }
 }
 async function postAiConfig(patch) {
   const msg = $('ai-settings-msg');
-  msg.textContent = 'saving...'; msg.className = 'statusline';
+  setLocalText(msg, 'saving...'); msg.className = 'statusline';
   try {
     const res = await api('/api/ai/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
-    if (!res.ok) { msg.textContent = 'error: ' + (res.error || 'save failed'); msg.className = 'statusline err'; return null; }
+    if (!res.ok) { setLocalText(msg, tr('error: {err}', { err: res.error || tr('save failed') })); msg.className = 'statusline err'; return null; }
     aiConfig = res;
     renderAiConfig(true);
     return res;
   } catch (e) {
-    msg.textContent = 'error: ' + e; msg.className = 'statusline err';
+    setLocalText(msg, tr('error: {err}', { err: e })); msg.className = 'statusline err';
     return null;
   }
 }
@@ -3017,7 +3227,7 @@ async function saveAiConfig() {
   $('ai-model-list').innerHTML = '';
   $('ai-models-msg').textContent = '';
   const msg = $('ai-settings-msg');
-  msg.textContent = res.configured ? ('saved - AI ready (key: ' + (res.key_source || 'none') + ')') : 'saved, but base URL and model are still required';
+  msg.textContent = res.configured ? tr('saved - AI ready (key: {source})', { source: res.key_source || tr('none') }) : tr('saved, but base URL and model are still required');
   msg.className = 'statusline ' + (res.configured ? 'ok' : '');
   setStatus('AI settings saved', 'ok');
   toast('AI settings saved', 'ok');
@@ -3025,13 +3235,13 @@ async function saveAiConfig() {
 async function clearAiKey() {
   const res = await postAiConfig({ clear_api_key: true });
   if (!res) return;
-  $('ai-settings-msg').textContent = 'API key cleared';
+  setLocalText($('ai-settings-msg'), 'API key cleared');
   setStatus('AI API key cleared');
 }
 async function clearAiPrompt() {
   const res = await postAiConfig({ clear_system_prompt: true });
   if (!res) return;
-  $('ai-settings-msg').textContent = 'extra system prompt cleared';
+  setLocalText($('ai-settings-msg'), 'extra system prompt cleared');
   setStatus('AI system prompt cleared');
 }
 function aiStorageKey() {
@@ -3164,6 +3374,7 @@ function makeAiMsg(role, content) {
   wrap.className = 'msg-wrap ' + role;
   const d = document.createElement('div');
   d.className = 'msg ' + role;
+  d.setAttribute('data-i18n-skip', '');
   if (role === 'assistant') {
     d.className += ' md';
     renderMarkdownInto(d, content);
@@ -3179,11 +3390,12 @@ function makeAiMsg(role, content) {
     copy.title = 'Copy this reply';
     copy.addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(content); toast('Reply copied', 'ok'); }
-      catch (e) { toast('Copy failed: ' + e, 'warn'); }
+      catch (e) { toast(tr('Copy failed: {err}', { err: e }), 'warn'); }
     });
     tools.appendChild(copy);
     wrap.appendChild(tools);
   }
+  localizeTree(wrap);
   return wrap;
 }
 
@@ -3210,7 +3422,7 @@ function renderAiMessages() {
     bubble.className = 'msg assistant streaming';
     const span = document.createElement('span');
     span.id = 'ai-stream-text';
-    span.textContent = aiStreamText || (aiToolLog ? ('Using project tool: ' + aiToolLog + '...') : 'Thinking...');
+    span.textContent = aiStreamText || (aiToolLog ? tr('Using project tool: {tool}...', { tool: aiToolLog }) : tr('Thinking...'));
     bubble.appendChild(span);
     wrap.appendChild(bubble);
     box.appendChild(wrap);
@@ -3222,7 +3434,7 @@ function renderAiMessages() {
     card.dataset.proposalId = p.id || '';
     const title = document.createElement('div');
     title.className = 'ai-proposal-title';
-    title.textContent = 'Proposed edits - ' + (p.actions || []).length + ' action(s) - ' + (p.summary || p.id || '');
+    title.textContent = tr('Proposed edits - {n} action(s) - {summary}', { n: (p.actions || []).length, summary: p.summary || p.id || '' });
     card.appendChild(title);
     const list = document.createElement('div');
     list.className = 'ai-actions';
@@ -3252,6 +3464,7 @@ function renderAiMessages() {
     const summary = document.createElement('summary');
     summary.textContent = 'JSON details (diff preview)';
     const pre = document.createElement('pre');
+    pre.setAttribute('data-i18n-skip', '');
     pre.textContent = JSON.stringify(p.actions || [], null, 2);
     details.appendChild(summary); details.appendChild(pre);
     card.appendChild(details);
@@ -3281,6 +3494,7 @@ function renderAiMessages() {
     updateApplySelectionLabel(card);
     box.appendChild(card);
   }
+  localizeTree(box);
   box.scrollTop = box.scrollHeight;
 }
 function updateAiStream(delta) {
@@ -3300,7 +3514,7 @@ function setAiBusy(busy) {
 }
 function aiShowError(message) {
   aiError = message;
-  setStatus('AI error: ' + message, 'err');
+  setStatus(tr('AI error: {err}', { err: message }), 'err');
   toast(message, 'error');
   if (/not configured/i.test(message)) {
     $('ai-settings').classList.add('open');
@@ -3328,7 +3542,7 @@ async function sendAiMessage() {
     if (!ev || typeof ev !== 'object') return;
     if (typeof ev.tool === 'string' && ev.tool) {
       aiToolLog = ev.tool;
-      setStatus('AI is calling project tool: ' + ev.tool);
+      setStatus(tr('AI is calling project tool: {tool}', { tool: ev.tool }));
       if (!aiStreamText) renderAiMessages();
     }
     if (typeof ev.delta === 'string') {
@@ -3407,7 +3621,7 @@ async function sendAiMessage() {
     const reply = st.reply || st.text;
     if (!reply.trim()) throw new Error('AI returned an empty reply');
     aiMessages.push({ role: 'assistant', content: reply });
-    setStatus('AI replied' + (st.model ? ' (' + st.model + ')' : ''), 'ok');
+    setStatus(tr('AI replied') + (st.model ? ' (' + st.model + ')' : ''), 'ok');
   } catch (e) {
     if (e && e.name === 'AbortError') {
       if (aiStreamText.trim()) {
@@ -3456,7 +3670,7 @@ function updateApplySelectionLabel(card) {
   const count = boxes.filter(b => b.checked).length;
   const btn = card.querySelector('.ai-apply-btn');
   if (btn) {
-    btn.textContent = 'Apply selected (' + count + '/' + boxes.length + ')';
+    btn.textContent = tr('Apply selected ({n}/{total})', { n: count, total: boxes.length });
     btn.disabled = count === 0;
   }
 }
@@ -3475,7 +3689,7 @@ async function applyAiProposal(p, card) {
     return;
   }
   const ok = await uiConfirm(
-    'Apply ' + selected.length + ' of ' + actions.length + ' proposed edit(s) to the project? (validated all-or-nothing on this subset)',
+    tr('Apply {n} of {total} proposed edit(s) to the project? (validated all-or-nothing on this subset)', { n: selected.length, total: actions.length }),
     { title: 'Apply AI proposal', okLabel: 'Apply' }
   );
   if (!ok) return;
@@ -3485,25 +3699,25 @@ async function applyAiProposal(p, card) {
     body: JSON.stringify({ cmd: 'apply_actions', actions: selected })
   });
   if (!res.ok) {
-    aiShowError('apply failed: ' + (res.error || 'error'));
+    aiShowError(tr('apply failed: {err}', { err: res.error || tr('error') }));
     renderAiMessages();
     return;
   }
   if (selected.length >= actions.length) {
     aiProposals = aiProposals.filter(x => x.id !== p.id);
-    aiMessages.push({ role: 'assistant', content: 'Applied proposal: ' + (p.summary || p.id || 'edits') + ' (' + (res.applied || selected.length) + ' action(s))' });
+    aiMessages.push({ role: 'assistant', content: tr('Applied proposal: {summary} ({n} action(s))', { summary: p.summary || p.id || 'edits', n: res.applied || selected.length }) });
   } else {
     const remaining = actions.filter((_, i) => !selectedIdxs.includes(i));
     p.actions = remaining;
     p.action_count = remaining.length;
     delete p.excluded;
-    aiMessages.push({ role: 'assistant', content: 'Applied ' + selected.length + ' of ' + actions.length + ' action(s) from proposal: ' + (p.summary || p.id || 'edits') + ' (' + remaining.length + ' remaining)' });
+    aiMessages.push({ role: 'assistant', content: tr('Applied {n} of {total} action(s) from proposal: {summary} ({remaining} remaining)', { n: selected.length, total: actions.length, summary: p.summary || p.id || 'edits', remaining: remaining.length }) });
   }
   saveAiProposals();
   saveAiChatHistory();
   renderAiMessages();
   await refresh();
-  const msg = 'Applied ' + (res.applied || selected.length) + ' proposed edit(s)' + (selected.length < actions.length ? ' - ' + (actions.length - selected.length) + ' left' : '');
+  const msg = tr('Applied {n} proposed edit(s)', { n: res.applied || selected.length }) + (selected.length < actions.length ? tr(' - {n} left', { n: actions.length - selected.length }) : '');
   setStatus(msg, 'ok');
   toast(msg, 'ok');
 }
@@ -3539,13 +3753,20 @@ $('ai-input').addEventListener('keydown', (e) => {
 
 
 /* ---------------- DRC / ERC views ---------------- */
+let lastCheckView = null;
+function renderLastCheckView() {
+  if (!lastCheckView) return;
+  if (lastCheckView.kind === 'drc') renderDrcCheckView(lastCheckView.data);
+  else renderErcCheckView(lastCheckView.data);
+}
 function statusBadge(ok, okText, errText) {
   const b = document.createElement('span');
   b.className = 'badge ' + (ok ? 'ok' : 'err');
-  b.textContent = ok ? (okText || 'PASS') : (errText || 'FAIL');
+  b.textContent = tr(ok ? (okText || 'PASS') : (errText || 'FAIL'));
   return b;
 }
 function renderDrcCheckView(drc) {
+  lastCheckView = { kind: 'drc', data: drc };
   const view = $('check-view');
   if (!view) return;
   view.innerHTML = '';
@@ -3554,7 +3775,7 @@ function renderDrcCheckView(drc) {
   summary.className = 'check-summary';
   summary.appendChild(statusBadge(!!drc.ok, 'DRC PASS', 'DRC FAIL'));
   const sum = document.createElement('span');
-  sum.textContent = (drc.errors || 0) + ' failed check(s), ' + (drc.waived_count || 0) + ' waived item(s)';
+  sum.textContent = tr('{failed} failed check(s), {waived} waived item(s)', { failed: drc.errors || 0, waived: drc.waived_count || 0 });
   summary.appendChild(sum);
   view.appendChild(summary);
   for (const c of drc.checks || []) {
@@ -3564,11 +3785,11 @@ function renderDrcCheckView(drc) {
     head.className = 'chk-head';
     head.appendChild(statusBadge(!!c.ok, 'PASS', 'FAIL'));
     const name = document.createElement('strong');
-    name.textContent = c.name || '';
+    name.textContent = tr(c.name || '');
     head.appendChild(name);
     const det = document.createElement('span');
     det.className = 'chk-detail';
-    det.textContent = c.detail || '';
+    det.textContent = tr(c.detail || '');
     head.appendChild(det);
     row.appendChild(head);
     if (c.items && c.items.length) {
@@ -3593,12 +3814,14 @@ function renderDrcCheckView(drc) {
   if (drc.waived && drc.waived.length) {
     const w = document.createElement('div');
     w.className = 'chk-waived';
-    w.textContent = 'Waived: ' + drc.waived.map(x => x.check + ' [' + (x.waiver_id || '') + ']' + (x.reason ? ' ' + x.reason : '')).join('; ');
+    w.textContent = tr('Waived: {items}', { items: drc.waived.map(x => x.check + ' [' + (x.waiver_id || '') + ']' + (x.reason ? ' ' + x.reason : '')).join('; ') });
     view.appendChild(w);
   }
+  localizeTree(view);
   setCheckStatus('drc', !!drc.ok, drc.errors || 0);
 }
 function renderErcCheckView(erc) {
+  lastCheckView = { kind: 'erc', data: erc };
   const view = $('check-view');
   if (!view) return;
   view.innerHTML = '';
@@ -3607,7 +3830,7 @@ function renderErcCheckView(erc) {
   summary.className = 'check-summary';
   summary.appendChild(statusBadge(!!erc.ok, 'ERC PASS', 'ERC FAIL'));
   const sum = document.createElement('span');
-  sum.textContent = (erc.errors || 0) + ' error(s), ' + (erc.warnings || 0) + ' warning(s)';
+  sum.textContent = tr('{errors} error(s), {warnings} warning(s)', { errors: erc.errors || 0, warnings: erc.warnings || 0 });
   summary.appendChild(sum);
   view.appendChild(summary);
   const violations = erc.violations || [];
@@ -3630,15 +3853,16 @@ function renderErcCheckView(erc) {
     if (v.refs && v.refs.length) {
       const det = document.createElement('span');
       det.className = 'chk-detail';
-      det.textContent = 'Refs: ' + v.refs.join(', ');
+      det.textContent = tr('Refs: {refs}', { refs: v.refs.join(', ') });
       row.appendChild(det);
     }
     view.appendChild(row);
   }
+  localizeTree(view);
   setCheckStatus('erc', !!erc.ok, erc.errors || 0);
 }
 async function waiveDrcItem(checkName, item) {
-  const reason = await uiPrompt('Add DRC waiver', 'Waive this finding:\n' + item, '', { okLabel: 'Waive', placeholder: 'Reason (audit trail)' });
+  const reason = await uiPrompt('Add DRC waiver', tr('Waive this finding:') + '\n' + item, '', { okLabel: 'Waive', placeholder: 'Reason (audit trail)' });
   if (reason === null) return;
   const res = await api('/api/command', {
     method: 'POST',
@@ -3646,12 +3870,13 @@ async function waiveDrcItem(checkName, item) {
     body: JSON.stringify({ cmd: 'waiver_add', check: checkName, contains: item, reason })
   });
   if (!res.ok) {
-    setStatus('Waive failed: ' + (res.error || 'error'), 'err');
-    toast('Waive failed: ' + (res.error || 'error'), 'error');
+    const errMsg = tr('Waive failed: {err}', { err: res.error || tr('error') });
+    setStatus(errMsg, 'err');
+    toast(errMsg, 'error');
     return;
   }
-  setStatus('Waiver added (' + res.id + ')', 'ok');
-  toast('Waiver ' + res.id + ' added', 'ok');
+  setStatus(tr('Waiver added ({id})', { id: res.id }), 'ok');
+  toast(tr('Waiver {id} added', { id: res.id }), 'ok');
   await refresh();
   await checkDrc();
 }
@@ -3664,8 +3889,9 @@ async function checkDrc() {
       const res = await api('/api/command', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cmd: 'check' }) });
       $('check-result').textContent = JSON.stringify(res, null, 2);
       if (!res.ok && !res.drc) {
-        setStatus('DRC failed: ' + (res.error || 'error'), 'err');
-        toast('DRC failed: ' + (res.error || 'error'), 'error');
+        const errMsg = tr('DRC failed: {err}', { err: res.error || tr('error') });
+        setStatus(errMsg, 'err');
+        toast(errMsg, 'error');
         return;
       }
       renderDrcCheckView(res.drc);
@@ -3681,13 +3907,17 @@ async function checkDrc() {
         }
       }
       draw();
-      const marked = drcRefs.size ? (' - ' + drcRefs.size + ' footprint(s) marked on canvas') : '';
-      setStatus((passed ? 'Native PCB DRC passed' : 'Native PCB DRC reported errors') + marked, passed ? 'ok' : 'err');
-      if (!passed) toast('DRC reported ' + ((res.drc && res.drc.errors) || 0) + ' failed check(s)' + marked, 'error');
+      const markedCount = drcRefs.size;
+      setStatus(() => (passed ? tr('Native PCB DRC passed') : tr('Native PCB DRC reported errors')) + (markedCount ? ' - ' + tr('{n} footprint(s) marked on canvas', { n: markedCount }) : ''), passed ? 'ok' : 'err');
+      if (!passed) {
+        const marked = markedCount ? (' - ' + tr('{n} footprint(s) marked on canvas', { n: markedCount })) : '';
+        toast(tr('DRC reported {n} failed check(s)', { n: (res.drc && res.drc.errors) || 0 }) + marked, 'error');
+      }
       updateInfo();
     } catch (e) {
-      setStatus('DRC request failed: ' + e, 'err');
-      toast('DRC request failed: ' + e, 'error');
+      const errMsg = tr('DRC request failed: {err}', { err: e });
+      setStatus(errMsg, 'err');
+      toast(errMsg, 'error');
     }
   } else {
     await refresh();
@@ -3695,8 +3925,8 @@ async function checkDrc() {
     $('check-result').textContent = JSON.stringify(erc, null, 2);
     renderErcCheckView(erc);
     const passed = !!(erc && erc.ok);
-    setStatus(passed ? 'Schematic ERC passed' : 'Schematic ERC reported errors', passed ? 'ok' : 'err');
-    if (!passed) toast('ERC reported ' + ((erc && erc.errors) || 0) + ' error(s)', 'error');
+    setStatus(() => (passed ? tr('Schematic ERC passed') : tr('Schematic ERC reported errors')), passed ? 'ok' : 'err');
+    if (!passed) toast(tr('ERC reported {n} error(s)', { n: (erc && erc.errors) || 0 }), 'error');
     updateInfo();
   }
 }
@@ -3748,7 +3978,7 @@ function closePalette() {
 function renderPalette(query) {
   const tokens = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
   paletteItems = paletteCommands().filter(c => {
-    const hay = (c.title + ' ' + (c.hint || '')).toLowerCase();
+    const hay = (c.title + ' ' + tr(c.title) + ' ' + (c.hint || '')).toLowerCase();
     return tokens.every(t => hay.indexOf(t) >= 0);
   });
   paletteIndex = 0;
@@ -3757,7 +3987,7 @@ function renderPalette(query) {
   if (!paletteItems.length) {
     const empty = document.createElement('div');
     empty.className = 'palette-empty';
-    empty.textContent = 'No matching commands';
+    setLocalText(empty, 'No matching commands');
     list.appendChild(empty);
     return;
   }
@@ -3777,6 +4007,11 @@ function renderPalette(query) {
     b.addEventListener('click', () => runPaletteIndex(idx));
     list.appendChild(b);
   });
+  localizeTree(list);
+}
+function refreshI18nExtras() {
+  const pb = $('palette-backdrop');
+  if (pb && pb.classList.contains('open') && $('palette-input')) renderPalette($('palette-input').value);
 }
 function updatePaletteSelection() {
   const nodes = document.querySelectorAll('#palette-list .palette-item');
@@ -3920,6 +4155,9 @@ try {
 initResizer($('dock-resizer'), $('dock'), 250, 560, 'seda.ui.dockWidth');
 initResizer($('ai-resizer'), $('ai-panel'), 280, 620, 'seda.ui.aiWidth');
 
+if ($('lang-select')) $('lang-select').value = lang;
+document.documentElement.lang = lang;
+localizeTree(document.body);
 renderAiMessages();
 loadAiConfig();
 renderInspector();
@@ -3933,7 +4171,7 @@ refresh().then(async (ok) => {
   loadAiChatHistory();
   if (!addPartsLoaded) await searchAddParts();
   if (state) {
-    setStatus('Loaded ' + state.name + ' (' + state.board.summary.layers + ' layers: ' + state.board.summary.layer_names.join(', ') + ')', 'ok');
+    setStatus(tr('Loaded {name} ({layers})', { name: state.name, layers: tr('{n} layers: {layers}', { n: state.board.summary.layers, layers: state.board.summary.layer_names.join(', ') }) }), 'ok');
   }
 });
 </script>

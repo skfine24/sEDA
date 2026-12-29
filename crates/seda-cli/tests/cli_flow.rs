@@ -2961,3 +2961,54 @@ fn gui_binary_creates_window_and_serves_editor() {
     assert!(status.success(), "seda-gui exit status: {status:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+
+#[test]
+fn editor_i18n_dictionary_covers_ko_es_en() {
+    let html = include_str!("../assets/editor.html");
+    let marker = "<script id=\"i18n-data\" type=\"application/json\">";
+    let start = html.find(marker).expect("i18n-data block") + marker.len();
+    let end = start + html[start..].find("</script>").expect("i18n-data end");
+    let data: serde_json::Value = serde_json::from_str(&html[start..end]).expect("valid i18n JSON");
+    let langs: Vec<&str> = data["languages"]
+        .as_array()
+        .expect("languages array")
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(langs, vec!["ko", "es", "en"]);
+    assert_eq!(data["labels"]["ko"], "한국어");
+    assert_eq!(data["labels"]["es"], "Español");
+    let ko = data["ko"].as_object().expect("ko table");
+    let es = data["es"].as_object().expect("es table");
+    assert!(ko.len() >= 500, "ko key count {}", ko.len());
+    assert_eq!(ko.len(), es.len(), "ko/es key count mismatch");
+    for (k, v) in ko {
+        assert!(es.contains_key(k), "missing es key: {k}");
+        assert!(!v.as_str().unwrap_or("").is_empty(), "empty ko value: {k}");
+        assert!(!es[k].as_str().unwrap_or("").is_empty(), "empty es value: {k}");
+    }
+    let rko = data["rules"]["ko"].as_array().expect("ko rules");
+    let res = data["rules"]["es"].as_array().expect("es rules");
+    assert_eq!(rko.len(), res.len(), "rule count mismatch");
+    assert!(rko.len() >= 20);
+    for (a, b) in rko.iter().zip(res.iter()) {
+        assert_eq!(a[0], b[0], "rule pattern mismatch");
+        assert!(!a[1].as_str().unwrap_or("").is_empty());
+        assert!(!b[1].as_str().unwrap_or("").is_empty());
+    }
+    for cap in html.split("data-i18n-html=\"").skip(1) {
+        let key = &cap[..cap.find('"').unwrap()];
+        assert!(ko.contains_key(key), "data-i18n-html key not translated: {key}");
+    }
+    // language selector + persistence + URL override hooks
+    assert!(html.contains("id=\"lang-select\""));
+    assert!(html.contains("<option value=\"ko\">한국어</option>"));
+    assert!(html.contains("<option value=\"es\">Español</option>"));
+    assert!(html.contains("<option value=\"en\">English</option>"));
+    assert!(html.contains("function setLanguage("));
+    assert!(html.contains("localStorage.getItem('seda.lang')"));
+    assert!(html.contains("localStorage.setItem('seda.lang', l)"));
+    assert!(html.contains("new URLSearchParams(window.location.search || '').get('lang')"));
+    assert!(html.contains("function localizeTree("));
+}
