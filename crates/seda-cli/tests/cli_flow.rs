@@ -120,6 +120,38 @@ fn http_request(port: u16, method: &str, path: &str, body: Option<&str>) -> (u16
     (status, body)
 }
 
+/// Reserves a block of `span` consecutive free TCP ports outside the OS ephemeral range.
+///
+/// The no-argument launcher and the native GUI scan `SEDA_LAUNCH_PORT..+32` for an already
+/// running sEDA editor and reuse it, so a port chosen by `bind("127.0.0.1:0")` can fall next
+/// to another parallel test's server and be reused instead of starting a fresh one. Static
+/// high ports avoid that collision; all `span` listeners are bound at once and released.
+fn free_port_block(span: u16) -> u16 {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT_BLOCK: AtomicUsize = AtomicUsize::new(0);
+    for _ in 0..96 {
+        let idx = NEXT_BLOCK.fetch_add(1, Ordering::SeqCst) % 100;
+        let base = 23000u16 + (idx as u16) * 54;
+        let mut listeners = Vec::new();
+        let mut ok = true;
+        for p in base..base + span {
+            match std::net::TcpListener::bind(("127.0.0.1", p)) {
+                Ok(l) => listeners.push(l),
+                Err(_) => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        drop(listeners);
+        if ok {
+            return base;
+        }
+    }
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    l.local_addr().unwrap().port()
+}
+
 fn mock_json_response(status: &str, body: &Value) -> String {
     let text = body.to_string();
     format!(
@@ -2824,10 +2856,7 @@ fn no_args_launcher_creates_demo_project_and_serves_editor() {
     let cwd = dir.join("empty");
     std::fs::create_dir_all(&cwd).unwrap();
     let home = dir.join("home");
-    let port = {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        l.local_addr().unwrap().port()
-    };
+    let port = free_port_block(34);
     let mut cmd = Command::new(BIN);
     strip_ai_env(&mut cmd);
     cmd.current_dir(&cwd)
@@ -2869,10 +2898,7 @@ fn no_args_launcher_creates_demo_project_and_serves_editor() {
     let proj = dir.join("myproj");
     let (code, _, err) = run(None, &["new", proj.to_str().unwrap(), "--name", "myproj"]);
     assert_eq!(code, 0, "{err}");
-    let port2 = {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        l.local_addr().unwrap().port()
-    };
+    let port2 = free_port_block(34);
     let mut cmd2 = Command::new(BIN);
     strip_ai_env(&mut cmd2);
     cmd2.current_dir(&proj)
@@ -2907,10 +2933,7 @@ fn gui_binary_creates_window_and_serves_editor() {
     let cwd = dir.join("empty");
     std::fs::create_dir_all(&cwd).unwrap();
     let home = dir.join("home");
-    let base_port = {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        l.local_addr().unwrap().port()
-    };
+    let base_port = free_port_block(12);
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_seda-gui"));
     strip_ai_env(&mut cmd);
     cmd.current_dir(&cwd)
@@ -3029,9 +3052,7 @@ fn serve_update_routing_options_and_route_mode_validation() {
     let project_s = project.to_string_lossy().to_string();
     let (code, _, err) = run(None, &["new", &project_s, "--name", "rt", "--layers", "4"]);
     assert_eq!(code, 0, "{err}");
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    drop(listener);
+    let port = free_port_block(4);
     let mut serve_cmd = Command::new(BIN);
     strip_ai_env(&mut serve_cmd);
     let mut child = serve_cmd
@@ -3273,9 +3294,7 @@ fn serve_firmware_state_update_generate_simulate() {
         let (c, v, e) = run(Some(&project), &args);
         assert_eq!(c, 0, "{args:?}: {e} {v}");
     }
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    drop(listener);
+    let port = free_port_block(4);
     let mut serve_cmd = Command::new(BIN);
     strip_ai_env(&mut serve_cmd);
     let mut child = serve_cmd

@@ -47,6 +47,10 @@ New-Item -ItemType Directory -Force -Path $pkg | Out-Null
 Copy-Item $exe (Join-Path $pkg "seda.exe") -Force
 Copy-Item $gui (Join-Path $pkg "seda-gui.exe") -Force
 Copy-Item (Join-Path $root "README.md") (Join-Path $pkg "README.md") -Force
+$license = Join-Path $root "LICENSE"
+if (Test-Path $license) { Copy-Item $license (Join-Path $pkg "LICENSE") -Force }
+$docs = Join-Path $root "docs"
+if (Test-Path $docs) { Copy-Item $docs (Join-Path $pkg "docs") -Recurse -Force }
 $blinky = Join-Path $root "examples\blinky"
 if (Test-Path $blinky) {
     $exDir = Join-Path $pkg "examples"
@@ -100,8 +104,10 @@ full CLI is available from seda.exe:
 
 Sample project: examples\blinky (run .\seda.exe --project .\examples\blinky info).
 
-Documentation: README.md in this folder (CLI reference, output formats, validation notes,
-known limitations). scripts\make_dist.ps1 in the source repository regenerates this package.
+Documentation: README.md in this folder (overview, quick start, screenshots) and
+docs\REFERENCE.md (CLI reference, output formats, validation notes, known limitations).
+LICENSE is the MIT license text. scripts\make_dist.ps1 in the source repository
+regenerates this package.
 "@
 Set-Content -Path (Join-Path $pkg "RELEASE_NOTES.md") -Value $notes -Encoding UTF8
 
@@ -109,10 +115,17 @@ $files = @(
     "seda.exe",
     "seda-gui.exe",
     "README.md",
+    "LICENSE",
     "RELEASE_NOTES.md",
     "examples\blinky\README.md",
     "examples\blinky\blinky.seda.json"
 )
+$docsPkg = Join-Path $pkg "docs"
+if (Test-Path $docsPkg) {
+    Get-ChildItem $docsPkg -Recurse -File | Sort-Object FullName | ForEach-Object {
+        $files += $_.FullName.Substring($pkg.Length + 1)
+    }
+}
 
 $zip = Join-Path $dist "$name.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }

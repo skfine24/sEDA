@@ -2377,3 +2377,47 @@
   generated Arduino/C/MicroPython files are skeletons using schematic pin numbers (verify
   board-core pin numbering); controller detection expects a schematic symbol with
   input/output/bidirectional pins.
+
+
+## 2026-12-29 — Build 62 (v0.1.62): GitHub-ready README, docs site assets, LICENSE, packaging
+
+- **Version:** `0.1.62` (build 62; documentation/presentation pass, code unchanged from 0.1.61).
+- **Summary:**
+  - New GitHub-oriented `README.md`: centered hero with logo/badges, highlight table,
+    screenshot gallery, quick start (Windows release, source build, 60-second CLI tour),
+    feature tour (schematic/BOM, PCB+DRC, sPCB routing, firmware logic, manufacturing
+    outputs, KiCad interop, AI assistant + 62 MCP tools, Web/native editor, project
+    hygiene), project layout, build/test/release commands, documentation links, limitations
+    summary and MIT license.
+  - Detailed CLI reference, output formats, validation history and long-form limitations
+    moved to `docs/REFERENCE.md` (with a pointer back to the README and a build-62 note).
+  - `docs/logo.png`, `docs/screenshots/` (7 images captured from a routed blinky project
+    with a firmware logic document: PCB ko, firmware Logic tab ko, DRC panel ko, routing
+    dialog ko, schematic ko, PCB es, 3D board render jpg).
+  - `LICENSE` (MIT, "sEDA contributors"); workspace `Cargo.toml` declares MIT.
+  - `scripts/make_dist.ps1` now packages `LICENSE` and `docs/` (reference + screenshots)
+    alongside the binaries/README/example, lists them in the zip and SHA256SUMS, and
+    mentions both docs in RELEASE_NOTES.
+  - Editor CSS fix: `.fw-row input[type=checkbox]` no longer inherits `width:100%` in the
+    two-line Logic signal rows (checkbox stayed small in the regenerated screenshot).
+  - Test isolation fix: `cli_flow.rs` helper `free_port_block` reserves disjoint static port
+    blocks (23000+, outside the OS ephemeral range) for the no-argument launcher and GUI
+    tests; previously their `SEDA_LAUNCH_PORT..+32` scan could collide with/reuse other
+    parallel tests' servers (intermittent "did not start" / wrong-project failures). The new
+    routing/firmware serve tests use the same helper.
+- **Files Changed:** `README.md`, `docs/REFERENCE.md` (new, moved detail), `docs/logo.png`,
+  `docs/screenshots/*` (new), `LICENSE` (new), `Cargo.toml`, `Cargo.lock`,
+  `scripts/make_dist.ps1`, `crates/seda-cli/assets/editor.html`,
+  `crates/seda-cli/tests/cli_flow.rs`, `log.md`.
+- **Reason:** user asked for a GitHub-ready, attractive README before publishing sEDA.
+- **Validation:**
+  - `python scripts/check_i18n.py`: keys ko=649/es=649, rules 32/32, static uncovered 0,
+    `node --check` ok. `cargo test --workspace -j 2`: 141 tests pass (code path unchanged).
+  - Release build 0.1.62; `scripts/make_dist.ps1 -SkipBuild` package
+    `dist/seda-0.1.62-win64.zip` includes docs/ and LICENSE; extracted zip hashes verified
+    against `SHA256SUMS.txt` (all entries OK); packaged `seda-gui.exe` under
+    `PATH=System32` answers `/api/health` 0.1.62, opens `sEDA - demo`, exits 0 after
+    auto-close.
+  - README relative image/doc links checked against files in repo and package.
+- **Known limitations:** badges use static shields.io URLs (need network to render on
+  GitHub); screenshots are from a demo project; README is English (docs rule).
