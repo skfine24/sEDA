@@ -31,6 +31,9 @@ fn load_state(project_dir: &Path) -> Result<Value, String> {
         "schematic": schematic,
         "board": board,
         "routing": ctx.project.routing,
+        "firmware": ctx.project.firmware,
+        "firmware_validation": crate::firmware::validate_doc(&ctx.project, &lib).to_json(),
+        "mcu_candidates": crate::firmware::mcu_candidates(&ctx.project, &lib),
         "applied_skills": ctx.project.applied_skills,
         "drc_waivers": ctx.project.drc_waivers,
         "history": {"undo": undo, "redo": redo},
@@ -830,6 +833,49 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
                 ctx.project.routing = routing;
                 json!({"ok": true, "routing": ctx.project.routing})
             }
+            "update_firmware" => {
+                let doc_val = req.get("firmware").unwrap_or(req);
+                let doc = crate::firmware::doc_from_json(doc_val)?;
+                ctx.project.firmware = doc;
+                let validation = crate::firmware::validate_doc(&ctx.project, &lib);
+                json!({
+                    "ok": true,
+                    "firmware": ctx.project.firmware,
+                    "firmware_validation": validation.to_json(),
+                })
+            }
+            "firmware_validate" => {
+                let doc = match req.get("firmware") {
+                    Some(v) if !v.is_null() => crate::firmware::doc_from_json(v)?,
+                    _ => ctx.project.firmware.clone(),
+                };
+                let mut project = ctx.project.clone();
+                project.firmware = doc;
+                let validation = crate::firmware::validate_doc(&project, &lib);
+                json!({"ok": true, "validation": validation.to_json()})
+            }
+            "firmware_generate" => {
+                let doc = match req.get("firmware") {
+                    Some(v) if !v.is_null() => crate::firmware::doc_from_json(v)?,
+                    _ => ctx.project.firmware.clone(),
+                };
+                let out_dir = ctx.dir.join("firmware");
+                let report = crate::firmware::generate(&ctx.project, &lib, &doc, &out_dir)?;
+                json!({"ok": true, "result": report})
+            }
+            "firmware_simulate" => {
+                let doc = match req.get("firmware") {
+                    Some(v) if !v.is_null() => crate::firmware::doc_from_json(v)?,
+                    _ => ctx.project.firmware.clone(),
+                };
+                let steps = req.get("steps").and_then(|v| v.as_u64()).map(|v| v as usize);
+                let inputs = match req.get("inputs") {
+                    Some(v) if !v.is_null() => crate::firmware::inputs_from_json(v)?,
+                    _ => std::collections::BTreeMap::new(),
+                };
+                let report = crate::firmware::simulate(&doc, steps, &inputs)?;
+                json!({"ok": true, "result": report})
+            }
             "set_netclass" => crate::netclass::set_netclass_from_value(&mut ctx.project, req)?,
             "remove_netclass" => {
                 let name = req.get("name").and_then(|v| v.as_str()).ok_or("missing name")?;
@@ -1117,7 +1163,7 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
             }
             other => return Err(format!("unknown command '{other}'")),
         };
-        if cmd != "check" && cmd != "drc" {
+        if !matches!(cmd, "check" | "drc" | "firmware_validate" | "firmware_generate" | "firmware_simulate") {
             let save = save_project(&mut ctx)?;
             if let Some(obj) = res.as_object_mut() {
                 obj.insert("saved".into(), json!(save.revision));

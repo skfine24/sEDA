@@ -5,6 +5,7 @@
 mod actions;
 mod ai;
 mod archive;
+mod firmware;
 mod incremental;
 mod joint;
 mod kicad_import;
@@ -104,6 +105,8 @@ enum Commands {
     Skill(SkillArgs),
     /// Route the board through the sPCB-Routing engine.
     Route(RouteArgs),
+    /// Firmware / behavior logic designed with the board (signals, behaviors, simulation, codegen).
+    Firmware(FirmwareArgs),
     /// Export Gerber and Excellon files natively.
     Gerber(GerberArgs),
     /// Build a complete manufacturing package (Gerbers, BOM/CPL, PDFs, 2D/3D PNGs, manifest).
@@ -624,6 +627,132 @@ enum SkillCmd {
 }
 
 #[derive(Args)]
+struct FirmwareArgs {
+    #[command(subcommand)]
+    cmd: FirmwareCmd,
+}
+
+#[derive(Subcommand)]
+enum FirmwareCmd {
+    /// Show the firmware document, validation findings, MCU candidates and target pin map.
+    Describe,
+    /// Select the target MCU symbol, language and output file name.
+    SetTarget(SetTargetArgs),
+    /// Add (or --replace) a signal mapping to an MCU pin.
+    AddSignal(AddSignalArgs),
+    /// Remove a signal by name.
+    RemoveSignal(RemoveSignalArgs),
+    /// Add a behavior rule (condition -> actions).
+    AddBehavior(AddBehaviorArgs),
+    /// Remove a behavior by name or 1-based index.
+    RemoveBehavior(RemoveBehaviorArgs),
+    /// Set custom code appended to the generated firmware (--file, --text or --clear).
+    SetCode(SetCodeArgs),
+    /// Validate signals and behaviors against the schematic.
+    Validate,
+    /// Generate firmware skeleton + pin map files (default <project>/firmware).
+    Generate(GenerateArgs),
+    /// Simulate the behaviors for N steps with input stimulus.
+    Simulate(SimulateArgs),
+}
+
+#[derive(Args)]
+struct SetTargetArgs {
+    /// Schematic symbol reference of the controller (e.g. U2).
+    #[arg(long = "ref")]
+    target_ref: Option<String>,
+    /// Firmware language: arduino | c | micropython.
+    #[arg(long)]
+    language: Option<String>,
+    /// Output file stem (default firmware).
+    #[arg(long)]
+    name: Option<String>,
+}
+
+#[derive(Args)]
+struct AddSignalArgs {
+    #[arg(long)]
+    name: String,
+    /// MCU pin number (e.g. 5) or pin name (e.g. PB0).
+    #[arg(long)]
+    pin: String,
+    /// Schematic net expected on that pin (auto-filled from the schematic when omitted).
+    #[arg(long)]
+    net: Option<String>,
+    /// output | input | input_pullup (default output).
+    #[arg(long)]
+    direction: Option<String>,
+    #[arg(long)]
+    active_low: bool,
+    #[arg(long)]
+    initial_high: bool,
+    #[arg(long)]
+    comment: Option<String>,
+    /// Replace an existing signal with the same name.
+    #[arg(long)]
+    replace: bool,
+}
+
+#[derive(Args)]
+struct RemoveSignalArgs {
+    #[arg(long)]
+    name: String,
+}
+
+#[derive(Args)]
+struct AddBehaviorArgs {
+    #[arg(long)]
+    name: Option<String>,
+    /// Condition: empty/always, start, "BTN == 1", "!BTN", "rise(BTN)", "BTN && !MUTE".
+    #[arg(long = "when")]
+    when: Option<String>,
+    /// Actions separated by ';' or ',': "LED = toggle", "LED = 1", "LED = 0".
+    #[arg(long = "do")]
+    actions: String,
+    #[arg(long)]
+    comment: Option<String>,
+}
+
+#[derive(Args)]
+struct RemoveBehaviorArgs {
+    #[arg(long)]
+    name: Option<String>,
+    /// 1-based behavior index.
+    #[arg(long)]
+    index: Option<usize>,
+}
+
+#[derive(Args)]
+struct SetCodeArgs {
+    #[arg(long)]
+    file: Option<PathBuf>,
+    #[arg(long)]
+    text: Option<String>,
+    #[arg(long)]
+    clear: bool,
+}
+
+#[derive(Args)]
+struct GenerateArgs {
+    /// Output directory (default <project>/firmware).
+    #[arg(long)]
+    out: Option<PathBuf>,
+}
+
+#[derive(Args)]
+struct SimulateArgs {
+    /// Number of simulation ticks (default: longest stimulus, at least 1).
+    #[arg(long)]
+    steps: Option<usize>,
+    /// Input stimulus, repeatable: "BTN=0,1,0,1".
+    #[arg(long = "input")]
+    inputs: Vec<String>,
+    /// JSON stimulus file: {"steps": N, "inputs": {"BTN": [0,1,0]}} or {"BTN": [0,1,0]}.
+    #[arg(long)]
+    stimulus: Option<PathBuf>,
+}
+
+#[derive(Args)]
 struct RouteArgs {
     /// Use `spcb optimize` (multi-strategy) instead of `spcb plan`.
     #[arg(long)]
@@ -931,6 +1060,7 @@ fn dispatch(cli: Cli) -> Result<i32, String> {
         Commands::Board(a) => cmd_board(&cli.project, a, cli.no_save),
         Commands::Skill(a) => cmd_skill(&cli.project, a),
         Commands::Route(a) => cmd_route(&cli.project, a),
+        Commands::Firmware(a) => cmd_firmware(&cli.project, a, cli.no_save),
         Commands::Gerber(a) => cmd_gerber(&cli.project, a),
         Commands::Package(a) => cmd_package(&cli.project, a),
         Commands::Ai(a) => cmd_ai(&cli.project, a),
@@ -3076,6 +3206,201 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
     });
     print_json(&report)?;
     Ok(if ok { 0 } else { 2 })
+}
+
+// ---------------------------------------------------------------------------
+// Firmware / behavior logic
+// ---------------------------------------------------------------------------
+
+fn cmd_firmware(project_path: &Path, args: FirmwareArgs, no_save: bool) -> Result<i32, String> {
+    let mut ctx = load_project(project_path)?;
+    let library = load_library(&ctx)?;
+    match args.cmd {
+        FirmwareCmd::Describe => {
+            let info = firmware::describe(&ctx.project, &library);
+            print_json(&info)?;
+            return Ok(0);
+        }
+        FirmwareCmd::Validate => {
+            let v = firmware::validate_doc(&ctx.project, &library);
+            let mut out = v.to_json();
+            if let Some(o) = out.as_object_mut() {
+                o.insert("firmware".into(), serde_json::to_value(&ctx.project.firmware).map_err(|e| e.to_string())?);
+            }
+            print_json(&out)?;
+            return Ok(if v.ok() { 0 } else { 2 });
+        }
+        FirmwareCmd::Generate(a) => {
+            let out_dir = a.out.unwrap_or_else(|| ctx.dir.join("firmware"));
+            let report = firmware::generate(&ctx.project, &library, &ctx.project.firmware, &out_dir)?;
+            print_json(&report)?;
+            return Ok(0);
+        }
+        FirmwareCmd::Simulate(a) => {
+            let mut inputs: std::collections::BTreeMap<String, Vec<u8>> = std::collections::BTreeMap::new();
+            let mut steps = a.steps;
+            if let Some(path) = &a.stimulus {
+                let text = seda_core::read_text_bom(path)?;
+                let v: Value = serde_json::from_str(&text).map_err(|e| format!("invalid stimulus file {}: {e}", path.display()))?;
+                let (map_val, file_steps) = match v.get("inputs") {
+                    Some(inner) => (inner.clone(), v.get("steps").and_then(|x| x.as_u64()).map(|x| x as usize)),
+                    None => (v, None),
+                };
+                if steps.is_none() {
+                    steps = file_steps;
+                }
+                let obj = map_val.as_object().ok_or("stimulus inputs must be an object of NAME -> [0,1,...]")?;
+                for (name, arr) in obj {
+                    let Some(items) = arr.as_array() else {
+                        return Err(format!("stimulus for '{name}' must be an array of 0/1 levels"));
+                    };
+                    let mut levels: Vec<u8> = Vec::new();
+                    for item in items {
+                        match item {
+                            Value::Bool(b) => levels.push(if *b { 1 } else { 0 }),
+                            Value::Number(n) => levels.push(if n.as_u64().unwrap_or(0) != 0 { 1 } else { 0 }),
+                            Value::String(t) => {
+                                let b = match t.trim().to_ascii_lowercase().as_str() {
+                                    "1" | "high" | "true" | "on" => true,
+                                    "0" | "low" | "false" | "off" => false,
+                                    _ => return Err(format!("invalid stimulus level '{t}' for '{name}'")),
+                                };
+                                levels.push(if b { 1 } else { 0 });
+                            }
+                            _ => return Err(format!("invalid stimulus level for '{name}'")),
+                        }
+                    }
+                    inputs.insert(name.clone(), levels);
+                }
+            }
+            for spec in &a.inputs {
+                for (k, v) in firmware::parse_input_specs(std::slice::from_ref(spec))? {
+                    inputs.insert(k, v);
+                }
+            }
+            let report = firmware::simulate(&ctx.project.firmware, steps, &inputs)?;
+            print_json(&report)?;
+            return Ok(0);
+        }
+        FirmwareCmd::SetTarget(a) => {
+            if let Some(r) = &a.target_ref {
+                let r = r.trim();
+                if !ctx.project.schematic.symbols.iter().any(|s| s.reference.eq_ignore_ascii_case(r)) {
+                    return Err(format!("target symbol '{r}' not found in the schematic"));
+                }
+                let canonical = ctx
+                    .project
+                    .schematic
+                    .symbols
+                    .iter()
+                    .find(|s| s.reference.eq_ignore_ascii_case(r))
+                    .map(|s| s.reference.clone())
+                    .unwrap_or_else(|| r.to_string());
+                ctx.project.firmware.target = Some(canonical);
+            }
+            if let Some(l) = &a.language {
+                let l = l.trim().to_ascii_lowercase();
+                if !firmware::LANGUAGES.contains(&l.as_str()) {
+                    return Err(format!("unknown language '{l}' (use arduino, c or micropython)"));
+                }
+                ctx.project.firmware.language = Some(l);
+            }
+            if let Some(n) = &a.name {
+                ctx.project.firmware.name = Some(n.trim().to_string()).filter(|s| !s.is_empty());
+            }
+        }
+        FirmwareCmd::AddSignal(a) => {
+            let doc = &ctx.project.firmware;
+            let name = a.name.trim().to_string();
+            if let Some(pos) = doc.signals.iter().position(|s| s.name == name) {
+                if !a.replace {
+                    return Err(format!("signal '{name}' already exists (use --replace)"));
+                }
+                ctx.project.firmware.signals.remove(pos);
+            }
+            let direction = a.direction.as_deref().unwrap_or("output").trim().to_ascii_lowercase();
+            let pin = a.pin.trim().to_string();
+            let mut net = a.net.as_ref().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+            if net.is_none() {
+                // Auto-fill the schematic net of the target's pin when not given.
+                if let Some(target) = ctx.project.firmware.target.clone() {
+                    net = firmware::target_pin_net(&ctx.project, &library, &target, &pin);
+                }
+            }
+            ctx.project.firmware.signals.push(seda_core::FirmwareSignal {
+                name,
+                pin,
+                net,
+                direction: Some(direction),
+                active_low: a.active_low,
+                initial: Some(a.initial_high),
+                comment: a.comment.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            });
+        }
+        FirmwareCmd::RemoveSignal(a) => {
+            let name = a.name.trim();
+            let before = ctx.project.firmware.signals.len();
+            ctx.project.firmware.signals.retain(|s| s.name != name);
+            if ctx.project.firmware.signals.len() == before {
+                return Err(format!("signal '{name}' not found"));
+            }
+        }
+        FirmwareCmd::AddBehavior(a) => {
+            let actions = firmware::split_action_spec(&a.actions);
+            if actions.is_empty() {
+                return Err("--do must contain at least one action (e.g. \"LED = toggle\")".into());
+            }
+            ctx.project.firmware.behaviors.push(seda_core::FirmwareBehavior {
+                name: a.name.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+                when: a.when.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+                actions,
+                comment: a.comment.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+            });
+        }
+        FirmwareCmd::RemoveBehavior(a) => {
+            let list = &mut ctx.project.firmware.behaviors;
+            let pos = if let Some(name) = a.name.as_deref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                list.iter().position(|b| b.name.as_deref().map(|n| n == name).unwrap_or(false))
+                    .ok_or_else(|| format!("behavior named '{name}' not found"))?
+            } else if let Some(idx) = a.index {
+                if idx == 0 || idx > list.len() {
+                    return Err(format!("behavior index {idx} out of range (1..={})", list.len()));
+                }
+                idx - 1
+            } else {
+                return Err("remove-behavior requires --name or --index".into());
+            };
+            list.remove(pos);
+        }
+        FirmwareCmd::SetCode(a) => {
+            let modes = [a.file.is_some(), a.text.is_some(), a.clear].iter().filter(|b| **b).count();
+            if modes != 1 {
+                return Err("set-code requires exactly one of --file, --text or --clear".into());
+            }
+            if a.clear {
+                ctx.project.firmware.custom_code = None;
+            } else if let Some(path) = &a.file {
+                let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+                ctx.project.firmware.custom_code = Some(text).filter(|s| !s.trim().is_empty());
+            } else if let Some(text) = &a.text {
+                ctx.project.firmware.custom_code = Some(text.clone()).filter(|s| !s.trim().is_empty());
+            }
+        }
+    }
+    let validation = firmware::validate_doc(&ctx.project, &library);
+    let mut out = serde_json::json!({
+        "ok": true,
+        "firmware": ctx.project.firmware,
+        "validation": validation.to_json(),
+    });
+    if !no_save {
+        let save = save_project(&mut ctx)?;
+        if let Some(o) = out.as_object_mut() {
+            o.insert("saved".into(), serde_json::json!(save.revision));
+        }
+    }
+    print_json(&out)?;
+    Ok(0)
 }
 
 // ---------------------------------------------------------------------------

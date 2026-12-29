@@ -32,6 +32,7 @@ ALLOW_STATIC = {
     "https://api.openai.com/v1", "/chat/completions", "no key set", "checking...",
     "loading...", "not run", "Working...", "Check: -", "Undo 0 / Redo 0", "PCB Layout",
     "Schematic", "loading", "no project", "Ready",
+    "firmware", "BTN=0,1,0,1", "LED = toggle", "start, BTN == 1, rise(BTN)", "Arduino C++", "MicroPython",
 }
 
 

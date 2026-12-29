@@ -533,6 +533,45 @@ fn tools() -> Value {
             }), &[])
         },
         {
+            "name": "seda_firmware_describe",
+            "description": "Describe the board firmware/behavior logic design: signal map (logical name -> MCU pin/net), behaviors, validation findings, target MCU pin map and controller candidates detected in the schematic.",
+            "inputSchema": schema(json!({"project": project}), &[])
+        },
+        {
+            "name": "seda_firmware_set",
+            "description": "Replace the project's firmware/behavior logic document (target MCU reference, language arduino|c|micropython, name, signals [{name,pin,net,direction,active_low,initial,comment}], behaviors [{name,when,actions,comment}], custom_code) and validate it against the schematic.",
+            "inputSchema": schema(json!({
+                "project": project,
+                "firmware": {"type": "object", "description": "Firmware document; may also be passed as top-level fields"},
+                "target": {"type": "string"},
+                "language": {"type": "string", "enum": ["arduino", "c", "micropython"]},
+                "name": {"type": "string"},
+                "signals": {"type": "array", "items": {"type": "object"}},
+                "behaviors": {"type": "array", "items": {"type": "object"}},
+                "custom_code": {"type": "string"}
+            }), &[])
+        },
+        {
+            "name": "seda_firmware_validate",
+            "description": "Validate firmware signals against the target MCU pins/nets in the schematic and check behavior conditions/actions (optionally validating a supplied firmware document without saving).",
+            "inputSchema": schema(json!({"project": project, "firmware": {"type": "object"}}), &[])
+        },
+        {
+            "name": "seda_firmware_generate",
+            "description": "Generate firmware skeleton (Arduino .ino / C .c / MicroPython .py) plus pinmap.md into <project>/firmware (or out), translating signals and behaviors into code. Validation errors abort generation.",
+            "inputSchema": schema(json!({"project": project, "out": {"type": "string"}, "firmware": {"type": "object"}}), &[])
+        },
+        {
+            "name": "seda_firmware_simulate",
+            "description": "Simulate firmware behaviors deterministically per tick: inputs map input signal names to level arrays [0,1,...] (optional steps); returns per-step inputs/outputs/fired behaviors.",
+            "inputSchema": schema(json!({
+                "project": project,
+                "steps": {"type": "integer"},
+                "inputs": {"type": "object", "description": "Map of input signal name -> array of 0/1 levels"},
+                "firmware": {"type": "object"}
+            }), &[])
+        },
+        {
             "name": "seda_export_gerber",
             "description": "Export native Gerber (RS-274X) copper/mask/paste/silk/outline layers and Excellon drills. Copper zones are filled by scanline approximation (solid connection, no thermal relief).",
             "inputSchema": schema(json!({
@@ -1462,6 +1501,65 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                 "isError": is_error,
                 "structuredContent": {"ok": !is_error, "exit_code": res.get("exit_code"), "output": res.get("output")}
             }))
+        }
+        "seda_firmware_describe" => {
+            let (ctx, lib) = open(args)?;
+            Ok(ok_result(crate::firmware::describe(&ctx.project, &lib)))
+        }
+        "seda_firmware_set" => {
+            let (mut ctx, lib) = open(args)?;
+            let doc_val = args.get("firmware").unwrap_or(args);
+            let doc = crate::firmware::doc_from_json(doc_val)?;
+            ctx.project.firmware = doc;
+            let validation = crate::firmware::validate_doc(&ctx.project, &lib);
+            let save = save_project(&mut ctx)?;
+            Ok(ok_result(json!({
+                "ok": true,
+                "firmware": ctx.project.firmware,
+                "validation": validation.to_json(),
+                "save": save,
+            })))
+        }
+        "seda_firmware_validate" => {
+            let (ctx, lib) = open(args)?;
+            let doc = match args.get("firmware") {
+                Some(v) if !v.is_null() => crate::firmware::doc_from_json(v)?,
+                _ => ctx.project.firmware.clone(),
+            };
+            let mut project = ctx.project.clone();
+            project.firmware = doc;
+            let validation = crate::firmware::validate_doc(&project, &lib);
+            Ok(ok_result(json!({"validation": validation.to_json()})))
+        }
+        "seda_firmware_generate" => {
+            let (ctx, lib) = open(args)?;
+            let doc = match args.get("firmware") {
+                Some(v) if !v.is_null() => crate::firmware::doc_from_json(v)?,
+                _ => ctx.project.firmware.clone(),
+            };
+            let out_dir = match str_arg(args, "out") {
+                Some(o) => {
+                    let p = PathBuf::from(o);
+                    if p.is_absolute() { p } else { ctx.dir.join(p) }
+                }
+                None => ctx.dir.join("firmware"),
+            };
+            let report = crate::firmware::generate(&ctx.project, &lib, &doc, &out_dir)?;
+            Ok(ok_result(report))
+        }
+        "seda_firmware_simulate" => {
+            let (ctx, _lib) = open(args)?;
+            let doc = match args.get("firmware") {
+                Some(v) if !v.is_null() => crate::firmware::doc_from_json(v)?,
+                _ => ctx.project.firmware.clone(),
+            };
+            let steps = int_arg(args, "steps").map(|v| v.max(1) as usize);
+            let inputs = match args.get("inputs") {
+                Some(v) if !v.is_null() => crate::firmware::inputs_from_json(v)?,
+                _ => std::collections::BTreeMap::new(),
+            };
+            let report = crate::firmware::simulate(&doc, steps, &inputs)?;
+            Ok(ok_result(report))
         }
         "seda_export_gerber" => {
             let (ctx, lib) = open(args)?;

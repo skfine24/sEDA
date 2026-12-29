@@ -1211,6 +1211,71 @@ pub struct RoutingOptions {
     pub skip_zone_nets: bool,
 }
 
+/// Firmware / behavior logic designed together with the board (build 61+).
+///
+/// Signals map logical names to MCU pins/nets of `target`; behaviors are small reactive
+/// rules (`when` condition -> list of assignments) that are validated against the
+/// schematic, simulated step-by-step and used to generate firmware skeletons.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FirmwareDoc {
+    /// Schematic symbol reference of the main controller (e.g. `"U2"`).
+    #[serde(default)]
+    pub target: Option<String>,
+    /// `arduino` | `c` | `micropython` (default `arduino`).
+    #[serde(default)]
+    pub language: Option<String>,
+    /// Output file stem (default `firmware`).
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub signals: Vec<FirmwareSignal>,
+    #[serde(default)]
+    pub behaviors: Vec<FirmwareBehavior>,
+    /// Verbatim code appended to the generated firmware file.
+    #[serde(default)]
+    pub custom_code: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FirmwareSignal {
+    /// Logical signal name (C identifier), e.g. `LED` or `BTN`.
+    #[serde(default)]
+    pub name: String,
+    /// MCU pin number (`"5"`) or pin name (`"PB0"`), matched against the target part.
+    #[serde(default)]
+    pub pin: String,
+    /// Schematic net connected to that pin (checked against the netlist when set).
+    #[serde(default)]
+    pub net: Option<String>,
+    /// `output` | `input` | `input_pullup` (default `output`).
+    #[serde(default)]
+    pub direction: Option<String>,
+    /// Active-low wiring (logical 1 drives the pin low); used by generated code.
+    #[serde(default)]
+    pub active_low: bool,
+    /// Initial logical output level (default false/low).
+    #[serde(default)]
+    pub initial: Option<bool>,
+    #[serde(default)]
+    pub comment: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FirmwareBehavior {
+    /// Optional behavior name (used in reports and code comments).
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Condition: empty/`always` = every tick, `start` = once in setup, or a test such
+    /// as `BTN == 1`, `!BTN`, `rise(BTN)`, `fall(BTN)`, `BTN && !MUTE`.
+    #[serde(default)]
+    pub when: Option<String>,
+    /// Actions: `LED = toggle`, `LED = 1`, `LED = 0` (assigned in order).
+    #[serde(default)]
+    pub actions: Vec<String>,
+    #[serde(default)]
+    pub comment: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppliedSkill {
     pub id: String,
@@ -1262,6 +1327,8 @@ pub struct Project {
     #[serde(default)]
     pub routing: RoutingOptions,
     #[serde(default)]
+    pub firmware: FirmwareDoc,
+    #[serde(default)]
     pub applied_skills: Vec<AppliedSkill>,
     /// Extra library directories (relative to project root or absolute).
     #[serde(default)]
@@ -1297,6 +1364,7 @@ impl Project {
             drc_waivers: Vec::new(),
             placement: PlacementOptions::default(),
             routing: RoutingOptions::default(),
+            firmware: FirmwareDoc::default(),
             applied_skills: Vec::new(),
             library_paths: Vec::new(),
             notes: Vec::new(),
@@ -1395,5 +1463,43 @@ mod routing_options_tests {
     fn routing_options_empty_json_defaults() {
         let r: RoutingOptions = serde_json::from_str("{}").unwrap();
         assert!(r.grid_mm.is_none() && r.strategy.is_none() && !r.microvias);
+    }
+
+    #[test]
+    fn firmware_doc_defaults_and_roundtrip() {
+        use super::{FirmwareBehavior, FirmwareDoc, FirmwareSignal};
+        // Old project JSON without a `firmware` key loads the default document.
+        let doc: FirmwareDoc = serde_json::from_str("{}").unwrap();
+        assert!(doc.target.is_none() && doc.signals.is_empty() && doc.behaviors.is_empty());
+        let full = FirmwareDoc {
+            target: Some("U2".into()),
+            language: Some("micropython".into()),
+            name: Some("blinky_fw".into()),
+            signals: vec![FirmwareSignal {
+                name: "LED".into(),
+                pin: "5".into(),
+                net: Some("LED".into()),
+                direction: Some("output".into()),
+                active_low: true,
+                initial: Some(true),
+                comment: Some("status led".into()),
+            }],
+            behaviors: vec![FirmwareBehavior {
+                name: Some("toggle".into()),
+                when: Some("rise(BTN)".into()),
+                actions: vec!["LED = toggle".into()],
+                comment: None,
+            }],
+            custom_code: Some("// custom".into()),
+        };
+        let text = serde_json::to_string(&full).unwrap();
+        let back: FirmwareDoc = serde_json::from_str(&text).unwrap();
+        assert_eq!(serde_json::to_string(&back).unwrap(), text);
+        assert_eq!(back.signals[0].net.as_deref(), Some("LED"));
+        assert!(back.signals[0].active_low && back.signals[0].initial.unwrap());
+        assert_eq!(back.behaviors[0].actions, vec!["LED = toggle"]);
+        // Minimal signal JSON works (all optional fields defaulted).
+        let sig: FirmwareSignal = serde_json::from_str(r#"{"name":"BTN","pin":"6"}"#).unwrap();
+        assert!(!sig.active_low && sig.net.is_none() && sig.direction.is_none());
     }
 }

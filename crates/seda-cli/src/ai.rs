@@ -401,6 +401,55 @@ pub fn build_system_prompt(project: &Project, library: &Library) -> String {
             .collect();
         s.push_str(&format!("- BOM notes: {}\n", items.join("; ")));
     }
+    // Firmware / behavior logic summary (build 61+)
+    let fw = &project.firmware;
+    if fw.target.is_some() || !fw.signals.is_empty() || !fw.behaviors.is_empty() {
+        let fw_lang = crate::firmware::normalize_language(fw);
+        let fwv = crate::firmware::validate_doc(project, library);
+        s.push_str(&format!(
+            "- Firmware logic: target {}, language {}, {} signal(s), {} behavior(s), validation {}\n",
+            fw.target.as_deref().unwrap_or("(none)"),
+            fw_lang,
+            fw.signals.len(),
+            fw.behaviors.len(),
+            if fwv.ok() {
+                "ok".to_string()
+            } else {
+                format!("{} error(s): {}", fwv.errors.len(), truncate(&fwv.errors.join("; "), 200))
+            }
+        ));
+        let sigs: Vec<String> = fw
+            .signals
+            .iter()
+            .map(|x| {
+                format!(
+                    "{}={}@{} ({})",
+                    x.name,
+                    x.pin,
+                    x.net.clone().unwrap_or_else(|| "-".into()),
+                    x.direction.clone().unwrap_or_else(|| "output".into())
+                )
+            })
+            .collect();
+        if !sigs.is_empty() {
+            s.push_str(&format!("  Signals: {}\n", truncate(&sigs.join(", "), 240)));
+        }
+        let behs: Vec<String> = fw
+            .behaviors
+            .iter()
+            .map(|b| {
+                format!(
+                    "{}: {} -> {}",
+                    b.name.clone().unwrap_or_else(|| "behavior".into()),
+                    b.when.clone().unwrap_or_else(|| "always".into()),
+                    b.actions.join("; ")
+                )
+            })
+            .collect();
+        if !behs.is_empty() {
+            s.push_str(&format!("  Behaviors: {}\n", truncate(&behs.join(" | "), 300)));
+        }
+    }
     // Native PCB DRC summary
     let drc = seda_cad::run_drc(project, library);
     let failed: Vec<String> = drc
@@ -422,7 +471,7 @@ pub fn build_system_prompt(project: &Project, library: &Library) -> String {
         drc.warnings.len(),
         drc_text
     ));
-    s.push_str("\nUseful sEDA commands: `seda --project <dir> erc`, `bom --format xlsx|jlc`, `pos --format jlc`, `board check`, `board image --view 2d|3d`, `sch pdf`, `board placement-pdf`, `gerber`, `route --place --drc`, `package`, `serve`, `mcp`. Available MCP tools include seda_* board/schematic/library/skill/route/export tools.\n");
+    s.push_str("\nUseful sEDA commands: `seda --project <dir> erc`, `bom --format xlsx|jlc`, `pos --format jlc`, `board check`, `board image --view 2d|3d`, `sch pdf`, `board placement-pdf`, `gerber`, `route --place --drc`, `firmware validate`, `firmware simulate`, `firmware generate`, `package`, `serve`, `mcp`. Available MCP tools include seda_* board/schematic/library/skill/route/firmware/export tools.\n");
     s
 }
 

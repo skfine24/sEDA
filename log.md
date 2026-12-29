@@ -2314,3 +2314,66 @@
 - **Known limitations:** routing needs the external `spcb` executable; boolean project routing
   defaults are OR-combined with CLI flags (disable via dialog/update_routing);
   `--neck-down-all` requires `--neck-down-width`; joint summary reports unrouted count only.
+
+
+## 2026-12-29 — Build 61 (v0.1.61): firmware / behavior logic design (signals, behaviors, simulation, codegen)
+
+- **Version:** `0.1.61` (build 61).
+- **Summary:**
+  - `seda-core`: new `FirmwareDoc` / `FirmwareSignal` / `FirmwareBehavior` (serde-defaulted)
+    on `Project.firmware`: target MCU reference, language (arduino|c|micropython), output
+    name, signals (logical name -> MCU pin/net, direction output|input|input_pullup,
+    active_low, initial, comment), reactive behaviors ({name, when, actions[], comment}) and
+    custom_code.
+  - `seda-cli` `firmware` module: schematic integration (`mcu_candidates`, target pin map
+    with nets, `target_pin_net`), condition/action parser (level/`!`/`==`/`!=`/`rise()`/
+    `fall()`, `start`/`always`, `toggle`/constants), validation against the schematic
+    (missing/unknown/power pins, duplicate pins/signals, net mismatch vs netlist, rule
+    references, writes to inputs, rise/fall on outputs), deterministic tick simulation
+    (`simulate`: per-step inputs/outputs/fired, stimulus arrays, final outputs), skeleton
+    codegen for Arduino `.ino` / C `.c` (HAL stubs, `firmware_setup`/`firmware_tick`) /
+    MicroPython `.py` + `pinmap.md`, and JSON helpers.
+  - CLI `seda firmware describe|set-target|add-signal|remove-signal|add-behavior|
+    remove-behavior|set-code|validate|generate|simulate` (mutating commands save the
+    project; validate exits 2 on errors; generate aborts on validation errors).
+  - `seda serve`: `/api/state` exposes `firmware`, `firmware_validation`, `mcu_candidates`;
+    commands `update_firmware` (validated/saved), `firmware_validate`, `firmware_generate`,
+    `firmware_simulate` (no-save, optional `firmware` override for unsaved edits).
+  - Web editor: new "Logic" dock tab (firmware logic) with target MCU selector (auto-detected
+    controller symbols), language, output name, signal rows (name/pin selector with net
+    hints/direction/active-low), behavior rows, custom code, stimulus field and Save /
+    Validate / Generate / Simulate actions with inline validation, simulation trace and
+    generated-file output; localized ko/es (i18n dictionary 607 -> 649 keys).
+  - MCP: 5 new tools (`seda_firmware_describe`, `seda_firmware_set`,
+    `seda_firmware_validate`, `seda_firmware_generate`, `seda_firmware_simulate`; 57 -> 62
+    tools). AI system prompt includes the firmware signal/behavior summary and validation.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `crates/seda-core/src/model.rs`,
+  `crates/seda-cli/src/firmware.rs` (new), `crates/seda-cli/src/lib.rs`,
+  `crates/seda-cli/src/serve.rs`, `crates/seda-cli/src/mcp.rs`,
+  `crates/seda-cli/src/ai.rs`, `crates/seda-cli/assets/editor.html`,
+  `crates/seda-cli/assets/i18n.json`, `crates/seda-cli/tests/cli_flow.rs`,
+  `scripts/i18n_table.py`, `scripts/check_i18n.py`, `README.md`, `log.md`.
+- **Reason:** user asked to design the PCB's operating logic together with the board
+  (firmware/behavior logic designed, validated, simulated and generated from the same
+  project as the schematic/PCB).
+- **Validation:**
+  - `cargo test --workspace -j 2`: 141 tests pass (32 test binaries; new seda-core
+    `firmware_doc_defaults_and_roundtrip`, 7 `firmware::tests::*` unit tests,
+    `firmware_cli_workflow_and_validation`, `serve_firmware_state_update_generate_simulate`;
+    MCP tool count test updated to 62).
+  - `python scripts/check_i18n.py`: ko=649/es=649 keys, rules 32/32, 5 data-i18n-html blocks,
+    static uncovered 0, `node --check` ok.
+  - Real E2E with an ATtiny85 (U2) fixture: CLI workflow describe -> set-target -> add-signal
+    (net auto-filled LED/BTN from schematic labels) -> behaviors init(start, LED=0) and
+    toggle(rise(BTN), LED=toggle) -> simulate BTN=0,1,1,0,1 => LED 0,1,1,1,0 -> generate
+    blinky_fw.ino + pinmap.md; validation rejects power pin 8 (VCC), wrong net, writes to
+    input; CDP (ko/es) Web Logic tab: validate/simulate/generate/save + add behavior
+    fall(BTN)->LED=0, Spanish re-render, 0 console errors; screenshots checked.
+  - Release `cargo build --release` + `scripts/make_dist.ps1 -SkipBuild` ->
+    `dist/seda-0.1.61-win64.zip`; extracted zip 7/7 hashes match; packaged `seda-gui.exe` under
+    `PATH=System32` serves demo `0.1.61`, window `sEDA - demo`, exits 0 after auto-close.
+- **Known limitations:** behavior rules are a small reactive logic language (no timing,
+  ADC/PWM or peripheral simulation; custom_code appended verbatim, not interpreted);
+  generated Arduino/C/MicroPython files are skeletons using schematic pin numbers (verify
+  board-core pin numbering); controller detection expects a schematic symbol with
+  input/output/bidirectional pins.

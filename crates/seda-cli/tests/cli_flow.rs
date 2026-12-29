@@ -873,7 +873,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     ] {
         assert!(names.contains(&expected), "missing tool {expected}");
     }
-    assert_eq!(tools.len(), 57, "MCP tool count");
+    assert_eq!(tools.len(), 62, "MCP tool count");
     assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));
     assert_eq!(responses[2]["result"]["isError"], false);
     assert_eq!(responses[2]["result"]["structuredContent"]["ok"], true);
@@ -2998,8 +2998,16 @@ fn editor_i18n_dictionary_covers_ko_es_en() {
         assert!(!b[1].as_str().unwrap_or("").is_empty());
     }
     for cap in html.split("data-i18n-html=\"").skip(1) {
-        let key = &cap[..cap.find('"').unwrap()];
-        assert!(ko.contains_key(key), "data-i18n-html key not translated: {key}");
+        let raw_key = &cap[..cap.find('"').unwrap()];
+        // Attribute values are HTML-escaped in the document but decoded by the DOM
+        // (`getAttribute('data-i18n-html')`) before the dictionary lookup.
+        let key = raw_key
+            .replace("&quot;", "\"")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&amp;", "&");
+        assert!(ko.contains_key(&key), "data-i18n-html key not translated: {key}");
+        assert!(es.contains_key(&key), "data-i18n-html key not translated (es): {key}");
     }
     // language selector + persistence + URL override hooks
     assert!(html.contains("id=\"lang-select\""));
@@ -3121,6 +3129,239 @@ fn serve_update_routing_options_and_route_mode_validation() {
     let bv: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(bv["ok"], false, "{body}");
     assert!(bv["error"].as_str().unwrap_or("").contains("unknown route mode"), "{body}");
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+
+fn firmware_fixture_project(tag: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+    let dir = temp_dir(tag);
+    let project = dir.join("p");
+    let project_s = project.to_string_lossy().to_string();
+    let (code, _, err) = run(None, &["new", &project_s, "--name", "fwtest"]);
+    assert_eq!(code, 0, "{err}");
+    for args in [
+        vec!["sch", "add-part", "--part", "ATtiny85-20SU", "--ref", "U2", "--value", "ATtiny85", "--x", "60", "--y", "40"],
+        vec!["sch", "add-label", "--name", "LED", "--at-pin", "U2.5", "--kind", "local"],
+        vec!["sch", "add-label", "--name", "BTN", "--at-pin", "U2.6", "--kind", "local"],
+    ] {
+        let (c, v, e) = run(Some(&project), &args);
+        assert_eq!(c, 0, "{args:?} failed: {e} {v}");
+    }
+    (dir, project)
+}
+
+#[test]
+fn firmware_cli_workflow_and_validation() {
+    let (dir, project) = firmware_fixture_project("fwcli");
+    // describe before configuration: MCU candidate detected
+    let (code, d, err) = run(Some(&project), &["firmware", "describe"]);
+    assert_eq!(code, 0, "{err} {d}");
+    let cands = d["mcu_candidates"].as_array().unwrap();
+    assert!(cands.iter().any(|c| c["reference"] == "U2" && c["part_id"] == "ATtiny85-20SU"), "{d}");
+    assert_eq!(d["language"], "arduino");
+    assert_eq!(d["name"], "firmware");
+    assert_eq!(d["validation"]["ok"], true);
+
+    let (code, r, err) = run(Some(&project), &["firmware", "set-target", "--ref", "U2", "--language", "arduino", "--name", "blinky_fw"]);
+    assert_eq!(code, 0, "{err} {r}");
+    assert_eq!(r["firmware"]["target"], "U2");
+    assert!(r.get("saved").is_some(), "{r}");
+    // net auto-filled from the schematic
+    let (code, r, err) = run(Some(&project), &["firmware", "add-signal", "--name", "LED", "--pin", "5", "--direction", "output"]);
+    assert_eq!(code, 0, "{err} {r}");
+    assert_eq!(r["firmware"]["signals"][0]["net"], "LED");
+    let (code, r, err) = run(Some(&project), &["firmware", "add-signal", "--name", "BTN", "--pin", "6", "--direction", "input_pullup"]);
+    assert_eq!(code, 0, "{err} {r}");
+    assert_eq!(r["firmware"]["signals"][1]["net"], "BTN");
+    // duplicate signal needs --replace
+    let (code, _, err) = run(Some(&project), &["firmware", "add-signal", "--name", "LED", "--pin", "5"]);
+    assert_ne!(code, 0);
+    assert!(err.contains("already exists"), "{err}");
+
+    for args in [
+        vec!["firmware", "add-behavior", "--name", "init", "--when", "start", "--do", "LED = 0"],
+        vec!["firmware", "add-behavior", "--name", "toggle", "--when", "rise(BTN)", "--do", "LED = toggle"],
+        vec!["firmware", "set-code", "--text", "// custom marker from cli"],
+    ] {
+        let (c, v, e) = run(Some(&project), &args);
+        assert_eq!(c, 0, "{args:?} failed: {e} {v}");
+    }
+    let (code, v, err) = run(Some(&project), &["firmware", "validate"]);
+    assert_eq!(code, 0, "{err} {v}");
+    assert_eq!(v["ok"], true, "{v}");
+    assert!(v["errors"].as_array().unwrap().is_empty(), "{v}");
+
+    // simulation: toggle on rising edge of BTN, init behavior runs on step 1
+    let (code, sim, err) = run(Some(&project), &["firmware", "simulate", "--steps", "5", "--input", "BTN=0,1,1,0,1"]);
+    assert_eq!(code, 0, "{err} {sim}");
+    let led: Vec<i64> = sim["steps"].as_array().unwrap().iter().map(|s| s["outputs"]["LED"].as_i64().unwrap()).collect();
+    assert_eq!(led, vec![0, 1, 1, 1, 0], "{sim}");
+    assert_eq!(sim["steps"][0]["fired"][0], "init");
+    assert_eq!(sim["steps"][1]["fired"][0], "toggle");
+    assert_eq!(sim["final_outputs"]["LED"], 0);
+    assert_eq!(sim["inputs"][0], "BTN");
+    assert_eq!(sim["outputs"][0], "LED");
+
+    // generation writes the Arduino skeleton + pin map with the custom code
+    let (code, g, err) = run(Some(&project), &["firmware", "generate"]);
+    assert_eq!(code, 0, "{err} {g}");
+    assert_eq!(g["language"], "arduino");
+    let out_dir = std::path::PathBuf::from(g["out_dir"].as_str().unwrap());
+    assert!(out_dir.ends_with("firmware"), "{g}");
+    let ino = std::fs::read_to_string(out_dir.join("blinky_fw.ino")).expect("ino");
+    assert!(ino.contains("#define PIN_LED 5"), "{ino}");
+    assert!(ino.contains("cur_BTN && !prev_BTN"), "{ino}");
+    assert!(ino.contains("// custom marker from cli"), "{ino}");
+    let pinmap = std::fs::read_to_string(out_dir.join("pinmap.md")).expect("pinmap");
+    assert!(pinmap.contains("| LED | 5 | PB0 | LED | output |"), "{pinmap}");
+
+    // validation failures: power pin + writing to an input signal + generation abort
+    let (code, r, err) = run(Some(&project), &["firmware", "add-signal", "--name", "PWR", "--pin", "8"]);
+    assert!(r["validation"]["ok"].is_null() || r["ok"] == true, "{err}");
+    assert_eq!(r["validation"]["ok"], false, "{r}");
+    let (code, v, _) = run(Some(&project), &["firmware", "validate"]);
+    assert_eq!(code, 2);
+    assert!(v["errors"].as_array().unwrap().iter().any(|e| e.as_str().unwrap().contains("power pin")), "{v}");
+    let (code, _, err) = run(Some(&project), &["firmware", "generate"]);
+    assert_ne!(code, 0);
+    assert!(err.contains("validation failed"), "{err}");
+    let (code, _, _) = run(Some(&project), &["firmware", "remove-signal", "--name", "PWR"]);
+    assert_eq!(code, 0);
+
+    let (code, _, _) = run(Some(&project), &["firmware", "add-behavior", "--name", "bad", "--do", "BTN = 1"]);
+    assert_eq!(code, 0);
+    let (code, v, _) = run(Some(&project), &["firmware", "validate"]);
+    assert_eq!(code, 2);
+    assert!(v["errors"].as_array().unwrap().iter().any(|e| e.as_str().unwrap().contains("writes to input signal 'BTN'")), "{v}");
+    let (code, _, _) = run(Some(&project), &["firmware", "remove-behavior", "--name", "bad"]);
+    assert_eq!(code, 0);
+    let (code, v, _) = run(Some(&project), &["firmware", "validate"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["ok"], true);
+
+    // persisted in the native project
+    let native = std::fs::read_to_string(project.join("fwtest.seda.json")).expect("native");
+    let nv: Value = serde_json::from_str(&native).unwrap();
+    assert_eq!(nv["firmware"]["target"], "U2");
+    assert_eq!(nv["firmware"]["language"], "arduino");
+    assert_eq!(nv["firmware"]["signals"][0]["name"], "LED");
+    assert_eq!(nv["firmware"]["behaviors"][1]["when"], "rise(BTN)");
+    // wrong net / unknown pin / other languages via describe + regenerate
+    let (code, r, _) = run(Some(&project), &["firmware", "add-signal", "--name", "BAD", "--pin", "5", "--net", "WRONG", "--replace"]);
+    assert_eq!(code, 0, "{r}");
+    let (code, v, _) = run(Some(&project), &["firmware", "validate"]);
+    assert_eq!(code, 2);
+    let errs = v["errors"].as_array().unwrap().iter().map(|e| e.as_str().unwrap()).collect::<Vec<_>>().join("|");
+    assert!(errs.contains("net 'LED'") || errs.contains("already assigned"), "{errs}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn serve_firmware_state_update_generate_simulate() {
+    let (dir, project) = firmware_fixture_project("fwserve");
+    let project_s = project.to_string_lossy().to_string();
+    // configure firmware via CLI first so the server state has it
+    for args in [
+        vec!["firmware", "set-target", "--ref", "U2", "--language", "arduino", "--name", "blinky_fw"],
+        vec!["firmware", "add-signal", "--name", "LED", "--pin", "5", "--direction", "output"],
+        vec!["firmware", "add-signal", "--name", "BTN", "--pin", "6", "--direction", "input_pullup"],
+        vec!["firmware", "add-behavior", "--name", "init", "--when", "start", "--do", "LED = 0"],
+        vec!["firmware", "add-behavior", "--name", "toggle", "--when", "rise(BTN)", "--do", "LED = toggle"],
+    ] {
+        let (c, v, e) = run(Some(&project), &args);
+        assert_eq!(c, 0, "{args:?}: {e} {v}");
+    }
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let mut serve_cmd = Command::new(BIN);
+    strip_ai_env(&mut serve_cmd);
+    let mut child = serve_cmd
+        .args(["--project", &project_s, "serve", "--host", "127.0.0.1", "--port", &port.to_string(), "--no-open"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn seda serve");
+    let mut ready = false;
+    for _ in 0..50 {
+        std::thread::sleep(Duration::from_millis(100));
+        if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            let (st, body) = http_request(port, "GET", "/api/health", None);
+            if st == 200 && body.contains("sEDA") {
+                ready = true;
+                break;
+            }
+        }
+    }
+    assert!(ready, "serve did not start");
+    let (st, state) = http_request(port, "GET", "/api/state", None);
+    assert_eq!(st, 200);
+    let sv: Value = serde_json::from_str(&state).expect("state json");
+    assert_eq!(sv["firmware"]["target"], "U2", "{state}");
+    assert_eq!(sv["firmware"]["signals"][0]["net"], "LED");
+    assert_eq!(sv["firmware_validation"]["ok"], true);
+    assert_eq!(sv["mcu_candidates"][0]["reference"], "U2");
+    assert!(sv["mcu_candidates"][0]["pins"].as_array().unwrap().iter().any(|p| p["number"] == "5" && p["net"] == "LED"));
+
+    // unsaved validate override: wrong net fails, valid override passes
+    let mut bad_doc = sv["firmware"].clone();
+    bad_doc["signals"][0]["net"] = serde_json::json!("WRONG");
+    let body = serde_json::json!({"cmd": "firmware_validate", "firmware": bad_doc}).to_string();
+    let (_, resp) = http_request(port, "POST", "/api/command", Some(&body));
+    let rv: Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(rv["ok"], true, "{resp}");
+    assert_eq!(rv["validation"]["ok"], false, "{resp}");
+    assert!(rv["validation"]["errors"].as_array().unwrap().iter().any(|e| e.as_str().unwrap().contains("net 'LED'")));
+    assert!(rv.get("saved").is_none(), "firmware_validate must not save: {resp}");
+
+    // simulation override via HTTP
+    let body = serde_json::json!({"cmd": "firmware_simulate", "steps": 5, "inputs": {"BTN": [0, 1, 1, 0, 1]}}).to_string();
+    let (_, resp) = http_request(port, "POST", "/api/command", Some(&body));
+    let rv: Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(rv["ok"], true, "{resp}");
+    let led: Vec<i64> = rv["result"]["steps"].as_array().unwrap().iter().map(|s| s["outputs"]["LED"].as_i64().unwrap()).collect();
+    assert_eq!(led, vec![0, 1, 1, 1, 0], "{resp}");
+    let body = serde_json::json!({"cmd": "firmware_simulate", "inputs": {"NOPE": [1]}}).to_string();
+    let (_, resp) = http_request(port, "POST", "/api/command", Some(&body));
+    let rv: Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(rv["ok"], false, "{resp}");
+    assert!(rv["error"].as_str().unwrap_or("").contains("not a defined signal"), "{resp}");
+
+    // generate via HTTP writes into <project>/firmware
+    let (_, resp) = http_request(port, "POST", "/api/command", Some(r#"{"cmd":"firmware_generate"}"#));
+    let rv: Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(rv["ok"], true, "{resp}");
+    let files = rv["result"]["files"].as_array().unwrap();
+    assert_eq!(files.len(), 2);
+    assert!(project.join("firmware").join("blinky_fw.ino").is_file());
+    assert!(project.join("firmware").join("pinmap.md").is_file());
+    assert!(rv["result"]["files"][0]["path"].as_str().unwrap().contains("blinky_fw.ino"));
+    assert!(rv.get("saved").is_none(), "firmware_generate must not save: {resp}");
+
+    // update_firmware saves a new document and returns its validation
+    let mut doc = sv["firmware"].clone();
+    doc["custom_code"] = serde_json::json!("// web custom");
+    doc["signals"].as_array_mut().unwrap().push(serde_json::json!({"name": "PWR", "pin": "8", "direction": "output"}));
+    let body = serde_json::json!({"cmd": "update_firmware", "firmware": doc}).to_string();
+    let (_, resp) = http_request(port, "POST", "/api/command", Some(&body));
+    let rv: Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(rv["ok"], true, "{resp}");
+    assert!(rv.get("saved").is_some(), "{resp}");
+    assert_eq!(rv["firmware_validation"]["ok"], false, "{resp}");
+    assert!(rv["firmware_validation"]["errors"].as_array().unwrap().iter().any(|e| e.as_str().unwrap().contains("power pin")));
+    // remove the bad signal again and verify valid saved state
+    let mut doc2 = doc.clone();
+    doc2["signals"].as_array_mut().unwrap().pop();
+    let body = serde_json::json!({"cmd": "update_firmware", "firmware": doc2}).to_string();
+    let (_, resp) = http_request(port, "POST", "/api/command", Some(&body));
+    let rv: Value = serde_json::from_str(&resp).unwrap();
+    assert_eq!(rv["firmware_validation"]["ok"], true, "{resp}");
+    let (_, state2) = http_request(port, "GET", "/api/state", None);
+    let sv2: Value = serde_json::from_str(&state2).unwrap();
+    assert_eq!(sv2["firmware_validation"]["ok"], true, "{state2}");
+    assert_eq!(sv2["firmware"]["custom_code"], "// web custom");
     let _ = child.kill();
     let _ = child.wait();
     let _ = std::fs::remove_dir_all(&dir);
