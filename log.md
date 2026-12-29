@@ -2187,3 +2187,66 @@
   --no-avoid-plane-voids`: `ok=true`, spcb exit 0, 13 tracks / 1 microvia, native DRC ok,
   saved `.seda.json` via `kind=micro, layers=[0,1]`, KiCad mirror `(via micro ... layers
   "F.Cu" "In1.Cu")`.
+
+
+## 2026-12-29 — Build 59 (v0.1.59): UI languages (한국어 / Español / English)
+
+- **Version:** `0.1.59` (build 59).
+- **Summary:**
+  - Web editor (`crates/seda-cli/assets/editor.html`) now has a runtime i18n layer: English
+    source strings are dictionary keys (`tr(text, vars)` with `{name}` interpolation); the
+    dictionary is embedded as a JSON `<script id="i18n-data">` block (552 Korean + 552 Spanish
+    entries and 32 ordered regex rules per language for composed dynamic messages), generated
+    by the new `scripts/build_i18n.py` from the authoring table `scripts/i18n_table.py` and
+    mirrored to `crates/seda-cli/assets/i18n.json`.
+  - Language selector in the top bar (한국어 / Español / English) switches the whole UI live
+    without reload (`setLanguage`), stores `seda.lang` in `localStorage`, updates `<html lang>`
+    and strips a `?lang=` URL override after a manual choice. Initial language: `?lang=ko|es|en`
+    URL parameter, else stored preference, else `navigator.language` (`ko*` -> ko, `es*` -> es,
+    anything else -> en).
+  - Translation coverage: top bar, rail tooltips, document tabs, HUD, tool options, inspector,
+    layers, library, rules/netclasses/waivers, DRC/ERC panel (check names and passing-detail
+    summaries; raw failure item text stays English from the engine), command palette (search
+    matches English and the active language), keyboard shortcuts dialog, AI panel (settings,
+    welcome, proposal buttons, status labels), status bar, toasts and confirm/prompt dialogs.
+    Mixed-markup static nodes use `data-i18n-html`; raw JSON/AI reply bodies use
+    `data-i18n-skip`. `localizeTree` tracks English sources per text node/attribute so the live
+    switch re-translates in place; `setStatus` accepts a resolver function so DRC/ERC result
+    status follows language changes.
+  - `seda-gui.exe` message boxes are localized from the Windows UI language
+    (`GetUserDefaultUILanguage`; Windows Korean / Spanish / English, English fallback);
+    `windows-sys` gains the `Win32_Globalization` feature.
+  - New `scripts/check_i18n.py`: validates embedded JSON == `assets/i18n.json`, ko/es key and
+    rule parity, non-empty values, every `data-i18n-html` key, static HTML coverage, and runs
+    `node --check` on the editor script. New Rust test
+    `editor_i18n_dictionary_covers_ko_es_en` in `crates/seda-cli/tests/cli_flow.rs`.
+  - `scripts/make_dist.ps1` RELEASE_NOTES mentions the three UI languages.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `crates/seda-cli/Cargo.toml`,
+  `crates/seda-cli/src/gui.rs`, `crates/seda-cli/assets/editor.html`,
+  `crates/seda-cli/assets/i18n.json` (new), `crates/seda-cli/tests/cli_flow.rs`,
+  `scripts/i18n_table.py` (new), `scripts/build_i18n.py` (new), `scripts/check_i18n.py` (new),
+  `scripts/make_dist.ps1`, `README.md`, `log.md`.
+- **Reason:** requested multi-language UI (Korean / Spanish / English) for the editor and the
+  native Windows shell.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 118 tests pass (32 test binaries; new i18n dictionary test).
+  - `python scripts/check_i18n.py`: keys ko=552 es=552, rules 32/32, embedded JSON matches
+    `i18n.json`, static HTML uncovered 0, `node --check` ok.
+  - Headless Chrome CDP (1440x900) against `seda serve` on a copy of `examples/blinky`:
+    `?lang=ko` renders Korean with 0 console errors; live `setLanguage('es')` / `('en')`
+    re-translate the full UI in place and update `<html lang>` + selector; reload without query
+    keeps the stored language; footprint inspector, layers, library, rules, DRC run, palette
+    (Korean query "저장" matches 1 command), shortcut dialog, AI settings and schematic tab were
+    screenshotted in ko/es/en and visually checked. Chrome `--lang=ko-KR` / `--lang=es-ES`
+    auto-detected ko / es, `--lang=fr-FR` fell back to en.
+  - Release: `cargo build --release` (seda.exe 11,714,560 bytes, seda-gui.exe 7,710,720 bytes,
+    both FileVersion 0.1.59); `dist/seda-0.1.59-win64.zip` (6,432,913 bytes), extracted zip 7/7
+    hashes match `SHA256SUMS.txt`; extracted `seda-gui.exe` under `PATH=System32` served the
+    demo (`/api/health` 0.1.59), created window `sEDA - demo`, exited 0 after auto-close, and a
+    `PrintWindow` capture shows the Korean UI auto-detected from the Windows UI language.
+- **Known limitations:** raw engine diagnostic item strings (DRC failure details, ERC violation
+  messages), AI replies, CLI/JSON output and docs stay English; quick-ask AI prompts are sent in
+  English; the GUI window title/brand are not translated; a new language requires adding a
+  column to `scripts/i18n_table.py`, extending the selector options and re-running
+  `scripts/build_i18n.py`. Native GUI message boxes were compile-verified only (WebView2 is
+  installed here, so the fallback path could not be triggered).

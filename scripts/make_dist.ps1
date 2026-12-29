@@ -76,6 +76,7 @@ routing bridge, embedded Web editor, MCP stdio server and AI assistant.
 - Commit: $commit
 - Native window app: seda-gui.exe ($guiSize bytes, SHA-256 $guiSha)
 - CLI executable: seda.exe ($size bytes, SHA-256 $sha)
+- Languages: editor UI in Korean, Spanish and English (select in the top bar; ?lang=ko|es|en URL override)
 - Platform: Windows x64, statically linked C runtime (no extra DLLs required)
 
 ## Quick start
