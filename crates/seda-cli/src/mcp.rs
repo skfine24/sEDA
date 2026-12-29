@@ -487,14 +487,27 @@ fn tools() -> Value {
             "description": "Route via sPCB-Routing: exports a clean work .kicad_pcb, runs `spcb plan` (or optimize), imports placement/route plans into the native board, saves and reports native DRC. Never modifies files outside the project.",
             "inputSchema": schema(json!({
                 "project": project,
+                "mode": {"type": "string", "enum": ["route", "optimize", "place", "joint", "incremental"], "description": "route = sPCB plan routing stage only (keep placement); optimize = multi-strategy routing (add place:true for a placement step first); place = plan --stage all; joint = placement candidates + routing + refinement; incremental = re-route nets/footprint nets"},
                 "optimize": {"type": "boolean"},
                 "place": {"type": "boolean"},
                 "seed": {"type": "integer"},
                 "grid": {"type": "number"},
+                "grids": {"type": "string", "description": "Comma list of grids swept by spcb optimize"},
+                "seeds": {"type": "string", "description": "Additional seeds tried by spcb optimize, e.g. \"2,3\""},
                 "passes": {"type": "integer"},
                 "attempts": {"type": "integer"},
                 "via_cost": {"type": "number"},
                 "via_costs": {"type": "string"},
+                "soft_penalty": {"type": "number"},
+                "neck_down_all": {"type": "boolean", "description": "Apply the neck-down width to every net from the start"},
+                "fine_retry": {"type": "boolean", "description": "Retry still-unrouted nets on a half-size grid around kept copper"},
+                "skip_zone_nets": {"type": "boolean", "description": "Leave nets with copper zones to the pour"},
+                "no_skip_existing": {"type": "boolean", "description": "Re-route nets that already have tracks/vias"},
+                "grid_offset_cells": {"type": "string", "description": "Grid lattice offset in grid-cell fractions, e.g. \"0.5,0\""},
+                "direction_penalty": {"type": "number", "description": "Extra cost for moves perpendicular to a layer's preferred direction"},
+                "pth_transitions": {"type": "boolean", "description": "Allow free layer changes inside own through-hole pads (experimental)"},
+                "include_nets": {"type": "string", "description": "Comma-separated nets/globs to (re-)route; other copper is preserved"},
+                "exclude_nets": {"type": "string", "description": "Comma-separated nets/globs to exclude from routing"},
                 "net_weights": {"type": "array", "items": {"type": "string"}},
                 "neck_down_width": {"type": "number"},
                 "auto_neck_down": {"type": "boolean"},
@@ -1362,10 +1375,37 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
         "seda_route" => {
             let p = project_path(args);
             let mut cli: Vec<String> = vec!["--project".into(), p.to_string_lossy().to_string(), "route".into()];
-            if bool_arg(args, "optimize").unwrap_or(false) { cli.push("--optimize".into()); }
-            if bool_arg(args, "place").unwrap_or(false) { cli.push("--place".into()); }
+            let mode = str_arg(args, "mode");
+            let mut add_opt = bool_arg(args, "optimize").unwrap_or(false);
+            let mut add_place = bool_arg(args, "place").unwrap_or(false);
+            let mut add_joint = bool_arg(args, "joint").unwrap_or(false);
+            let mut add_inc = bool_arg(args, "incremental").unwrap_or(false);
+            match mode.as_deref() {
+                None | Some("route") | Some("plan") => {}
+                Some("optimize") => { add_opt = true; }
+                Some("place") => { add_place = true; add_opt = false; }
+                Some("joint") => { add_joint = true; add_opt = false; }
+                Some("incremental") => { add_inc = true; add_opt = false; }
+                Some(other) => return Err(format!("unknown route mode '{other}' (route, optimize, place, joint, incremental)")),
+            }
+            if add_opt { cli.push("--optimize".into()); }
+            if add_place { cli.push("--place".into()); }
+            if add_joint { cli.push("--joint".into()); }
+            if add_inc { cli.push("--incremental".into()); }
             if let Some(v) = int_arg(args, "seed") { cli.extend(["--seed".into(), v.to_string()]); }
             if let Some(v) = num_arg(args, "grid") { cli.extend(["--grid".into(), v.to_string()]); }
+            if let Some(v) = str_arg(args, "grids") { cli.extend(["--grids".into(), v]); }
+            if let Some(v) = str_arg(args, "seeds") { cli.extend(["--seeds".into(), v]); }
+            if let Some(v) = num_arg(args, "soft_penalty") { cli.extend(["--soft-penalty".into(), v.to_string()]); }
+            if bool_arg(args, "neck_down_all").unwrap_or(false) { cli.push("--neck-down-all".into()); }
+            if bool_arg(args, "fine_retry").unwrap_or(false) { cli.push("--fine-retry".into()); }
+            if bool_arg(args, "skip_zone_nets").unwrap_or(false) { cli.push("--skip-zone-nets".into()); }
+            if bool_arg(args, "no_skip_existing").unwrap_or(false) { cli.push("--no-skip-existing".into()); }
+            if let Some(v) = str_arg(args, "grid_offset_cells") { cli.extend(["--grid-offset-cells".into(), v]); }
+            if let Some(v) = num_arg(args, "direction_penalty") { cli.extend(["--direction-penalty".into(), v.to_string()]); }
+            if bool_arg(args, "pth_transitions").unwrap_or(false) { cli.push("--pth-transitions".into()); }
+            if let Some(v) = str_arg(args, "include_nets") { cli.extend(["--include-nets".into(), v]); }
+            if let Some(v) = str_arg(args, "exclude_nets") { cli.extend(["--exclude-nets".into(), v]); }
             if let Some(v) = int_arg(args, "passes") { cli.extend(["--passes".into(), v.to_string()]); }
             if let Some(v) = int_arg(args, "attempts") { cli.extend(["--attempts".into(), v.to_string()]); }
             if let Some(v) = num_arg(args, "via_cost") { cli.extend(["--via-cost".into(), v.to_string()]); }
@@ -1389,11 +1429,9 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
             if let Some(v) = str_arg(args, "neck_caps") { cli.extend(["--neck-caps".into(), v]); }
             if let Some(v) = str_arg(args, "spcb") { cli.extend(["--spcb".into(), v]); }
             if bool_arg(args, "drc").unwrap_or(false) { cli.push("--drc".into()); }
-            if bool_arg(args, "joint").unwrap_or(false) { cli.push("--joint".into()); }
             if let Some(v) = int_arg(args, "place_candidates") { cli.extend(["--place-candidates".into(), v.to_string()]); }
             if let Some(v) = int_arg(args, "refine") { cli.extend(["--refine".into(), v.to_string()]); }
             if let Some(v) = int_arg(args, "place_iterations") { cli.extend(["--place-iterations".into(), v.to_string()]); }
-            if bool_arg(args, "incremental").unwrap_or(false) { cli.push("--incremental".into()); }
             if let Some(v) = str_arg(args, "nets") { cli.extend(["--nets".into(), v]); }
             if let Some(v) = str_arg(args, "footprint") { cli.extend(["--footprint".into(), v]); }
             let res = run_current_cli(&cli)?;

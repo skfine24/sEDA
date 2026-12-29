@@ -1164,6 +1164,9 @@ pub struct PlacementOptions {
     pub net_weights: BTreeMap<String, f64>,
 }
 
+/// Project-level sPCB routing defaults (used by CLI `route`, MCP `seda_route`, the Web
+/// routing dialog and incremental auto-route on footprint moves). CLI flags win over these
+/// values; boolean options are OR-combined with CLI flags.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct RoutingOptions {
     #[serde(default)]
@@ -1176,6 +1179,36 @@ pub struct RoutingOptions {
     pub via_cost: Option<f64>,
     #[serde(default)]
     pub soft_penalty: Option<f64>,
+    /// Default routing mode for the Web routing dialog: route | optimize | place | joint.
+    #[serde(default)]
+    pub strategy: Option<String>,
+    #[serde(default)]
+    pub seed: Option<u64>,
+    /// `spcb optimize --objective`: completion | width | vias.
+    #[serde(default)]
+    pub objective: Option<String>,
+    #[serde(default)]
+    pub auto_neck_down: bool,
+    #[serde(default)]
+    pub auto_neck_down_all: bool,
+    #[serde(default)]
+    pub fine_retry: bool,
+    #[serde(default)]
+    pub microvias: bool,
+    #[serde(default)]
+    pub microvia_diameter: Option<f64>,
+    #[serde(default)]
+    pub microvia_drill: Option<f64>,
+    #[serde(default)]
+    pub via_pairs: Option<String>,
+    #[serde(default)]
+    pub soft_pad_escape: bool,
+    #[serde(default)]
+    pub no_stitch_vias: bool,
+    #[serde(default)]
+    pub no_avoid_plane_voids: bool,
+    #[serde(default)]
+    pub skip_zone_nets: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1298,5 +1331,69 @@ impl Project {
 
     pub fn netclass_named(&self, name: &str) -> Option<&NetClass> {
         self.netclasses.iter().find(|c| c.name == name)
+    }
+}
+
+#[cfg(test)]
+mod routing_options_tests {
+    use super::RoutingOptions;
+
+    #[test]
+    fn routing_options_old_json_loads_with_defaults() {
+        let old = r#"{"grid_mm":0.25,"route_passes":12,"attempts":3,"via_cost":12.0,"soft_penalty":40.0}"#;
+        let r: RoutingOptions = serde_json::from_str(old).expect("old routing JSON");
+        assert_eq!(r.grid_mm, Some(0.25));
+        assert_eq!(r.route_passes, Some(12));
+        assert_eq!(r.attempts, Some(3));
+        assert_eq!(r.via_cost, Some(12.0));
+        assert_eq!(r.soft_penalty, Some(40.0));
+        assert_eq!(r.strategy, None);
+        assert_eq!(r.seed, None);
+        assert_eq!(r.objective, None);
+        assert!(!r.auto_neck_down && !r.auto_neck_down_all && !r.fine_retry);
+        assert!(!r.microvias && !r.soft_pad_escape && !r.no_stitch_vias && !r.no_avoid_plane_voids && !r.skip_zone_nets);
+        assert_eq!(r.microvia_diameter, None);
+        assert_eq!(r.microvia_drill, None);
+        assert_eq!(r.via_pairs, None);
+    }
+
+    #[test]
+    fn routing_options_extended_roundtrip() {
+        let r = RoutingOptions {
+            grid_mm: Some(0.2),
+            route_passes: Some(16),
+            attempts: Some(4),
+            via_cost: Some(10.0),
+            soft_penalty: Some(35.0),
+            strategy: Some("optimize".into()),
+            seed: Some(7),
+            objective: Some("vias".into()),
+            auto_neck_down: true,
+            auto_neck_down_all: true,
+            fine_retry: true,
+            microvias: true,
+            microvia_diameter: Some(0.3),
+            microvia_drill: Some(0.15),
+            via_pairs: Some("F.Cu:In1.Cu".into()),
+            soft_pad_escape: true,
+            no_stitch_vias: true,
+            no_avoid_plane_voids: true,
+            skip_zone_nets: true,
+        };
+        let text = serde_json::to_string(&r).unwrap();
+        let back: RoutingOptions = serde_json::from_str(&text).unwrap();
+        let again = serde_json::to_string(&back).unwrap();
+        assert_eq!(text, again);
+        assert_eq!(back.strategy.as_deref(), Some("optimize"));
+        assert_eq!(back.seed, Some(7));
+        assert_eq!(back.objective.as_deref(), Some("vias"));
+        assert!(back.microvias && back.skip_zone_nets && back.fine_retry);
+        assert_eq!(back.via_pairs.as_deref(), Some("F.Cu:In1.Cu"));
+    }
+
+    #[test]
+    fn routing_options_empty_json_defaults() {
+        let r: RoutingOptions = serde_json::from_str("{}").unwrap();
+        assert!(r.grid_mm.is_none() && r.strategy.is_none() && !r.microvias);
     }
 }

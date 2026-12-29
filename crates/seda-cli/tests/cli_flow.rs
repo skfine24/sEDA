@@ -3012,3 +3012,116 @@ fn editor_i18n_dictionary_covers_ko_es_en() {
     assert!(html.contains("new URLSearchParams(window.location.search || '').get('lang')"));
     assert!(html.contains("function localizeTree("));
 }
+
+
+#[test]
+fn serve_update_routing_options_and_route_mode_validation() {
+    let dir = temp_dir("routing");
+    let project = dir.join("p");
+    let project_s = project.to_string_lossy().to_string();
+    let (code, _, err) = run(None, &["new", &project_s, "--name", "rt", "--layers", "4"]);
+    assert_eq!(code, 0, "{err}");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let mut serve_cmd = Command::new(BIN);
+    strip_ai_env(&mut serve_cmd);
+    let mut child = serve_cmd
+        .args(["--project", &project_s, "serve", "--host", "127.0.0.1", "--port", &port.to_string(), "--no-open"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn seda serve");
+    let mut ready = false;
+    for _ in 0..50 {
+        std::thread::sleep(Duration::from_millis(100));
+        if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            let (st, body) = http_request(port, "GET", "/api/health", None);
+            if st == 200 && body.contains("sEDA") {
+                ready = true;
+                break;
+            }
+        }
+    }
+    assert!(ready, "serve did not start on port {port}");
+    // 1) update_routing persists validated project defaults
+    let patch = serde_json::json!({
+        "cmd": "update_routing",
+        "strategy": "optimize",
+        "grid_mm": 0.2,
+        "route_passes": 16,
+        "attempts": 4,
+        "seed": 7,
+        "objective": "vias",
+        "via_cost": 10.0,
+        "soft_penalty": 35.0,
+        "auto_neck_down": true,
+        "auto_neck_down_all": true,
+        "fine_retry": true,
+        "microvias": true,
+        "microvia_diameter": 0.3,
+        "microvia_drill": 0.15,
+        "via_pairs": "F.Cu:In1.Cu, B.Cu:In2.Cu",
+        "soft_pad_escape": true,
+        "no_stitch_vias": true,
+        "no_avoid_plane_voids": true,
+        "skip_zone_nets": true
+    });
+    let (st, body) = http_request(port, "POST", "/api/command", Some(&patch.to_string()));
+    let v: Value = serde_json::from_str(&body).expect("update_routing json");
+    assert_eq!(st, 200, "{body}");
+    assert_eq!(v["ok"], true, "{body}");
+    assert!(v.get("saved").is_some(), "update_routing must save: {body}");
+    assert_eq!(v["routing"]["grid_mm"], 0.2);
+    assert_eq!(v["routing"]["route_passes"], 16);
+    assert_eq!(v["routing"]["attempts"], 4);
+    assert_eq!(v["routing"]["seed"], 7);
+    assert_eq!(v["routing"]["strategy"], "optimize");
+    assert_eq!(v["routing"]["objective"], "vias");
+    assert_eq!(v["routing"]["microvias"], true);
+    assert_eq!(v["routing"]["fine_retry"], true);
+    assert_eq!(v["routing"]["skip_zone_nets"], true);
+    assert_eq!(v["routing"]["via_pairs"], "F.Cu:In1.Cu, B.Cu:In2.Cu");
+    // 2) state exposes routing defaults and they are persisted in the native project
+    let (st, state) = http_request(port, "GET", "/api/state", None);
+    let sv: Value = serde_json::from_str(&state).expect("state json");
+    assert_eq!(st, 200);
+    assert_eq!(sv["routing"]["strategy"], "optimize", "{state}");
+    assert_eq!(sv["routing"]["microvias"], true);
+    let native = std::fs::read_to_string(project.join("rt.seda.json")).expect("native project");
+    let nv: Value = serde_json::from_str(&native).expect("native json");
+    assert_eq!(nv["routing"]["strategy"], "optimize");
+    assert_eq!(nv["routing"]["microvia_diameter"], 0.3);
+    assert_eq!(nv["routing"]["auto_neck_down_all"], true);
+    // 3) null clears optional values, omitted keys are preserved
+    let clear = serde_json::json!({"cmd": "update_routing", "grid_mm": null, "objective": "", "microvias": false});
+    let (_, body) = http_request(port, "POST", "/api/command", Some(&clear.to_string()));
+    let cv: Value = serde_json::from_str(&body).expect("clear json");
+    assert_eq!(cv["ok"], true, "{body}");
+    assert!(cv["routing"]["grid_mm"].is_null(), "{body}");
+    assert!(cv["routing"]["objective"].is_null(), "{body}");
+    assert_eq!(cv["routing"]["microvias"], false);
+    assert_eq!(cv["routing"]["attempts"], 4);
+    // 4) validation errors
+    let (_, body) = http_request(port, "POST", "/api/command", Some(r#"{"cmd":"update_routing","grid_mm":0}"#));
+    let bv: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(bv["ok"], false, "{body}");
+    assert!(bv["error"].as_str().unwrap_or("").contains("grid_mm"), "{body}");
+    let (_, body) = http_request(
+        port,
+        "POST",
+        "/api/command",
+        Some(r#"{"cmd":"update_routing","microvia_diameter":0.2,"microvia_drill":0.25}"#),
+    );
+    let bv: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(bv["ok"], false, "{body}");
+    assert!(bv["error"].as_str().unwrap_or("").contains("microvia_drill"), "{body}");
+    // 5) route command rejects unknown modes before launching sPCB
+    let (_, body) = http_request(port, "POST", "/api/command", Some(r#"{"cmd":"route","mode":"turbo"}"#));
+    let bv: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(bv["ok"], false, "{body}");
+    assert!(bv["error"].as_str().unwrap_or("").contains("unknown route mode"), "{body}");
+    let _ = child.kill();
+    let _ = child.wait();
+    let _ = std::fs::remove_dir_all(&dir);
+}

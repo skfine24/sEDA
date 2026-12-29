@@ -51,6 +51,8 @@ pub struct JointConfig {
     pub soft_pad_escape: bool,
     pub no_stitch_vias: bool,
     pub no_avoid_plane_voids: bool,
+    pub skip_zone_nets: bool,
+    pub objective: String,
 }
 
 fn round3(v: f64) -> f64 {
@@ -164,6 +166,9 @@ pub fn run_joint(
         if !cfg.fixed.is_empty() {
             pargs.extend(["--fixed".into(), cfg.fixed.join(",")]);
         }
+        if !cfg.plane_layers.is_empty() {
+            pargs.extend(["--plane-layers".into(), cfg.plane_layers.join(",")]);
+        }
         let (pexit, perr, psum) = run_spcb(&cfg.spcb, &pargs)?;
         if !place_plan.is_file() {
             candidate_reports.push(json!({
@@ -186,9 +191,14 @@ pub fn run_joint(
             route_dir.to_string_lossy().to_string(),
             "--seed".into(),
             (cfg.seed + idx as u64).to_string(),
+            "--objective".into(),
+            if cfg.objective.trim().is_empty() { "completion".into() } else { cfg.objective.clone() },
             "--requirements".into(),
             req_path,
         ];
+        if cfg.skip_zone_nets {
+            rargs.push("--skip-zone-nets".into());
+        }
         if let Some(g) = cfg.grid {
             rargs.extend(["--grid".into(), g.to_string()]);
         }
@@ -411,9 +421,22 @@ pub fn run_joint(
                 if let Some(v) = cfg.via_cost {
                     args.extend(["--via-cost".into(), v.to_string()]);
                 }
+                if let Some(sp) = cfg.soft_penalty {
+                    args.extend(["--soft-penalty".into(), sp.to_string()]);
+                }
+                if cfg.auto_neck_down {
+                    args.push("--rescue".into());
+                }
                 if cfg.auto_neck_down_all {
                     args.push("--auto-neck-down-all".into());
                 }
+                if cfg.skip_zone_nets {
+                    args.push("--skip-zone-nets".into());
+                }
+                args.extend([
+                    "--objective".into(),
+                    if cfg.objective.trim().is_empty() { "completion".into() } else { cfg.objective.clone() },
+                ]);
                 if cfg.microvias {
                     args.push("--microvias".into());
                 }

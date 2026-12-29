@@ -2251,3 +2251,66 @@
   column to `scripts/i18n_table.py`, extending the selector options and re-running
   `scripts/build_i18n.py`. Native GUI message boxes were compile-verified only (WebView2 is
   installed here, so the fallback path could not be triggered).
+
+
+## 2026-12-29 — Build 60 (v0.1.60): sPCB-first routing workflow (project defaults, routing dialog, summaries)
+
+- **Version:** `0.1.60` (build 60).
+- **Summary:**
+  - `seda-core`: `RoutingOptions` extended (serde-defaulted, backwards compatible) with
+    `strategy`, `seed`, `objective`, `auto_neck_down`, `auto_neck_down_all`, `fine_retry`,
+    `microvias`, `microvia_diameter`, `microvia_drill`, `via_pairs`, `soft_pad_escape`,
+    `no_stitch_vias`, `no_avoid_plane_voids`, `skip_zone_nets` + serde unit tests.
+  - `seda-cli`: new `route_opts` module resolves effective routing options (CLI override >
+    project `routing` > placement-skill fallbacks; booleans OR-combined) and emits `spcb plan`
+    / `spcb optimize` flag sets; `RouteArgs` gains `--fine-retry`, `--neck-down-all`
+    (requires `--neck-down-width`), `--skip-zone-nets`, `--no-skip-existing`, `--grids`,
+    `--seeds`, `--grid-offset-cells`, `--direction-penalty`, `--pth-transitions`,
+    `--include-nets`, `--exclude-nets`, `--soft-penalty`; `--objective` is optional.
+    `joint`/`incremental` configs gain `objective`/`skip_zone_nets` (+ `rescue` for
+    incremental; joint refinement also forwards `--soft-penalty`, `--rescue`, objective;
+    joint placement passes plane layers). All route modes emit a normalized `summary` object.
+  - `seda serve`: `/api/state` exposes `routing`; `route` command accepts `mode`
+    (`route|optimize|place|joint|incremental`, legacy boolean mapping kept) plus all
+    `seda route` options via `route_cli_args`; new `update_routing` command validates and
+    saves project routing defaults (`apply_routing_patch`); `incremental_config_for` honours
+    project routing defaults (and request overrides) for auto-route on moves/previews.
+  - MCP `seda_route`: new schema fields `mode`, `soft_penalty`, `neck_down_all`, `fine_retry`,
+    `skip_zone_nets`, `no_skip_existing`, `grids`, `seeds`, `grid_offset_cells`,
+    `direction_penalty`, `pth_transitions`, `include_nets`, `exclude_nets`.
+  - Web editor: Route button opens a translated sPCB routing dialog (mode selector with
+    incremental nets/footprint fields, grid/passes/attempts/seed/via cost/soft penalty/
+    objective/microvia diameter+drill/via pairs, checkboxes for auto neck-down, auto
+    neck-down all, fine retry, microvias, soft pad escape, no stitch vias, no avoid plane
+    voids, skip zone nets, optional kicad-cli DRC, remember-as-defaults) prefilled from
+    `state.routing`; result dialog shows mode/tracks/vias/length/unrouted/native DRC/elapsed;
+    palette entries `Route board with sPCB...` and `Route board (saved settings)`;
+    i18n dictionary grows to 607 keys per language.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `crates/seda-core/src/model.rs`,
+  `crates/seda-cli/src/route_opts.rs` (new), `crates/seda-cli/src/lib.rs`,
+  `crates/seda-cli/src/joint.rs`, `crates/seda-cli/src/incremental.rs`,
+  `crates/seda-cli/src/serve.rs`, `crates/seda-cli/src/mcp.rs`,
+  `crates/seda-cli/assets/editor.html`, `crates/seda-cli/assets/i18n.json`,
+  `crates/seda-cli/tests/cli_flow.rs`, `scripts/i18n_table.py`, `README.md`, `log.md`.
+- **Reason:** make sPCB the primary, configurable routing engine across Web/CLI/MCP with
+  project-persisted routing defaults, a full option surface for the sPCB-Routing engine and
+  visible routing results in the editor.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 131 tests pass (32 test binaries; new model/route_opts/
+    serve routing tests + `serve_update_routing_options_and_route_mode_validation`).
+  - `python scripts/check_i18n.py`: ko=607/es=607 keys, 32/32 rules, static uncovered 0,
+    `node --check` ok.
+  - Real sPCB E2E on `examples/blinky` via `seda serve` HTTP: project defaults applied
+    (`plan --stage route --auto-neck-down --skip-zone-nets`, `optimize --objective vias
+    --rescue --skip-zone-nets`), all 7 mode combinations succeeded with summaries; CLI flag
+    runs (plan flags with neck-down width, optimize `--grids/--seeds/--objective width`)
+    succeeded; `--neck-down-all` without width errors clearly.
+  - Headless Chrome CDP (ko/es): translated routing dialog prefilled from saved defaults,
+    incremental toggle, run (0.5 s, 13 tracks/1 via/68.2 mm/0 unrouted/DRC passed), result
+    dialog, reopen prefilled, Spanish dialog/result, 0 console errors; screenshots checked.
+  - Release `cargo build --release` + `scripts/make_dist.ps1 -SkipBuild` ->
+    `dist/seda-0.1.60-win64.zip`; extracted zip 7/7 hashes match; packaged `seda-gui.exe` under
+    `PATH=System32` serves demo `0.1.60`, window `sEDA - demo`, exits 0 after auto-close.
+- **Known limitations:** routing needs the external `spcb` executable; boolean project routing
+  defaults are OR-combined with CLI flags (disable via dialog/update_routing);
+  `--neck-down-all` requires `--neck-down-width`; joint summary reports unrouted count only.

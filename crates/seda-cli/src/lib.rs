@@ -12,6 +12,7 @@ mod mcp;
 mod netclass;
 mod ops;
 pub mod project;
+mod route_opts;
 mod route_req;
 pub mod serve;
 mod sourcing;
@@ -634,6 +635,10 @@ struct RouteArgs {
     seed: Option<u64>,
     #[arg(long)]
     grid: Option<f64>,
+    #[arg(long, help = "Comma list of grids for spcb optimize (overrides --grid)")]
+    grids: Option<String>,
+    #[arg(long, help = "Additional seeds to try in spcb optimize, e.g. \"2,3\"")]
+    seeds: Option<String>,
     #[arg(long)]
     passes: Option<usize>,
     #[arg(long)]
@@ -642,6 +647,8 @@ struct RouteArgs {
     via_cost: Option<f64>,
     #[arg(long)]
     via_costs: Option<String>,
+    #[arg(long)]
+    soft_penalty: Option<f64>,
     /// Per-net placement/routing weight, repeatable: `--net-weight RF=4.0`.
     #[arg(long = "net-weight", value_name = "NET=WEIGHT")]
     net_weights: Vec<String>,
@@ -652,6 +659,34 @@ struct RouteArgs {
     /// Retry remaining unrouted nets with a full-board global neck-down width cap.
     #[arg(long)]
     auto_neck_down_all: bool,
+    /// Apply the neck-down width to every net from the start (plan stage).
+    #[arg(long)]
+    neck_down_all: bool,
+    /// After routing, retry still-unrouted nets on a half-size grid around kept copper.
+    #[arg(long)]
+    fine_retry: bool,
+    /// Leave nets with copper zones to the pour instead of routing them as tracks.
+    #[arg(long)]
+    skip_zone_nets: bool,
+    /// Re-route nets that already have tracks/vias instead of skipping them.
+    #[arg(long)]
+    no_skip_existing: bool,
+    /// Grid lattice offset in grid-cell fractions, e.g. "0.5,0" (plan stage).
+    #[arg(long)]
+    grid_offset_cells: Option<String>,
+    /// Extra cost factor for moves perpendicular to a layer's preferred direction (plan stage).
+    #[arg(long)]
+    direction_penalty: Option<f64>,
+    /// Allow free layer changes inside own through-hole pads (plan stage, experimental).
+    #[arg(long)]
+    pth_transitions: bool,
+    /// Incremental routing/optimization: comma-separated nets or globs to (re-)route
+    /// (matching existing copper is replaced, other nets are preserved).
+    #[arg(long)]
+    include_nets: Option<String>,
+    /// Comma-separated nets or globs to exclude from routing.
+    #[arg(long)]
+    exclude_nets: Option<String>,
     /// Allow adjacent-layer microvia transitions (laser microvias).
     #[arg(long)]
     microvias: bool,
@@ -673,8 +708,8 @@ struct RouteArgs {
     /// Do not keep impedance/diff-pair tracks off uncovered reference-plane voids.
     #[arg(long)]
     no_avoid_plane_voids: bool,
-    #[arg(long, default_value = "completion")]
-    objective: String,
+    #[arg(long)]
+    objective: Option<String>,
     #[arg(long)]
     neck_caps: Option<String>,
     /// Explicit path to the spcb executable (default: SPCB_BIN / PATH / sibling workspace).
@@ -2564,15 +2599,54 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         net_weights.insert(k.clone(), *v);
     }
 
-    let grid = args.grid.or(ctx.project.routing.grid_mm).or(merged.grid_mm);
-    let passes = args.passes.or(ctx.project.routing.route_passes).or(merged.route_passes);
-    let attempts = args.attempts.or(ctx.project.routing.attempts);
-    let via_cost = args
-        .via_cost
-        .or(ctx.project.routing.via_cost)
-        .or(merged.via_cost);
-    let soft_penalty = ctx.project.routing.soft_penalty;
-    let seed = args.seed.unwrap_or(1);
+    let cli_overrides = route_opts::CliRouteOverrides {
+        grid: args.grid,
+        passes: args.passes,
+        attempts: args.attempts,
+        via_cost: args.via_cost,
+        via_costs: args.via_costs.clone(),
+        soft_penalty: args.soft_penalty,
+        seed: args.seed,
+        objective: args.objective.clone(),
+        auto_neck_down: args.auto_neck_down,
+        auto_neck_down_all: args.auto_neck_down_all,
+        fine_retry: args.fine_retry,
+        microvias: args.microvias,
+        microvia_diameter: args.microvia_diameter,
+        microvia_drill: args.microvia_drill,
+        via_pairs: args.via_pairs.clone(),
+        soft_pad_escape: args.soft_pad_escape,
+        no_stitch_vias: args.no_stitch_vias,
+        no_avoid_plane_voids: args.no_avoid_plane_voids,
+        skip_zone_nets: args.skip_zone_nets,
+        no_skip_existing: args.no_skip_existing,
+        grids: args.grids.clone(),
+        seeds: args.seeds.clone(),
+        grid_offset_cells: args.grid_offset_cells.clone(),
+        direction_penalty: args.direction_penalty,
+        pth_transitions: args.pth_transitions,
+        neck_down_width: args.neck_down_width,
+        neck_down_all: args.neck_down_all,
+        neck_caps: args.neck_caps.clone(),
+        include_nets: args.include_nets.clone(),
+        exclude_nets: args.exclude_nets.clone(),
+    };
+    let eff = route_opts::EffectiveRoute::resolve(
+        &ctx.project.routing,
+        &cli_overrides,
+        merged.grid_mm,
+        merged.route_passes,
+        merged.via_cost,
+    );
+    let grid = eff.grid;
+    let passes = eff.passes;
+    let attempts = eff.attempts;
+    let via_cost = eff.via_cost;
+    let soft_penalty = eff.soft_penalty;
+    let seed = eff.seed;
+    if eff.neck_down_all && eff.neck_down_width.is_none() {
+        return Err("--neck-down-all requires --neck-down-width W".into());
+    }
 
     // Unified placement + routing (`--joint`): placement candidates scored by actual routing,
     // then routing-driven incremental refinement of movable footprints.
@@ -2594,15 +2668,17 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
             net_weights: net_weights.clone(),
             fixed: merged.fixed.clone(),
             plane_layers: merged.plane_layers.clone(),
-            auto_neck_down: args.auto_neck_down,
-            auto_neck_down_all: args.auto_neck_down_all,
-            microvias: args.microvias,
-            microvia_diameter: args.microvia_diameter,
-            microvia_drill: args.microvia_drill,
-            via_pairs: args.via_pairs.clone(),
-            soft_pad_escape: args.soft_pad_escape,
-            no_stitch_vias: args.no_stitch_vias,
-            no_avoid_plane_voids: args.no_avoid_plane_voids,
+            auto_neck_down: eff.auto_neck_down,
+            auto_neck_down_all: eff.auto_neck_down_all,
+            microvias: eff.microvias,
+            microvia_diameter: eff.microvia_diameter,
+            microvia_drill: eff.microvia_drill,
+            via_pairs: eff.via_pairs.clone(),
+            soft_pad_escape: eff.soft_pad_escape,
+            no_stitch_vias: eff.no_stitch_vias,
+            no_avoid_plane_voids: eff.no_avoid_plane_voids,
+            skip_zone_nets: eff.skip_zone_nets,
+            objective: eff.objective.clone(),
         };
         let (mut report, joint_ok) = joint::run_joint(&mut ctx, &library, &cfg)?;
         let mut ok = joint_ok;
@@ -2624,9 +2700,29 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
                 kicad_drc = json!({"skipped": "kicad-cli not found"});
             }
         }
+        let final_metrics = report
+            .get("final")
+            .and_then(|f| f.get("metrics"))
+            .cloned()
+            .unwrap_or(Value::Null);
+        let best_candidate = report
+            .get("placement")
+            .and_then(|p| p.get("best_candidate"))
+            .cloned()
+            .unwrap_or(Value::Null);
+        let joint_summary = json!({
+            "mode": "joint",
+            "tracks": final_metrics.get("tracks").cloned().unwrap_or(json!(0)),
+            "vias": final_metrics.get("vias").cloned().unwrap_or(json!(0)),
+            "length_mm": final_metrics.get("length_mm").cloned().unwrap_or(json!(0.0)),
+            "unrouted_count": final_metrics.get("unrouted").cloned().unwrap_or(json!(0)),
+            "unrouted_nets": [],
+            "best": best_candidate,
+        });
         if let Some(o) = report.as_object_mut() {
             o.insert("ok".into(), json!(ok));
             o.insert("kicad_drc".into(), kicad_drc);
+            o.insert("summary".into(), joint_summary);
         }
         print_json(&report)?;
         return Ok(if ok { 0 } else { 2 });
@@ -2660,14 +2756,17 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
             via_cost,
             soft_penalty,
             plane_layers: merged.plane_layers.clone(),
-            auto_neck_down_all: args.auto_neck_down_all,
-            microvias: args.microvias,
-            microvia_diameter: args.microvia_diameter,
-            microvia_drill: args.microvia_drill,
-            via_pairs: args.via_pairs.clone(),
-            soft_pad_escape: args.soft_pad_escape,
-            no_stitch_vias: args.no_stitch_vias,
-            no_avoid_plane_voids: args.no_avoid_plane_voids,
+            objective: Some(eff.objective.clone()),
+            rescue: eff.auto_neck_down,
+            skip_zone_nets: eff.skip_zone_nets,
+            auto_neck_down_all: eff.auto_neck_down_all,
+            microvias: eff.microvias,
+            microvia_diameter: eff.microvia_diameter,
+            microvia_drill: eff.microvia_drill,
+            via_pairs: eff.via_pairs.clone(),
+            soft_pad_escape: eff.soft_pad_escape,
+            no_stitch_vias: eff.no_stitch_vias,
+            no_avoid_plane_voids: eff.no_avoid_plane_voids,
         };
         let mut report =
             incremental::run_incremental_route(&mut ctx.project, &library, &cfg, &nets)?;
@@ -2693,12 +2792,27 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
                 kicad_drc = json!({"skipped": "kicad-cli not found"});
             }
         }
+        let inc_unrouted = report
+            .get("imported")
+            .and_then(|i| i.get("unrouted"))
+            .cloned()
+            .unwrap_or(json!([]));
+        let inc_summary = json!({
+            "mode": "incremental",
+            "tracks": report.get("tracks").cloned().unwrap_or(json!(0)),
+            "vias": report.get("vias").cloned().unwrap_or(json!(0)),
+            "length_mm": report.get("length_mm").cloned().unwrap_or(json!(0.0)),
+            "unrouted_count": report.get("unrouted").cloned().unwrap_or(json!(0)),
+            "unrouted_nets": inc_unrouted,
+            "nets": report.get("nets").cloned().unwrap_or(json!([])),
+        });
         if let Some(o) = report.as_object_mut() {
             o.insert("ok".into(), json!(ok));
             o.insert("mode".into(), json!("incremental"));
             o.insert("drc".into(), json!({"ok": drc.ok, "errors": drc.errors, "warnings": drc.warnings}));
             o.insert("kicad_drc".into(), kicad_drc);
             o.insert("save".into(), json!(save));
+            o.insert("summary".into(), inc_summary);
         }
         print_json(&report)?;
         return Ok(if ok { 0 } else { 2 });
@@ -2776,7 +2890,7 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         spcb_args.push(work_pcb.to_string_lossy().to_string());
         spcb_args.extend(["--out-dir".into(), plans_dir.to_string_lossy().to_string()]);
         spcb_args.extend(["--seed".into(), seed.to_string()]);
-        spcb_args.extend(["--objective".into(), args.objective.clone()]);
+        spcb_args.extend(["--objective".into(), eff.objective.clone()]);
         if let Some(g) = grid {
             spcb_args.extend(["--grid".into(), g.to_string()]);
         }
@@ -2786,20 +2900,18 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         if let Some(a) = attempts {
             spcb_args.extend(["--attempts".into(), a.to_string()]);
         }
-        if let Some(nc) = &args.neck_caps {
+        if let Some(nc) = &eff.neck_caps {
             spcb_args.extend(["--neck-caps".into(), nc.clone()]);
         }
         if let Some(sp) = soft_penalty {
             spcb_args.extend(["--soft-penalty".into(), sp.to_string()]);
         }
-        if let Some(vcs) = &args.via_costs {
+        if let Some(vcs) = &eff.via_costs {
             spcb_args.extend(["--via-costs".into(), vcs.clone()]);
         } else if let Some(vc) = via_cost {
             spcb_args.extend(["--via-cost".into(), vc.to_string()]);
         }
-        if args.auto_neck_down {
-            spcb_args.push("--rescue".into());
-        }
+        eff.push_optimize_flags(&mut spcb_args);
     } else {
         spcb_args.push("plan".into());
         spcb_args.push(work_pcb.to_string_lossy().to_string());
@@ -2821,36 +2933,7 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         if let Some(sp) = soft_penalty {
             spcb_args.extend(["--soft-penalty".into(), sp.to_string()]);
         }
-        if let Some(nw) = args.neck_down_width {
-            spcb_args.extend(["--neck-down-width".into(), nw.to_string()]);
-        }
-        if args.auto_neck_down {
-            spcb_args.push("--auto-neck-down".into());
-        }
-    }
-    if args.auto_neck_down_all {
-        spcb_args.push("--auto-neck-down-all".into());
-    }
-    if args.microvias {
-        spcb_args.push("--microvias".into());
-    }
-    if let Some(d) = args.microvia_diameter {
-        spcb_args.extend(["--microvia-diameter".into(), d.to_string()]);
-    }
-    if let Some(d) = args.microvia_drill {
-        spcb_args.extend(["--microvia-drill".into(), d.to_string()]);
-    }
-    if let Some(p) = &args.via_pairs {
-        spcb_args.extend(["--via-pairs".into(), p.clone()]);
-    }
-    if args.soft_pad_escape {
-        spcb_args.push("--soft-pad-escape".into());
-    }
-    if args.no_stitch_vias {
-        spcb_args.push("--no-stitch-vias".into());
-    }
-    if args.no_avoid_plane_voids {
-        spcb_args.push("--no-avoid-plane-voids".into());
+        eff.push_plan_flags(&mut spcb_args);
     }
     if !merged.fixed.is_empty() {
         spcb_args.extend(["--fixed".into(), merged.fixed.join(",")]);
@@ -2947,9 +3030,33 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         .map(|v| v.get("placement_plan").and_then(|x| x.as_str()).is_some())
         .unwrap_or(true);
     let ok = spcb_exit == 0 && route_ok && unrouted_empty && native_ok && kicad_ok && placement_ok;
+    let plan_metrics = if route_path.is_file() {
+        incremental::read_plan_metrics(&route_path).ok()
+    } else {
+        None
+    };
+    let unrouted_nets: Vec<String> = import_report
+        .as_ref()
+        .map(|r| r.unrouted.clone())
+        .unwrap_or_default();
+    let best_name = spcb_summary
+        .as_ref()
+        .and_then(|s| s.get("best"))
+        .cloned()
+        .unwrap_or(Value::Null);
+    let summary = json!({
+        "mode": mode,
+        "tracks": plan_metrics.as_ref().map(|m| m.tracks).unwrap_or(0),
+        "vias": plan_metrics.as_ref().map(|m| m.vias).unwrap_or(0),
+        "length_mm": plan_metrics.as_ref().map(|m| (m.length_mm * 1000.0).round() / 1000.0).unwrap_or(0.0),
+        "unrouted_count": plan_metrics.as_ref().map(|m| m.unrouted).unwrap_or(unrouted_nets.len()),
+        "unrouted_nets": unrouted_nets,
+        "best": best_name,
+    });
     let report = json!({
         "ok": ok,
         "mode": mode,
+        "summary": summary,
         "spcb": spcb,
         "spcb_args": spcb_args,
         "spcb_exit_code": spcb_exit,

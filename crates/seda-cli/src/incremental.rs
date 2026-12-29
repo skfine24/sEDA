@@ -33,6 +33,9 @@ pub struct IncrementalConfig {
     pub soft_pad_escape: bool,
     pub no_stitch_vias: bool,
     pub no_avoid_plane_voids: bool,
+    pub objective: Option<String>,
+    pub rescue: bool,
+    pub skip_zone_nets: bool,
 }
 
 /// All non-empty net names on a footprint's pads (schematic netlist + imported pad nets).
@@ -149,6 +152,17 @@ pub fn run_incremental_route(
     }
     if !cfg.plane_layers.is_empty() {
         args.extend(["--plane-layers".into(), cfg.plane_layers.join(",")]);
+    }
+    if let Some(ob) = &cfg.objective {
+        if !ob.trim().is_empty() {
+            args.extend(["--objective".into(), ob.clone()]);
+        }
+    }
+    if cfg.rescue {
+        args.push("--rescue".into());
+    }
+    if cfg.skip_zone_nets {
+        args.push("--skip-zone-nets".into());
     }
     if cfg.auto_neck_down_all {
         args.push("--auto-neck-down-all".into());

@@ -30,6 +30,7 @@ fn load_state(project_dir: &Path) -> Result<Value, String> {
         "native_file": ctx.native_path,
         "schematic": schematic,
         "board": board,
+        "routing": ctx.project.routing,
         "applied_skills": ctx.project.applied_skills,
         "drc_waivers": ctx.project.drc_waivers,
         "history": {"undo": undo, "redo": redo},
@@ -77,53 +78,199 @@ pub(crate) fn points_from_json(v: &Value) -> Result<Vec<seda_core::Point2>, Stri
     Ok(out)
 }
 
+fn req_bool_or(req: &Value, key: &str, default: bool) -> bool {
+    req.get(key).and_then(|v| v.as_bool()).unwrap_or(default)
+}
+
+fn req_usize_or(req: &Value, key: &str, default: Option<usize>) -> Option<usize> {
+    req.get(key)
+        .and_then(|v| v.as_u64())
+        .map(|v| v as usize)
+        .or(default)
+}
+
+fn req_f64_or(req: &Value, key: &str, default: Option<f64>) -> Option<f64> {
+    req.get(key).and_then(|v| v.as_f64()).or(default)
+}
+
+fn req_string_or(req: &Value, key: &str, default: Option<String>) -> Option<String> {
+    req.get(key)
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or(default)
+}
+
 fn incremental_config_for(ctx: &ProjectCtx, req: &Value) -> Option<crate::incremental::IncrementalConfig> {
     let spcb = crate::find_spcb(None)?;
     let stem = crate::project::safe_stem(&ctx.project.name);
+    let r = &ctx.project.routing;
     Some(crate::incremental::IncrementalConfig {
         spcb,
         work_dir: ctx.dir.join("out").join("spcb-work"),
         plans_dir: ctx.dir.join("out").join("plans"),
         stem,
-        grid: req
-            .get("grid")
-            .and_then(|v| v.as_f64())
-            .or(ctx.project.routing.grid_mm)
-            .or(Some(0.25)),
-        passes: req.get("passes").and_then(|v| v.as_u64()).map(|v| v as usize).or(ctx.project.routing.route_passes),
-        attempts: req.get("attempts").and_then(|v| v.as_u64()).map(|v| v as usize).or(ctx.project.routing.attempts),
-        via_cost: ctx.project.routing.via_cost,
-        soft_penalty: ctx.project.routing.soft_penalty,
+        grid: req_f64_or(req, "grid", r.grid_mm).or(Some(0.25)),
+        passes: req_usize_or(req, "passes", r.route_passes),
+        attempts: req_usize_or(req, "attempts", r.attempts),
+        via_cost: r.via_cost,
+        soft_penalty: r.soft_penalty,
         plane_layers: Vec::new(),
-        auto_neck_down_all: false,
-        microvias: false,
-        microvia_diameter: None,
-        microvia_drill: None,
-        via_pairs: None,
-        soft_pad_escape: false,
-        no_stitch_vias: false,
-        no_avoid_plane_voids: false,
+        objective: req_string_or(req, "objective", r.objective.clone()),
+        rescue: req_bool_or(req, "auto_neck_down", r.auto_neck_down),
+        skip_zone_nets: req_bool_or(req, "skip_zone_nets", r.skip_zone_nets),
+        auto_neck_down_all: req_bool_or(req, "auto_neck_down_all", r.auto_neck_down_all),
+        microvias: req_bool_or(req, "microvias", r.microvias),
+        microvia_diameter: r.microvia_diameter,
+        microvia_drill: r.microvia_drill,
+        via_pairs: req_string_or(req, "via_pairs", r.via_pairs.clone()),
+        soft_pad_escape: req_bool_or(req, "soft_pad_escape", r.soft_pad_escape),
+        no_stitch_vias: req_bool_or(req, "no_stitch_vias", r.no_stitch_vias),
+        no_avoid_plane_voids: req_bool_or(req, "no_avoid_plane_voids", r.no_avoid_plane_voids),
     })
 }
 
-fn run_route_subprocess(project_dir: &Path, optimize: bool, joint: bool, drc: bool) -> Result<Value, String> {
+fn push_num_arg(req: &Value, key: &str, flag: &str, args: &mut Vec<String>) {
+    if let Some(v) = req.get(key).and_then(|v| v.as_f64()) {
+        if v.is_finite() {
+            args.push(flag.into());
+            args.push(v.to_string());
+        }
+    }
+}
+
+fn push_int_arg(req: &Value, key: &str, flag: &str, args: &mut Vec<String>) {
+    if let Some(v) = req.get(key).and_then(|v| v.as_u64()) {
+        args.push(flag.into());
+        args.push(v.to_string());
+    }
+}
+
+fn push_str_arg(req: &Value, key: &str, flag: &str, args: &mut Vec<String>) {
+    if let Some(v) = req.get(key).and_then(|v| v.as_str()) {
+        let t = v.trim();
+        if !t.is_empty() {
+            args.push(flag.into());
+            args.push(t.to_string());
+        }
+    }
+}
+
+fn push_bool_arg(req: &Value, key: &str, flag: &str, args: &mut Vec<String>) {
+    if req.get(key).and_then(|v| v.as_bool()).unwrap_or(false) {
+        args.push(flag.into());
+    }
+}
+
+/// Translate a Web `route` command payload into `seda route` CLI arguments.
+///
+/// `mode`: `route` (sPCB plan, routing stage only, keep placement), `optimize`
+/// (sPCB multi-strategy, add `place: true` to run a placement step first), `place`
+/// (`spcb plan --stage all`), `joint` (placement candidates + routing + refinement),
+/// or `incremental` (re-route `nets` / a `footprint`'s nets with other copper preserved).
+/// Requests without `mode` keep the legacy boolean mapping (`joint` > `incremental` >
+/// `optimize` > `place`).
+pub(crate) fn route_cli_args(req: &Value) -> Result<Vec<String>, String> {
+    let mode = req
+        .get("mode")
+        .and_then(|v| v.as_str())
+        .map(|m| m.trim().to_ascii_lowercase())
+        .filter(|m| !m.is_empty());
+    let optimize_req = req_bool_or(req, "optimize", false);
+    let joint_req = req_bool_or(req, "joint", false);
+    let place_req = req_bool_or(req, "place", false);
+    let incremental_req = req_bool_or(req, "incremental", false);
+    let mut args: Vec<String> = vec!["route".into()];
+    match mode.as_deref() {
+        Some("route") | Some("plan") => {}
+        Some("optimize") => {
+            args.push("--optimize".into());
+            if place_req {
+                args.push("--place".into());
+            }
+        }
+        Some("place") => args.push("--place".into()),
+        Some("joint") => args.push("--joint".into()),
+        Some("incremental") => args.push("--incremental".into()),
+        Some(other) => {
+            return Err(format!(
+                "unknown route mode '{other}' (expected route, optimize, place, joint or incremental)"
+            ))
+        }
+        None => {
+            if joint_req {
+                args.push("--joint".into());
+            } else if incremental_req {
+                args.push("--incremental".into());
+            } else if optimize_req {
+                args.push("--optimize".into());
+                if place_req {
+                    args.push("--place".into());
+                }
+            } else {
+                // Legacy Web UI request ({cmd:"route"}) defaulted to `plan --stage all`.
+                args.push("--place".into());
+            }
+        }
+    }
+    if req_bool_or(req, "drc", true) {
+        args.push("--drc".into());
+    }
+    push_num_arg(req, "grid", "--grid", &mut args);
+    push_str_arg(req, "grids", "--grids", &mut args);
+    push_str_arg(req, "seeds", "--seeds", &mut args);
+    push_int_arg(req, "passes", "--passes", &mut args);
+    push_int_arg(req, "attempts", "--attempts", &mut args);
+    push_int_arg(req, "seed", "--seed", &mut args);
+    push_num_arg(req, "via_cost", "--via-cost", &mut args);
+    push_str_arg(req, "via_costs", "--via-costs", &mut args);
+    push_num_arg(req, "soft_penalty", "--soft-penalty", &mut args);
+    push_num_arg(req, "neck_down_width", "--neck-down-width", &mut args);
+    push_str_arg(req, "neck_caps", "--neck-caps", &mut args);
+    push_str_arg(req, "objective", "--objective", &mut args);
+    push_str_arg(req, "grid_offset_cells", "--grid-offset-cells", &mut args);
+    push_num_arg(req, "direction_penalty", "--direction-penalty", &mut args);
+    push_str_arg(req, "via_pairs", "--via-pairs", &mut args);
+    push_str_arg(req, "include_nets", "--include-nets", &mut args);
+    push_str_arg(req, "exclude_nets", "--exclude-nets", &mut args);
+    push_num_arg(req, "microvia_diameter", "--microvia-diameter", &mut args);
+    push_num_arg(req, "microvia_drill", "--microvia-drill", &mut args);
+    push_bool_arg(req, "auto_neck_down", "--auto-neck-down", &mut args);
+    push_bool_arg(req, "auto_neck_down_all", "--auto-neck-down-all", &mut args);
+    push_bool_arg(req, "neck_down_all", "--neck-down-all", &mut args);
+    push_bool_arg(req, "fine_retry", "--fine-retry", &mut args);
+    push_bool_arg(req, "skip_zone_nets", "--skip-zone-nets", &mut args);
+    push_bool_arg(req, "no_skip_existing", "--no-skip-existing", &mut args);
+    push_bool_arg(req, "pth_transitions", "--pth-transitions", &mut args);
+    push_bool_arg(req, "microvias", "--microvias", &mut args);
+    push_bool_arg(req, "soft_pad_escape", "--soft-pad-escape", &mut args);
+    push_bool_arg(req, "no_stitch_vias", "--no-stitch-vias", &mut args);
+    push_bool_arg(req, "no_avoid_plane_voids", "--no-avoid-plane-voids", &mut args);
+    push_str_arg(req, "spcb", "--spcb", &mut args);
+    push_str_arg(req, "nets", "--nets", &mut args);
+    push_str_arg(req, "footprint", "--footprint", &mut args);
+    push_int_arg(req, "place_candidates", "--place-candidates", &mut args);
+    push_int_arg(req, "refine", "--refine", &mut args);
+    push_int_arg(req, "place_iterations", "--place-iterations", &mut args);
+    if let Some(arr) = req.get("net_weights").and_then(|v| v.as_array()) {
+        for w in arr.iter().filter_map(|v| v.as_str()) {
+            let t = w.trim();
+            if !t.is_empty() {
+                args.extend(["--net-weight".into(), t.to_string()]);
+            }
+        }
+    }
+    Ok(args)
+}
+
+fn run_route_subprocess(project_dir: &Path, route_args: &[String]) -> Result<Value, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let dir = std::fs::canonicalize(project_dir).unwrap_or_else(|_| project_dir.to_path_buf());
     let mut args: Vec<String> = vec![
         "--project".into(),
         dir.to_string_lossy().to_string(),
-        "route".into(),
     ];
-    if joint {
-        args.push("--joint".into());
-    } else if optimize {
-        args.push("--optimize".into());
-    } else {
-        args.push("--place".into());
-    }
-    if drc {
-        args.push("--drc".into());
-    }
+    args.extend(route_args.iter().cloned());
     let out = std::process::Command::new(exe)
         .args(&args)
         .output()
@@ -140,6 +287,147 @@ fn run_route_subprocess(project_dir: &Path, optimize: bool, joint: bool, drc: bo
         })),
         Err(_) => Err(format!("route exited {code}: {}", stderr.trim())),
     }
+}
+
+/// Apply a `{cmd:"update_routing"}` patch to project routing defaults.
+/// Omitted keys keep their value; `null` (or `""` for strings) clears optional values.
+pub(crate) fn apply_routing_patch(r: &mut seda_core::RoutingOptions, req: &Value) -> Result<(), String> {
+    fn opt_num(req: &Value, key: &str, min: f64, positive: bool) -> Result<Option<Option<f64>>, String> {
+        match req.get(key) {
+            None => Ok(None),
+            Some(Value::Null) => Ok(Some(None)),
+            Some(v) => {
+                let n = v.as_f64().ok_or_else(|| format!("{key} must be a number"))?;
+                if !n.is_finite() || n < min || (positive && n <= 0.0) {
+                    return Err(format!(
+                        "{key} must be {}",
+                        if positive { "> 0" } else { ">= 0" }
+                    ));
+                }
+                Ok(Some(Some(n)))
+            }
+        }
+    }
+    fn opt_uint(req: &Value, key: &str, min: u64) -> Result<Option<Option<u64>>, String> {
+        match req.get(key) {
+            None => Ok(None),
+            Some(Value::Null) => Ok(Some(None)),
+            Some(v) => {
+                let n = v.as_u64().ok_or_else(|| format!("{key} must be a non-negative integer"))?;
+                if n < min {
+                    return Err(format!("{key} must be >= {min}"));
+                }
+                Ok(Some(Some(n)))
+            }
+        }
+    }
+    fn opt_bool(req: &Value, key: &str) -> Result<Option<bool>, String> {
+        match req.get(key) {
+            None => Ok(None),
+            Some(Value::Bool(b)) => Ok(Some(*b)),
+            Some(_) => Err(format!("{key} must be a boolean")),
+        }
+    }
+    fn opt_choice(
+        req: &Value,
+        key: &str,
+        choices: &[&str],
+    ) -> Result<Option<Option<String>>, String> {
+        match req.get(key) {
+            None => Ok(None),
+            Some(Value::Null) => Ok(Some(None)),
+            Some(v) => {
+                let t = v.as_str().ok_or_else(|| format!("{key} must be a string"))?.trim();
+                if t.is_empty() {
+                    return Ok(Some(None));
+                }
+                if !choices.contains(&t) {
+                    return Err(format!("{key} must be one of: {}", choices.join(", ")));
+                }
+                Ok(Some(Some(t.to_string())))
+            }
+        }
+    }
+    if let Some(v) = opt_num(req, "grid_mm", 0.01, true)? {
+        r.grid_mm = v;
+    }
+    if let Some(v) = opt_num(req, "via_cost", 0.0, false)? {
+        r.via_cost = v;
+    }
+    if let Some(v) = opt_num(req, "soft_penalty", 0.0, false)? {
+        r.soft_penalty = v;
+    }
+    if let Some(v) = opt_num(req, "microvia_diameter", 0.01, true)? {
+        r.microvia_diameter = v;
+    }
+    if let Some(v) = opt_num(req, "microvia_drill", 0.01, true)? {
+        r.microvia_drill = v;
+    }
+    if let Some(v) = opt_uint(req, "route_passes", 1)? {
+        r.route_passes = v.map(|x| x as usize);
+    }
+    if let Some(v) = opt_uint(req, "attempts", 1)? {
+        r.attempts = v.map(|x| x as usize);
+    }
+    if let Some(v) = opt_uint(req, "seed", 0)? {
+        r.seed = v;
+    }
+    if let Some(v) = opt_choice(req, "strategy", &["route", "optimize", "place", "joint"])? {
+        r.strategy = v;
+    }
+    if let Some(v) = opt_choice(req, "objective", &["completion", "width", "vias"])? {
+        r.objective = v;
+    }
+    match req.get("via_pairs") {
+        None => {}
+        Some(Value::Null) => r.via_pairs = None,
+        Some(v) => {
+            let t = v.as_str().ok_or("via_pairs must be a string")?.trim();
+            if t.is_empty() {
+                r.via_pairs = None;
+            } else {
+                for part in t.split(',') {
+                    let sides: Vec<&str> = part.split(':').map(|x| x.trim()).collect();
+                    if sides.len() != 2 || sides[0].is_empty() || sides[1].is_empty() {
+                        return Err(format!(
+                            "via_pairs must be comma-separated LAYER:LAYER pairs (bad entry '{part}')"
+                        ));
+                    }
+                }
+                r.via_pairs = Some(t.to_string());
+            }
+        }
+    }
+    if let Some(v) = opt_bool(req, "auto_neck_down")? {
+        r.auto_neck_down = v;
+    }
+    if let Some(v) = opt_bool(req, "auto_neck_down_all")? {
+        r.auto_neck_down_all = v;
+    }
+    if let Some(v) = opt_bool(req, "fine_retry")? {
+        r.fine_retry = v;
+    }
+    if let Some(v) = opt_bool(req, "microvias")? {
+        r.microvias = v;
+    }
+    if let Some(v) = opt_bool(req, "soft_pad_escape")? {
+        r.soft_pad_escape = v;
+    }
+    if let Some(v) = opt_bool(req, "no_stitch_vias")? {
+        r.no_stitch_vias = v;
+    }
+    if let Some(v) = opt_bool(req, "no_avoid_plane_voids")? {
+        r.no_avoid_plane_voids = v;
+    }
+    if let Some(v) = opt_bool(req, "skip_zone_nets")? {
+        r.skip_zone_nets = v;
+    }
+    if let (Some(d), Some(h)) = (r.microvia_diameter, r.microvia_drill) {
+        if h >= d {
+            return Err("microvia_drill must be smaller than microvia_diameter".into());
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone)]
@@ -319,10 +607,7 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
         };
     }
     if cmd == "route" {
-        let optimize = req.get("optimize").and_then(|v| v.as_bool()).unwrap_or(false);
-        let joint = req.get("joint").and_then(|v| v.as_bool()).unwrap_or(false);
-        let drc = req.get("drc").and_then(|v| v.as_bool()).unwrap_or(true);
-        return match run_route_subprocess(project_dir, optimize, joint, drc) {
+        return match route_cli_args(req).and_then(|args| run_route_subprocess(project_dir, &args)) {
             Ok(v) => v,
             Err(e) => json!({"ok": false, "error": e}),
         };
@@ -538,6 +823,12 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
                     ctx.project.design_rules = rules;
                 }
                 json!({"ok": true, "design_rules": ctx.project.design_rules})
+            }
+            "update_routing" => {
+                let mut routing = ctx.project.routing.clone();
+                apply_routing_patch(&mut routing, req)?;
+                ctx.project.routing = routing;
+                json!({"ok": true, "routing": ctx.project.routing})
             }
             "set_netclass" => crate::netclass::set_netclass_from_value(&mut ctx.project, req)?,
             "remove_netclass" => {
@@ -1219,4 +1510,185 @@ pub fn cmd_serve(project_dir: PathBuf, host: String, port: u16, no_open: bool) -
     println!("{}", json!({"ok": true, "url": url, "project": project_dir, "host": host, "port": port}));
     serve_loop(listener, project_dir);
     Ok(0)
+}
+
+
+#[cfg(test)]
+mod routing_serve_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn route_cli_args_modes() {
+        let a = route_cli_args(&json!({"mode": "route"})).unwrap();
+        assert_eq!(a[0], "route");
+        assert!(!a.iter().any(|x| x == "--place" || x == "--joint" || x == "--optimize" || x == "--incremental"));
+        assert!(a.iter().any(|x| x == "--drc"), "drc defaults to true");
+
+        let a = route_cli_args(&json!({"mode": "optimize", "place": true, "drc": false})).unwrap();
+        assert!(a.iter().any(|x| x == "--optimize"));
+        assert!(a.iter().any(|x| x == "--place"));
+        assert!(!a.iter().any(|x| x == "--drc"));
+
+        let a = route_cli_args(&json!({"mode": "incremental", "nets": "GND,LED"})).unwrap();
+        assert!(a.iter().any(|x| x == "--incremental"));
+        let pos = a.iter().position(|x| x == "--nets").unwrap();
+        assert_eq!(a[pos + 1], "GND,LED");
+
+        assert!(route_cli_args(&json!({"mode": "bogus"})).is_err());
+    }
+
+    #[test]
+    fn route_cli_args_legacy_booleans_unchanged() {
+        // legacy requests without mode keep the old Web UI mapping
+        let a = route_cli_args(&json!({"joint": true, "drc": true})).unwrap();
+        assert!(a.iter().any(|x| x == "--joint") && !a.iter().any(|x| x == "--optimize") && !a.iter().any(|x| x == "--place"));
+        let a = route_cli_args(&json!({"optimize": true})).unwrap();
+        assert!(a.iter().any(|x| x == "--optimize") && !a.iter().any(|x| x == "--place"));
+        let a = route_cli_args(&json!({})).unwrap();
+        assert!(a.iter().any(|x| x == "--place") && !a.iter().any(|x| x == "--joint"));
+    }
+
+    #[test]
+    fn route_cli_args_forwards_all_options() {
+        let a = route_cli_args(&json!({
+            "mode": "optimize",
+            "grid": 0.2,
+            "grids": "0.2,0.25",
+            "seeds": "2,3",
+            "passes": 14,
+            "attempts": 4,
+            "seed": 7,
+            "via_cost": 9.0,
+            "via_costs": "9,12",
+            "soft_penalty": 30.0,
+            "objective": "vias",
+            "neck_caps": "0.25,0.2",
+            "neck_down_width": 0.2,
+            "auto_neck_down": true,
+            "auto_neck_down_all": true,
+            "neck_down_all": true,
+            "fine_retry": true,
+            "skip_zone_nets": true,
+            "no_skip_existing": true,
+            "grid_offset_cells": "0.5,0",
+            "direction_penalty": 1.3,
+            "pth_transitions": true,
+            "include_nets": "GND",
+            "exclude_nets": "VCC",
+            "microvias": true,
+            "microvia_diameter": 0.3,
+            "microvia_drill": 0.15,
+            "via_pairs": "F.Cu:In1.Cu",
+            "soft_pad_escape": true,
+            "no_stitch_vias": true,
+            "no_avoid_plane_voids": true,
+            "place_candidates": 3,
+            "refine": 4,
+            "place_iterations": 20,
+            "net_weights": ["RF=4", "  ", "GND=2"]
+        }))
+        .unwrap();
+        let s = a.join(" ");
+        for needle in [
+            "--optimize",
+            "--grid 0.2",
+            "--grids 0.2,0.25",
+            "--seeds 2,3",
+            "--passes 14",
+            "--attempts 4",
+            "--seed 7",
+            "--via-cost 9",
+            "--via-costs 9,12",
+            "--soft-penalty 30",
+            "--objective vias",
+            "--neck-caps 0.25,0.2",
+            "--neck-down-width 0.2",
+            "--auto-neck-down ",
+            "--auto-neck-down-all",
+            "--neck-down-all",
+            "--fine-retry",
+            "--skip-zone-nets",
+            "--no-skip-existing",
+            "--grid-offset-cells 0.5,0",
+            "--direction-penalty 1.3",
+            "--pth-transitions",
+            "--include-nets GND",
+            "--exclude-nets VCC",
+            "--microvias",
+            "--microvia-diameter 0.3",
+            "--microvia-drill 0.15",
+            "--via-pairs F.Cu:In1.Cu",
+            "--soft-pad-escape",
+            "--no-stitch-vias",
+            "--no-avoid-plane-voids",
+            "--place-candidates 3",
+            "--refine 4",
+            "--place-iterations 20",
+            "--net-weight RF=4",
+            "--net-weight GND=2",
+        ] {
+            assert!(s.contains(needle), "missing {needle} in: {s}");
+        }
+        assert!(!s.contains("--net-weight  "), "blank weights are skipped");
+    }
+
+    #[test]
+    fn routing_patch_sets_validates_and_clears() {
+        let mut r = seda_core::RoutingOptions::default();
+        apply_routing_patch(
+            &mut r,
+            &json!({
+                "strategy": "optimize",
+                "grid_mm": 0.2,
+                "route_passes": 16,
+                "attempts": 4,
+                "seed": 7,
+                "objective": "vias",
+                "via_cost": 10.0,
+                "soft_penalty": 35.0,
+                "auto_neck_down": true,
+                "auto_neck_down_all": true,
+                "fine_retry": true,
+                "microvias": true,
+                "microvia_diameter": 0.3,
+                "microvia_drill": 0.15,
+                "via_pairs": "F.Cu:In1.Cu, B.Cu:In2.Cu",
+                "soft_pad_escape": true,
+                "no_stitch_vias": true,
+                "no_avoid_plane_voids": true,
+                "skip_zone_nets": true
+            }),
+        )
+        .unwrap();
+        assert_eq!(r.grid_mm, Some(0.2));
+        assert_eq!(r.route_passes, Some(16));
+        assert_eq!(r.attempts, Some(4));
+        assert_eq!(r.seed, Some(7));
+        assert_eq!(r.strategy.as_deref(), Some("optimize"));
+        assert_eq!(r.objective.as_deref(), Some("vias"));
+        assert!(r.microvias && r.fine_retry && r.skip_zone_nets && r.auto_neck_down_all);
+        assert_eq!(r.via_pairs.as_deref(), Some("F.Cu:In1.Cu, B.Cu:In2.Cu"));
+        // omitted keys keep their value; null clears
+        apply_routing_patch(&mut r, &json!({"grid_mm": null, "objective": "", "microvias": false})).unwrap();
+        assert_eq!(r.grid_mm, None);
+        assert_eq!(r.objective, None);
+        assert!(!r.microvias);
+        assert_eq!(r.attempts, Some(4));
+        // validation errors
+        for bad in [
+            json!({"grid_mm": 0}),
+            json!({"grid_mm": "big"}),
+            json!({"route_passes": 0}),
+            json!({"attempts": -1}),
+            json!({"strategy": "turbo"}),
+            json!({"objective": "area"}),
+            json!({"via_pairs": "F.Cu-In1.Cu"}),
+            json!({"microvias": "yes"}),
+            json!({"microvia_diameter": 0.2, "microvia_drill": 0.2}),
+        ] {
+            let mut r2 = seda_core::RoutingOptions::default();
+            assert!(apply_routing_patch(&mut r2, &bad).is_err(), "expected error for {bad}");
+        }
+    }
 }
