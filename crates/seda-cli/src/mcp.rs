@@ -534,11 +534,12 @@ fn tools() -> Value {
         },
         {
             "name": "seda_schematic_blocks",
-            "description": "Organize the schematic into functional blocks (Power, Controller, Indicators, Connectors, Other): action=auto classifies symbols by library metadata and netlist, frames them and (unless layout=false or free wires exist) arranges symbols with their pin labels into a tidy block layout; action=add/remove/clear manage manual blocks. Blocks are drawn in SVG/PDF/Web schematic views.",
+            "description": "Organize the schematic into functional blocks (Power, Controller, Interface, Sensors, Indicators, Connectors, Other): action=auto classifies symbols by library metadata, tags, reference prefix and netlist, preserves user-defined custom blocks (unless reset=true), frames them and (unless layout=false) arranges symbols with their pin labels, wire vertices and nearby free texts into a tidy block layout (netlist verified, falls back to framing when wires make the move unsafe); action=add/remove/clear manage manual blocks. Blocks are drawn in SVG/PDF/Web and written to .kicad_sch.",
             "inputSchema": schema(json!({
                 "project": project,
                 "action": {"type": "string", "enum": ["auto", "add", "remove", "clear"], "description": "Default auto"},
                 "layout": {"type": "boolean", "description": "auto: arrange symbols into the block layout (default true)"},
+                "reset": {"type": "boolean", "description": "auto: discard existing custom blocks and rebuild automatically"},
                 "name": {"type": "string", "description": "Block name for add/remove"},
                 "refs": {"type": "array", "items": {"type": "string"}, "description": "Symbol references for add"},
                 "color": {"type": "string", "description": "Optional #rrggbb accent color for add"}
@@ -1520,7 +1521,8 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
             let mut res = match action.as_str() {
                 "auto" => {
                     let layout = bool_arg(args, "layout").unwrap_or(true);
-                    seda_schematic::blocks::auto_blocks(&mut ctx.project, &lib, layout)
+                    let reset = bool_arg(args, "reset").unwrap_or(false);
+                    seda_schematic::blocks::auto_blocks_with(&mut ctx.project, &lib, layout, reset)
                 }
                 "add" => {
                     let name = str_arg(args, "name").ok_or("missing name")?;

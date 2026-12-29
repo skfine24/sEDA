@@ -12,6 +12,10 @@ and quick start.
 > Build 64 (v0.1.64) adds a Windows installer (Inno Setup 6): `seda-<version>-setup.exe`
 > installs to `C:\Program Files\SYUBEA\sEDA` with Start Menu/desktop shortcuts, an optional
 > PATH entry and an uninstaller (`scripts/seda.iss`, `scripts/make_installer.ps1`).
+> Build 65 (v0.1.65) resolves the schematic block limitations: blocks are written into the
+> `.kicad_sch` mirror, classification uses library category/tags (Interface / Sensors) and
+> preserves custom blocks (`--reset` rebuilds), layout works with wires (netlist-verified,
+> safe fallback) and moves free texts near symbols.
 
 ## Overview
 
@@ -306,7 +310,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   static HTML coverage and runs `node --check` on the editor script; the Rust test
   `editor_i18n_dictionary_covers_ko_es_en` validates the embedded dictionary.
 - **Versioning:** `0.1.<build>` — build increments on every improvement pass (this build is
-  `0.1.64`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
+  `0.1.65`). Git history commits previously labeled v0.2.0/v0.3.0 correspond to build 1 and 2.
 
 ## Quick start
 
@@ -433,7 +437,7 @@ stdout; diagnostics go to stderr.
 - Schematic model: symbols (`part_id`, reference, value, footprint variant, position, rotation,
   unit, DNP, lock), wire polylines, junctions, labels (`local`/`global`/`power`), no-connect
   flags, texts, functional block frames (`blocks`: name, sheet rect, optional `#rrggbb`
-  color, member `symbols`).
+  color, member `symbols`, `custom` flag for user-defined blocks).
 - Symbols use KiCad library convention (Y up in symbol definitions; flipped to sheet Y down on
   placement), so exported `.kicad_sch` connectivity matches sEDA netlist and pins.
 - Connectivity: points coincident with wire segments/pins/labels/junctions are joined; same-name
@@ -445,21 +449,56 @@ stdout; diagnostics go to stderr.
   `pin_pad_mismatch`, `unconnected_pin`, `single_pin_net`, `output_conflict` (signal and power
   outputs), `power_not_driven`, `floating_label`, `multiple_net_names`, `nc_pin_connected`.
   `erc` prints a structured JSON report and exits 2 on errors.
-- **Functional blocks (build 63+)**: `seda sch block auto [--no-layout]` classifies schematic
-  symbols into `Power` (regulators/power conversion, power-only connectors, decoupling
-  passives, `#FLG` power flags), `Controller` (bidirectional/tri-state pins, multi-pin ICs,
-  known MCU families), `Indicators` (LEDs and passives on their nets), `Connectors`
-  (signal connectors) and `Other`, using the library metadata and the extracted netlist.
-  Without wires the layout rearranges symbols into a grid inside titled block frames
-  (3 columns max per block, flow-wrapped rows) and moves pin-attached labels and no-connect
-  markers with their symbols, so the netlist is unchanged; schematics with free wires are
-  framed around the existing placement (warning, no moves). `sch block add --name NAME
-  --refs "U1,C1" [--color #rrggbb]` frames existing symbols, `remove --name`, `clear`.
-  Blocks are drawn (tinted dashed frame + filled title tab) by `sch render` (SVG), `sch pdf`
-  and the Web editor schematic view; `sch describe` / `/api/state` expose `blocks`. HTTP:
-  `{cmd:"schematic_blocks_auto", layout?}`, `{cmd:"schematic_blocks_clear"}`; Web palette
-  commands organize/clear; MCP `seda_schematic_blocks` (`action`: auto|add|remove|clear).
-  Blocks are sEDA-only and are not written into the KiCad schematic mirror.
+- **Functional blocks (build 63+, expanded build 65)**: `seda sch block auto [--no-layout]
+  [--reset]` classifies schematic symbols using library metadata (category, tags, name,
+  description), reference prefixes and the extracted netlist:
+  - `Power`: regulators / power conversion (category Power, tags ldo/regulator, LDO/DC-DC
+    names), fuses, ferrite beads, virtual power flags (`#FLG`), power-only connectors,
+    passives on power nets;
+  - `Controller`: category/tags MCU/microcontroller/processor/FPGA and known MCU families,
+    plus generic parts with bidirectional/tri-state pins or >=6 pins with IO (op-amps,
+    timers, comparators, current-sense amplifiers);
+  - `Interface`: RF / wireless modules (category RF, tags rf/wifi/ble/bluetooth/lora/nfc),
+    USB-UART bridges, CAN/RS-485/Ethernet transceivers, motor drivers, and passives sharing
+    their signal nets;
+  - `Sensors`: category/tags sensor, IMU, barometer, accelerometer, gyroscope, magnetometer,
+    temperature/humidity/proximity and common sensor part names (BMI270, BMP280/BMP580,
+    LSM6, MPU6x, BME280, ...), checked before the generic IO-pin Controller rule;
+  - `Indicators`: category/tags LED/indicator and passives on their nets (excluding LED
+    drivers);
+  - `Connectors`: category Connector, connector reference prefixes (J/P/JP/CN/CON/X/XS/XP),
+    header/terminal/USB keywords, when wired to any non-power net;
+  - `Other`: anything unclassified; 2-pin passives/discretes not sharing a signal net with a
+    functional group, and passives otherwise join the group they serve (priority Controller,
+    Interface, Sensors, Indicators, Connectors, Power).
+
+  User-defined blocks (`sch block add --name NAME --refs "U1,C1" [--color #rrggbb]`, stored
+  with `custom: true`) are preserved by later `auto` runs and laid out with the automatic
+  groups; automatic members of a group whose name matches a custom block are merged into it.
+  `--reset` (HTTP `reset: true`, MCP `reset`) discards custom blocks and rebuilds every group
+  automatically. `remove --name`, `clear` manage frames.
+
+  Layout (`auto`, unless `--no-layout`) rearranges every block (custom blocks first, then the
+  automatic groups in the order above) into a grid inside titled frames (3 columns max per
+  block, cell 46x40 mm, flow-wrapped rows with 14 mm gap), moving: symbols, pin-attached
+  labels and no-connect markers, junctions on moved pins, wire vertices coinciding with moved
+  pins, and free texts within 40 mm of a moved symbol (nearest symbol). Wires with pins on
+  their segment interior are split at the pin before the vertex moves; wire segments between
+  moved pins stretch between the new pin positions. The extracted netlist is compared before
+  and after the move; if any net would change (for example a branch wire that only touches
+  another wire's unmarked interior, or a label floating on a moving segment) the original
+  placement is restored, the layout reports `layout_applied: false` with a warning, and the
+  blocks frame the existing placement. Reports include `moved_symbols`, `moved_texts`,
+  `preserved_custom_blocks` and `reset_custom`.
+
+  Blocks are drawn (tinted dashed frame + filled title tab) by `sch render` (SVG), `sch pdf`,
+  the Web editor schematic view, and written into `.kicad_sch` by `seda save` as top-level
+  KiCad `rectangle` items (stroke dashed, color from the block palette/accent, no fill) with
+  bold `text` titles above the top-left corner (KiCad 9/10 parse and render them);
+  `sch describe` / `/api/state` expose `blocks`. HTTP:
+  `{cmd:"schematic_blocks_auto", layout?, reset?}`, `{cmd:"schematic_blocks_clear"}`; Web
+  palette commands organize/clear; MCP `seda_schematic_blocks` (`action`:
+  auto|add|remove|clear; `layout`, `reset`).
 
 ## Independent component library
 
@@ -1287,8 +1326,8 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) + seda-gui(.exe) (v0.1.64, build 64)
-cargo test --workspace       # 146 tests
+cargo build --release        # target/release/seda(.exe) + seda-gui(.exe) (v0.1.65, build 65)
+cargo test --workspace       # 150 tests
 ```
 
 - **Release distribution (`scripts/make_dist.ps1`)**: run
@@ -1323,7 +1362,7 @@ cargo test --workspace       # 146 tests
   `MinVersion=10.0`, `SetupLogging=yes`. The installer is not code-signed.
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 64 = `0.1.64`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 65 = `0.1.65`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -1362,6 +1401,20 @@ cargo test --workspace       # 146 tests
   `BOM` (7 rows incl. header) and `Issues`; all XML parts parse. `seda board image --view 2d`
   and `--view 3d` produce 1200×900 PNGs (0.04 s / 0.08 s); PNGs visually checked (2D board
   layout; 3D isometric board with top copper traces and component bodies).
+- **v0.1.65 (build 65) schematic blocks follow-up validation:**
+  `cargo test --workspace -j 2` 150 tests pass (32 binaries; new `seda-schematic` blocks
+  tests x4: metadata/tags classification Sensors/Interface/Controller, custom-block
+  preservation + `--reset`, wire-aware layout moving wire vertices and free texts, unsafe-wire
+  fallback preserving the netlist and positions; extended CLI/HTTP integration checks
+  `.kicad_sch` dashed block rectangles + titles, custom preserve/reset, HTTP `reset` flag and
+  `custom` field). `python scripts/check_i18n.py`: OK (654 keys, no UI string changes).
+  KiCad CLI 10.0.9 and 9.0 `sch export netlist` and `sch export svg` on the saved blinky
+  `.kicad_sch` exit 0; 3 dashed colored rectangles and bold `Power`/`Controller`/`Indicators`
+  titles appear in the KiCad SVG output; netlist unchanged. Release package
+  `dist/seda-0.1.65-win64.zip` (16 entries) and `dist/seda-0.1.65-setup.exe`;
+  `SHA256SUMS.txt` 18/18 verified; extracted-zip restricted-PATH GUI check (`/api/health`
+  0.1.65, `sEDA - demo` window, exit 0); installer silent check (all tasks, `TASKS=""`,
+  uninstall, default per-user folder).
 - **v0.1.64 (build 64) Windows installer validation:**
   `cargo test --workspace -j 2` 146 tests pass (32 binaries); `scripts\check_i18n.py` OK.
   Inno Setup 6.7.3 build: `scripts\make_dist.ps1 -SkipBuild` emits the 16-entry portable zip
@@ -2091,11 +2144,16 @@ cargo test --workspace       # 146 tests
   administrator approval (`{autopf}\SYUBEA\sEDA` = `C:\Program Files\SYUBEA\sEDA`), while
   `/CURRENTUSER` installs under `%LOCALAPPDATA%\Programs\SYUBEA\sEDA`. Inno Setup 6.3+
   (`ISCC.exe`) is needed only to rebuild the installer, not to run it.
-- **Schematic functional blocks (build 63+):** block frames are sEDA-only metadata (not
-  mirrored into `.kicad_sch`); automatic classification is heuristic (part metadata + net
-  names), custom groupings can be added manually; auto layout is skipped when the
-  schematic contains wires (blocks frame the existing placement); layout moves symbols and
-  their pin-attached labels/no-connects but not free-standing texts.
+- **Schematic functional blocks (build 63+, expanded build 65):** automatic classification
+  remains a heuristic (library category/tags/name/description, reference prefixes and netlist
+  connectivity); project-specific parts can be grouped manually with `sch block add` and are
+  preserved by `sch block auto` until `--reset` is passed. Wire-aware layout moves symbols,
+  pin-attached labels/no-connects, junctions, wire vertices on moved pins and free texts
+  within 40 mm of a moved symbol, but is reverted to frame-only (warning) when the move would
+  change the netlist (for example branch wires touching an unmarked wire interior, or labels
+  on a moving wire segment). Blocks are written to `.kicad_sch` as plain dashed rectangles and
+  bold text: KiCad renders them, but re-importing the mirror does not reconstruct sEDA block
+  membership. Free-standing texts farther than 40 mm from every symbol stay in place.
 - **Firmware logic (build 61+):** behaviors are a small reactive rule language (level/edge
   conditions, constant/toggle actions) for logic design, validation and simulation - not a
   full programming language or RTOS. Generated Arduino/C/MicroPython files are skeletons

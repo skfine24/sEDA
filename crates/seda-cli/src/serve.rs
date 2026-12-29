@@ -835,8 +835,8 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
             }
             "schematic_blocks_auto" => {
                 let layout = req.get("layout").and_then(|v| v.as_bool()).unwrap_or(true);
-                let report = seda_schematic::blocks::auto_blocks(&mut ctx.project, &lib, layout);
-                report
+                let reset = req.get("reset").and_then(|v| v.as_bool()).unwrap_or(false);
+                seda_schematic::blocks::auto_blocks_with(&mut ctx.project, &lib, layout, reset)
             }
             "schematic_blocks_clear" => seda_schematic::blocks::clear_blocks(&mut ctx.project),
             "update_firmware" => {

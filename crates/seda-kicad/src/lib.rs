@@ -693,6 +693,57 @@ fn emit_lib_symbol(s: &mut String, lib_name: &str, part: &PartDef) {
     let _ = writeln!(s, "\t\t)");
 }
 
+fn parse_hex_rgb(s: &str) -> Option<(u8, u8, u8)> {
+    let t = s.trim().strip_prefix('#')?;
+    if t.len() != 6 || !t.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let r = u8::from_str_radix(&t[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&t[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&t[4..6], 16).ok()?;
+    Some((r, g, b))
+}
+
+/// Emit schematic functional block frames as KiCad dashed rectangles with bold title text
+/// (KiCad 7+/9 `rectangle` and `text` sheet items), so the `.kicad_sch` mirror shows the
+/// same organization as the sEDA editor, SVG and PDF.
+fn emit_sch_blocks(s: &mut String, project: &Project) {
+    for (i, b) in project.schematic.blocks.iter().enumerate() {
+        if b.w <= 0.0 || b.h <= 0.0 {
+            continue;
+        }
+        let fallback = seda_schematic::blocks::palette_color(i);
+        let (r, g, bl) = b
+            .color
+            .as_deref()
+            .and_then(parse_hex_rgb)
+            .or_else(|| parse_hex_rgb(fallback))
+            .unwrap_or((47, 129, 247));
+        let _ = writeln!(
+            s,
+            "\t(rectangle\n\t\t(start {} {})\n\t\t(end {} {})\n\t\t(stroke\n\t\t\t(width 0.254)\n\t\t\t(type dash)\n\t\t\t(color {} {} {} 1)\n\t\t)\n\t\t(fill\n\t\t\t(type none)\n\t\t)\n\t\t(uuid \"{}\")\n\t)",
+            fmt_num(b.x),
+            fmt_num(b.y),
+            fmt_num(b.x + b.w),
+            fmt_num(b.y + b.h),
+            r,
+            g,
+            bl,
+            uuid_for(&format!("schblock:{}:{}:{i}", project.name, b.id))
+        );
+        if !b.name.trim().is_empty() {
+            let _ = writeln!(
+                s,
+                "\t(text \"{}\"\n\t\t(exclude_from_sim no)\n\t\t(at {} {} 0)\n\t\t(effects (font (size 2 2) (thickness 0.4) (bold yes)) (justify left bottom))\n\t\t(uuid \"{}\")\n\t)",
+                escape_sexpr(&b.name),
+                fmt_num(b.x + 1.0),
+                fmt_num(b.y - 0.8),
+                uuid_for(&format!("schblocktext:{}:{}:{i}", project.name, b.id))
+            );
+        }
+    }
+}
+
 /// Write a KiCad-compatible `.kicad_sch`.
 pub fn write_kicad_sch(project: &Project, library: &Library, path: &Path) -> Result<Vec<String>, String> {
     let mut warnings = Vec::new();
@@ -725,6 +776,9 @@ pub fn write_kicad_sch(project: &Project, library: &Library, path: &Path) -> Res
         }
     }
     let _ = writeln!(s, "\t)");
+
+    // Functional block frames (dashed rectangles + bold titles)
+    emit_sch_blocks(&mut s, project);
 
     // Junctions
     for (i, j) in project.schematic.junctions.iter().enumerate() {

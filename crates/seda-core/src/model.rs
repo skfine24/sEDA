@@ -621,6 +621,10 @@ pub struct SchBlock {
     pub color: Option<String>,
     #[serde(default)]
     pub symbols: Vec<String>,
+    /// True for user-defined blocks (`sch block add`); `sch block auto` preserves them
+    /// unless `--reset` / `reset: true` is passed.
+    #[serde(default)]
+    pub custom: bool,
 }
 
 // ---------------------------------------------------------------------------

@@ -3485,15 +3485,43 @@ fn schematic_blocks_cli_render_and_serve() {
     let pdf = std::fs::read(&pdf_path).unwrap();
     assert!(pdf.starts_with(b"%PDF-") && pdf.len() > 5000, "pdf bytes {}", pdf.len());
 
-    // Manual add / remove / clear / no-layout
+    // Save writes the blocks into the KiCad schematic mirror (.kicad_sch)
+    let (code, sv, err) = run(Some(&project), &["save"]);
+    assert_eq!(code, 0, "{err} {sv}");
+    let ksch = std::fs::read_to_string(project.join("blinky.kicad_sch")).unwrap();
+    assert_eq!(ksch.matches("(type dash)").count(), 3, "expected 3 dashed block rectangles in .kicad_sch");
+    for marker in ["(text \"Power\"", "(text \"Controller\"", "(text \"Indicators\"", "(color 47 129 247 1)"] {
+        assert!(ksch.contains(marker), "kicad_sch missing {marker}");
+    }
+
+    // Manual add / preserve custom / reset / remove / clear / no-layout
     let (code, a, err) = run(Some(&project), &["sch", "block", "add", "--name", "Custom", "--refs", "R1,D1", "--color", "#ff00aa"]);
     assert_eq!(code, 0, "{err} {a}");
     assert_eq!(a["block"]["symbols"], serde_json::json!(["D1", "R1"]));
     assert_eq!(a["block"]["color"], "#ff00aa");
+    assert_eq!(a["block"]["custom"], true);
     assert_eq!(a["blocks"].as_array().unwrap().len(), 4);
     let (code, _, err) = run(Some(&project), &["sch", "block", "add", "--name", "custom", "--refs", "R1"]);
     assert_ne!(code, 0);
     assert!(err.contains("already exists"), "{err}");
+    // auto preserves the user-defined block and lays it out with the automatic groups
+    let (code, pa, err) = run(Some(&project), &["sch", "block", "auto", "--no-layout"]);
+    assert_eq!(code, 0, "{err} {pa}");
+    assert_eq!(pa["preserved_custom_blocks"], 1, "{pa}");
+    assert_eq!(pa["block_count"], 3, "{pa}");
+    let pnames: Vec<&str> = pa["blocks"].as_array().unwrap().iter().map(|b| b["name"].as_str().unwrap()).collect();
+    assert_eq!(pnames, vec!["Custom", "Power", "Controller"], "{pa}");
+    assert_eq!(pa["blocks"][0]["custom"], true);
+    assert_eq!(pa["blocks"][0]["color"], "#ff00aa");
+    // --reset discards custom blocks and rebuilds every group automatically
+    let (code, rs, err) = run(Some(&project), &["sch", "block", "auto", "--reset", "--no-layout"]);
+    assert_eq!(code, 0, "{err} {rs}");
+    assert_eq!(rs["preserved_custom_blocks"], 0, "{rs}");
+    assert_eq!(rs["reset_custom"], true, "{rs}");
+    let rnames: Vec<&str> = rs["blocks"].as_array().unwrap().iter().map(|b| b["name"].as_str().unwrap()).collect();
+    assert_eq!(rnames, vec!["Power", "Controller", "Indicators"], "{rs}");
+    let (code, a2, err) = run(Some(&project), &["sch", "block", "add", "--name", "Custom", "--refs", "R1,D1"]);
+    assert_eq!(code, 0, "{err} {a2}");
     let (code, rm, _) = run(Some(&project), &["sch", "block", "remove", "--name", "Custom"]);
     assert_eq!(code, 0);
     assert_eq!(rm["blocks"].as_array().unwrap().len(), 3);
@@ -3535,16 +3563,18 @@ fn schematic_blocks_cli_render_and_serve() {
     assert_eq!(cv["ok"], true, "{body}");
     assert_eq!(cv["removed"], 3, "{body}");
     assert!(cv.get("saved").is_some(), "{body}");
-    let (_, body) = http_request(port, "POST", "/api/command", Some(r#"{"cmd":"schematic_blocks_auto","layout":false}"#));
+    let (_, body) = http_request(port, "POST", "/api/command", Some(r#"{"cmd":"schematic_blocks_auto","layout":false,"reset":true}"#));
     let av: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(av["ok"], true, "{body}");
     assert_eq!(av["layout_applied"], false, "{body}");
+    assert_eq!(av["reset_custom"], true, "{body}");
     assert_eq!(av["block_count"], 3, "{body}");
     let (_, state) = http_request(port, "GET", "/api/state", None);
     let sv: Value = serde_json::from_str(&state).unwrap();
     assert_eq!(sv["schematic"]["blocks"].as_array().unwrap().len(), 3, "{state}");
     let bnames: Vec<&str> = sv["schematic"]["blocks"].as_array().unwrap().iter().map(|b| b["name"].as_str().unwrap()).collect();
     assert_eq!(bnames, vec!["Power", "Controller", "Indicators"]);
+    assert_eq!(sv["schematic"]["blocks"][0]["custom"], false, "{state}");
     let _ = child.kill();
     let _ = child.wait();
     let _ = std::fs::remove_dir_all(&dir);

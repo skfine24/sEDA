@@ -3,11 +3,11 @@
   <h1>sEDA</h1>
   <p><strong>AI-first electronic design automation — schematic, BOM, PCB, routing, firmware logic and manufacturing outputs in one self-contained Rust toolkit.</strong></p>
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-0.1.64-4c9aff">
+    <img alt="Version" src="https://img.shields.io/badge/version-0.1.65-4c9aff">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-3fb950">
     <img alt="Rust" src="https://img.shields.io/badge/Rust-2021-black?logo=rust">
     <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0078d4">
-    <img alt="Tests" src="https://img.shields.io/badge/tests-146%20passing-3fb950">
+    <img alt="Tests" src="https://img.shields.io/badge/tests-150%20passing-3fb950">
     <img alt="MCP tools" src="https://img.shields.io/badge/MCP%20tools-63-blueviolet">
     <img alt="UI languages" src="https://img.shields.io/badge/UI-3%20languages%20(ko%2Fes%2Fen)-d29922">
   </p>
@@ -58,7 +58,7 @@ import.
 
 ### Windows release (recommended)
 
-**Installer (recommended)** — run `seda-0.1.64-setup.exe`:
+**Installer (recommended)** — run `seda-0.1.65-setup.exe`:
 
 - Default install folder: `C:\Program Files\SYUBEA\sEDA` (all users; Windows asks for
   administrator approval). Non-administrator accounts can choose *Install for me only*
@@ -69,7 +69,7 @@ import.
 - Wizard languages: English, 한국어, Español. Uninstall from Settings → Apps → sEDA.
 - The installer is not code-signed, so Windows SmartScreen may ask for confirmation.
 
-**Portable zip** — download / unpack `seda-0.1.64-win64.zip`:
+**Portable zip** — download / unpack `seda-0.1.65-win64.zip`:
 
 1. Double-click **`seda-gui.exe`** — a native window opens the project in the current folder,
    or creates a demo project at `%SEDA_HOME%\demo` (default `%USERPROFILE%\sEDA\demo`).
@@ -82,7 +82,7 @@ import.
 ```bash
 git clone <your-fork-or-repo-url> seda && cd seda
 cargo build --release        # target/release/seda(.exe) + seda-gui(.exe)
-cargo test --workspace       # 146 tests
+cargo test --workspace       # 150 tests
 ```
 
 > The native window (`seda-gui.exe`) is Windows-only; macOS/Linux build the `seda` CLI and
@@ -139,12 +139,16 @@ routing/invalid firmware), `1` usage or runtime error.
 ### Schematic, ERC and BOM
 - Place library parts (embedded library + project/external JSON overlays), connect pins with
   wires or labels, add junctions and no-connects; render SVG/PDF.
-- **Functional blocks**: `seda sch block auto` classifies symbols into Power / Controller /
-  Indicators / Connectors / Other using library metadata and the netlist, frames them with
-  titled color tabs and (when the schematic has no free wires) arranges symbols with their
-  pin labels into a tidy block layout; `sch block add --name N --refs "U1,C1"`, `remove`,
-  `clear`, `auto --no-layout`. Frames render in SVG, PDF and the Web editor (palette:
-  organize / clear) and `sch describe` exposes `blocks`.
+- **Functional blocks**: `seda sch block auto [--no-layout] [--reset]` classifies symbols
+  into Power / Controller / Interface / Sensors / Indicators / Connectors / Other using
+  library metadata (category, tags, name, description), reference prefixes and the netlist,
+  frames them with titled color tabs and arranges symbols with their pin labels, wire
+  vertices and nearby free texts into a tidy block layout (netlist verified; falls back to
+  framing with a warning if existing wires would change connectivity). User-defined blocks
+  (`sch block add --name N --refs "U1,C1"`, `remove`, `clear`) are preserved by later `auto`
+  runs unless `--reset` is passed. Frames render in SVG, PDF, the Web editor (palette:
+  organize / clear) and are written to `.kicad_sch` as dashed rectangles with bold titles;
+  `sch describe` / `/api/state` expose `blocks`.
 - ERC (pin conflicts, power nets, single-pin nets, schematic parity), netlist extraction.
 - BOM as JSON/CSV/Markdown/XLSX/JLCPCB format with sourcing verification
   (`lib verify`), DNP handling and BOM rules from design skills.
@@ -269,7 +273,7 @@ optional `.seda/` settings/history/skills, `out/` artifacts, `firmware/` generat
 
 ```bash
 cargo build --release            # target/release/seda(.exe) + seda-gui(.exe)
-cargo test --workspace           # 146 tests
+cargo test --workspace           # 150 tests
 python scripts/check_i18n.py     # dictionary parity + static coverage + node --check
 powershell -ExecutionPolicy Bypass -File scripts/make_dist.ps1 [-SkipBuild] [-SkipInstaller]
 ```

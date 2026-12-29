@@ -2516,7 +2516,7 @@
     sha256 `7922951063bd87590e10d4af323cdc89a81112a4b07fba3dda4b98b901a1fb90` (16 entries), `dist\seda-0.1.64-setup.exe` 7,441,888 B sha256
     `ce3666605718c4456645909520f0a08bed085545bfd3e9970941f50f441a6d74`; `SHA256SUMS.txt` 18/18 verified; setup VERSIONINFO 0.1.64.0 / sEDA /
     SYUBEA.
-  - Silent installer verification (`/CURRENTUSER`, real `dist\seda-0.1.64-setup.exe`, 29
+  - Silent installer verification (`/CURRENTUSER`, real `dist\seda-0.1.64-setup.exe`, 28
     checks PASS): `/TASKS=""` installs payload with no Start Menu folder, no desktop icon and
     unchanged PATH; all tasks create Start Menu links (`sEDA`, `sEDA CLI`, `Uninstall
     sEDA.lnk`), desktop `sEDA.lnk`, PATH entry once (reinstall does not duplicate), and
@@ -2529,3 +2529,70 @@
   all-users `C:\Program Files\SYUBEA\sEDA` install requires admin approval (not executed
   silently in this non-admin session; verified via `DefaultDirName={autopf}\SYUBEA\sEDA`
   and the per-user `{autopf}` mapping). Inno Setup 6.3+ is required only to rebuild.
+
+
+## 2026-12-29 — Build 65 (v0.1.65): schematic block limitations resolved (KiCad mirror, metadata rules, custom blocks, wire layout, free texts)
+
+- **Version:** `0.1.65` (build 65).
+- **Summary:**
+  - **KiCad mirror**: `write_kicad_sch` now emits every block as a top-level `rectangle`
+    with dashed stroke colored from the block accent/palette and no fill, plus a bold `text`
+    title above the top-left corner (`emit_sch_blocks`), so `.kicad_sch` mirrors show the
+    same functional frames as the SVG/PDF/Web views (validated with KiCad 10.0.9 and 9.0
+    `sch export netlist` / `sch export svg`; both parse and render the titles/frames).
+  - **Classification**: `base_group` now includes library `tags` and maps category/tags
+    deterministically: new `Interface` (RF/wireless, USB-UART, CAN/RS-485/Ethernet, motor
+    drivers) and `Sensors` (category Sensor, IMU/barometer/etc. tags and common sensor names)
+    groups added to `BLOCK_GROUPS` -> Power, Controller, Interface, Sensors, Indicators,
+    Connectors, Other; sensors are checked before the generic multi-pin IO Controller rule;
+    passives/discretes redistribute by shared signal nets with priority Controller >
+    Interface > Sensors > Indicators > Connectors > Power; power-only connectors/passives
+    -> Power; power conversion/fuse/ferrite/virtual -> Power.
+  - **Custom blocks**: `SchBlock.custom` (serde default false); `add_block` sets `custom:
+    true`. `auto_blocks_with(project, library, layout, reset_custom)` (and `auto_blocks`
+    wrapper) preserves custom blocks, excludes their symbols from auto classification,
+    lays them out with the automatic groups, and merges automatic members into a custom
+    block whose name matches an auto group. `--reset` / HTTP `reset` / MCP `reset` discards
+    custom blocks and rebuilds every group; reports include `preserved_custom_blocks` and
+    `reset_custom`.
+  - **Wire-aware layout**: removed the "wires => skip layout" rule. `apply_layout` moves
+    symbols into the block grid and carries pin-attached labels/no-connect markers,
+    junctions on moved pins, wire vertices coinciding with moved pins (splitting segments
+    where a moved pin sits on the segment interior), and free texts within 40 mm of a moved
+    symbol (nearest symbol). The extracted netlist is compared before/after; when any net
+    changes (branch on an unmarked wire interior, floating label on a moving segment, ...)
+    the original schematic is restored, `layout_applied: false`,
+    `moved_symbols: 0`, `moved_texts: 0` and a warning is returned, with frames around the
+    existing placement. Reports add `moved_texts`.
+  - CLI `sch block auto [--no-layout] [--reset]`, HTTP `schematic_blocks_auto` (`layout`,
+    `reset`), MCP `seda_schematic_blocks` (`reset`), `sch describe` blocks now include
+    `custom`; Web editor already renders blocks/palette unchanged (auto preserves custom
+    blocks).
+  - Docs: README functional blocks bullet, `docs/REFERENCE.md` model/functional blocks/
+    validation/limitations, version 0.1.65, test count 150.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `crates/seda-core/src/model.rs`,
+  `crates/seda-schematic/src/blocks.rs`, `crates/seda-kicad/src/lib.rs`,
+  `crates/seda-cli/src/lib.rs`, `crates/seda-cli/src/serve.rs`, `crates/seda-cli/src/mcp.rs`,
+  `crates/seda-cli/tests/cli_flow.rs`, `README.md`, `docs/REFERENCE.md`, `log.md`.
+- **Reason:** user asked to resolve the three build 63 limitations (blocks not written to
+  `.kicad_sch`, heuristic classification / custom groups needing manual add, wire schematics
+  skipping auto layout and free texts not moving).
+- **Validation:**
+  - `cargo test --workspace -j 2`: 150 tests pass (32 test binaries; `seda-schematic`
+    blocks unit tests 8 = previous 4 + metadata classification, custom preserve/reset,
+    wire+text layout, unsafe-wire fallback; CLI/HTTP integration checks `.kicad_sch`
+    rectangles/titles, custom preserve/reset, HTTP `reset`/`custom`).
+  - `python scripts/check_i18n.py`: OK (654/654 keys, rules 32/32, static uncovered 0).
+  - KiCad CLI 10.0.9 and 9.0 on saved blinky `.kicad_sch`: `sch export netlist` and
+    `sch export svg` exit 0; 3 dashed colored rectangles + bold titles
+    `Power`/`Controller`/`Indicators`; SVG preview checked visually; netlist unchanged.
+  - Release build 0.1.65: `seda.exe` sha256 `ef43f0db3c42d11a160d28c2975e40729d7e695c4a777b8db778ac017c46d65c`, `seda-gui.exe` sha256 `a2fbf53667e73d3db9f29058013edff0e22c502178743c71f0b460c235fd5747`;
+    `dist\seda-0.1.65-win64.zip` sha256 `2eb9b5f88c0e526c9f97a1b39fdb0c54dea6e020f6dbdb1fca63988d0315e21d` (16 entries),
+    `dist\seda-0.1.65-setup.exe` sha256 `2878d75f0e33826d3a50b15bd97fa98487f854bc6499457639593d1e7ea25567`; `SHA256SUMS.txt` 18/18 verified.
+  - Extracted-zip restricted-PATH GUI check: `/api/health` 0.1.65, `sEDA - demo` window,
+    exit 0; installer rebuilt with updated payload and silent verification rerun.
+- **Known limitations:** classification is still heuristic for project-specific parts
+  (manual custom blocks survive auto; `--reset` rebuilds); wire layout falls back to framing
+  when moving would change the netlist; `.kicad_sch` blocks are plain rectangles/text (not
+  imported back as sEDA block membership); free texts farther than 40 mm from every symbol
+  stay in place.

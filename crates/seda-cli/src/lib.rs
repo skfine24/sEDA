@@ -337,12 +337,16 @@ struct SchBlockArgs {
 
 #[derive(Subcommand)]
 enum SchBlockCmd {
-    /// Classify symbols into Power / Controller / Indicators / Connectors / Other blocks and frame
-    /// them (arranges symbols and their pin labels into a tidy layout unless --no-layout or wires exist).
+    /// Classify symbols into Power / Controller / Interface / Sensors / Indicators / Connectors /
+    /// Other blocks and frame them (arranges symbols, attached labels, wire vertices and nearby
+    /// free texts into a tidy layout unless --no-layout). User-defined blocks are preserved.
     Auto {
         /// Keep symbol positions; only draw block frames around the existing placement.
         #[arg(long)]
         no_layout: bool,
+        /// Discard user-defined custom blocks and rebuild every group automatically.
+        #[arg(long)]
+        reset: bool,
     },
     /// Add a block frame around the given symbols.
     Add {
@@ -1975,8 +1979,8 @@ fn cmd_sch(project_path: &Path, args: SchArgs, no_save: bool) -> Result<i32, Str
             return Ok(0);
         }
         SchCmd::Block(b) => match b.cmd {
-            SchBlockCmd::Auto { no_layout } => {
-                result = seda_schematic::blocks::auto_blocks(&mut ctx.project, &library, !no_layout);
+            SchBlockCmd::Auto { no_layout, reset } => {
+                result = seda_schematic::blocks::auto_blocks_with(&mut ctx.project, &library, !no_layout, reset);
             }
             SchBlockCmd::Add { name, refs, color } => {
                 result = seda_schematic::blocks::add_block(&mut ctx.project, &library, &name, &refs, color.as_deref())?;
