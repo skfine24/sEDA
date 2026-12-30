@@ -1749,7 +1749,7 @@ fn copper_solids(project: &Project, library: &Library) -> Vec<BrepSolid> {
 
 fn text_faces(
     text: &str,
-    origin: Point2,
+    center: Point2,
     size_mm: f64,
     rot_deg: f64,
     mirror_x: bool,
@@ -1757,6 +1757,9 @@ fn text_faces(
     z: f64,
 ) -> Vec<Face> {
     let cell = (size_mm / 7.0).max(0.05);
+    let box_h = 7.0 * cell;
+    let n = text.chars().count().max(1) as f64;
+    let total_w = (n * 6.0 - 1.0) * cell;
     let mut faces = Vec::new();
     for (ci, ch) in text.chars().enumerate() {
         let Some(rows) = crate::image::glyph(ch) else { continue };
@@ -1772,15 +1775,15 @@ fn text_faces(
                     col += 1;
                 }
                 let end = col; // exclusive
-                let lx0 = (ci as f64 * 6.0 + start as f64) * cell;
-                let lx1 = (ci as f64 * 6.0 + end as f64) * cell;
-                let ly0 = ry as f64 * cell;
-                let ly1 = (ry as f64 + 1.0) * cell;
+                let lx0 = (ci as f64 * 6.0 + start as f64) * cell - total_w / 2.0;
+                let lx1 = (ci as f64 * 6.0 + end as f64) * cell - total_w / 2.0;
+                let (sx0, sx1) = if mirror_x { (-lx1, -lx0) } else { (lx0, lx1) };
+                let ly0 = ry as f64 * cell - box_h / 2.0;
+                let ly1 = (ry as f64 + 1.0) * cell - box_h / 2.0;
                 let mut pts = Vec::with_capacity(4);
-                for (lx, ly) in [(lx0, ly0), (lx1, ly0), (lx1, ly1), (lx0, ly1)] {
-                    let sx = if mirror_x { -lx } else { lx };
-                    let r = rotate_ccw(Point2::new(sx, ly), rot_deg);
-                    pts.push([origin.x + r.x, origin.y + r.y, z]);
+                for (lx, ly) in [(sx0, ly0), (sx1, ly0), (sx1, ly1), (sx0, ly1)] {
+                    let r = rotate_ccw(Point2::new(lx, ly), rot_deg);
+                    pts.push([center.x + r.x, center.y + r.y, z]);
                 }
                 if !top {
                     // Bottom silk faces point downward (-Z).
@@ -1815,18 +1818,11 @@ fn silkscreen_faces(project: &Project) -> Vec<Face> {
         }
         let bottom = fp.side == Side::Bottom;
         let size = 1.0_f64;
-        let cell = size / 7.0;
-        let total_w = (fp.reference.chars().count() as f64 * 6.0 * cell - cell).max(cell);
         // Reference label centered at (fp.x, fp.y - 0.3) extending upward, like the 2D SVG.
-        let ox = if bottom {
-            fp.x + total_w / 2.0
-        } else {
-            fp.x - total_w / 2.0
-        };
-        let origin = Point2::new(ox, fp.y - 0.3 - size);
+        let center = Point2::new(fp.x, fp.y - 0.3 - size / 2.0);
         faces.extend(text_faces(
             &fp.reference,
-            origin,
+            center,
             size,
             0.0,
             bottom,
@@ -1844,9 +1840,14 @@ fn silkscreen_faces(project: &Project) -> Vec<Face> {
         } else {
             1.0
         };
+        let cell = (size / 7.0).max(0.05);
+        let box_h = 7.0 * cell;
+        // KiCad gr_text default justification: horizontal center, vertical bottom;
+        // the text box extends upward from the anchor.
+        let center = Point2::new(t.x, t.y - box_h / 2.0);
         faces.extend(text_faces(
             &t.text,
-            Point2::new(t.x, t.y),
+            center,
             size,
             t.rotation,
             bottom,

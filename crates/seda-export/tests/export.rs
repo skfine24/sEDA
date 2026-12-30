@@ -1,9 +1,9 @@
 use seda_cad::{add_board_text, add_track, add_via, move_footprint, set_outline_rect, sync_board};
 use seda_core::{LabelKind, NetLabel, Point2, Project, SchSymbol};
 use seda_export::{
-    board_png_2d, board_png_3d, board_png_3d_with_base, board_step, board_step_with_options,
-    bom_to_xlsx, mesh_to_ascii_stl, parse_step_mesh, placement_pdf, pos_to_csv, schematic_pdf,
-    StepOptions,
+    board_mesh3d_binary, board_png_2d, board_png_3d, board_png_3d_with_base, board_step,
+    board_step_with_options, bom_to_xlsx, mesh_to_ascii_stl, parse_step_mesh, placement_pdf,
+    pos_to_csv, schematic_pdf, StepOptions,
 };
 use seda_library::Library;
 use seda_bom::{build_bom, BomOptions};
@@ -1099,6 +1099,7 @@ fn step_silkscreen_exports_refs_and_texts() {
     let mut bot_silk = 0usize;
     let mut r1_label = 0usize;
     let mut top_text = 0usize;
+    let mut old_offset_text = 0usize;
     for t in &mesh.triangles {
         let zs = [t[0][2] as f64, t[1][2] as f64, t[2][2] as f64];
         let cx = (t[0][0] + t[1][0] + t[2][0]) as f64 / 3.0;
@@ -1108,8 +1109,14 @@ fn step_silkscreen_exports_refs_and_texts() {
             if cx > 9.0 && cx < 11.0 && cy > 8.5 && cy < 10.0 {
                 r1_label += 1;
             }
-            if cx > 5.0 && cx < 6.2 && cy > 5.0 && cy < 6.1 {
+            // "TOP" at (5, 5), size 1.0: KiCad gr_text centers horizontally and
+            // sits on its baseline (x 3.79..6.21, y 4.0..5.0).
+            if cx > 3.7 && cx < 6.3 && cy > 3.9 && cy < 5.1 {
                 top_text += 1;
+            }
+            // Old top-left anchoring placed glyphs at x 5.0..7.4, y 5.0..6.0.
+            if cx > 6.35 && cy > 5.05 && cy < 6.1 {
+                old_offset_text += 1;
             }
         }
         if zs.iter().all(|z| (z + 1.61).abs() < 1e-3) {
@@ -1120,6 +1127,32 @@ fn step_silkscreen_exports_refs_and_texts() {
     assert!(bot_silk > 20, "bottom silkscreen triangles: {bot_silk}");
     assert!(r1_label >= 6, "R1 reference label triangles above R1: {r1_label}");
     assert!(top_text >= 6, "TOP board text triangles: {top_text}");
+    assert_eq!(old_offset_text, 0, "board text must not be anchored top-left");
+
+    // Native 3D mesh must use the same baseline-centered KiCad text placement.
+    let bin = board_mesh3d_binary(&project, &lib, None);
+    assert_eq!(&bin[..8], b"SEDA3D01");
+    let n = u32::from_le_bytes(bin[8..12].try_into().unwrap()) as usize;
+    let mut min_x = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut min_y = f32::INFINITY;
+    let mut max_y = f32::NEG_INFINITY;
+    for i in 0..n * 3 {
+        let off = 12 + i * 16;
+        let x = f32::from_le_bytes(bin[off..off + 4].try_into().unwrap());
+        let y = f32::from_le_bytes(bin[off + 4..off + 8].try_into().unwrap());
+        let z = f32::from_le_bytes(bin[off + 8..off + 12].try_into().unwrap());
+        if (z - 0.052).abs() < 1e-4 && x < 8.0 {
+            min_x = min_x.min(x);
+            max_x = max_x.max(x);
+            min_y = min_y.min(y);
+            max_y = max_y.max(y);
+        }
+    }
+    // Binary mesh negates board Y (Y-up): board y 4..5 becomes -5..-4.
+    assert!(min_x > 3.7 && max_x < 6.3, "native text x span {min_x}..{max_x}");
+    assert!((min_x + max_x) / 2.0 > 4.9 && (min_x + max_x) / 2.0 < 5.1, "native text centered: {min_x}..{max_x}");
+    assert!(min_y > -5.1 && max_y < -3.9, "native text y span {min_y}..{max_y}");
 }
 
 

@@ -3224,3 +3224,48 @@
     `spcb.exe` (0.1.77) sha256 `3f45b8a43007f26109ce45e5a1c8988d0f9cc012e8631f04661820a5d465bdbc`;
     `opencode-bridge.exe` (0.1.77) sha256
     `2f27fd8eb65ccae7d6e920ff722646216f10bb8146e9ee13203f5b2878c95384`.
+
+## 2026-12-30 - Build 78 / v0.1.78 - Fix silkscreen text anchor (KiCad gr_text center/bottom)
+
+- **Summary:**
+  - KiCad board text (`gr_text`) uses default horizontal-center / vertical-bottom
+    justification: the text box is centered on the anchor X and extends upward
+    (`size_mm`) from the anchor Y, then rotates around the text box center. The
+    standalone renderers treated the anchor as top-left (text extended right/down),
+    shifting silkscreen labels (e.g. SYUBEA, AIRGO AF1400X, BOOT, RST, LED 1-4, CAM,
+    M_LED on P3 1.0.4) by roughly half their width and one text height.
+  - Fixed the anchor in the native 3D scene text builder (`image.rs`
+    `add_silkscreen_texts`), the native 2D board PNG (`board_png_2d`), and the STEP
+    silkscreen exporter (`step.rs`); STEP text glyph placement is now centered on the
+    text box with rotation about that center (bottom-side mirroring preserved). The
+    interactive WebGL mesh (`/api/model3d`) uses the same native scene so it is fixed
+    as well.
+- **Files Changed:** `crates/seda-export/src/image.rs`,
+  `crates/seda-export/src/step.rs`, `crates/seda-export/tests/export.rs`,
+  `Cargo.toml`, `Cargo.lock`, `sPCB-Routing/Cargo.toml`, `sPCB-Routing/Cargo.lock`,
+  `opencode-bridge/Cargo.toml`, `opencode-bridge/Cargo.lock`,
+  `opencode-bridge/README.md`, `opencode-bridge/src/main.rs`,
+  `scripts/seda.iss`, `README.md`, `docs/REFERENCE.md`, `log.md`.
+- **Reason:** user-reported silkscreen position misalignment in the 3D preview after
+  saving P3 1.0.4 as a sEDA project; verified against KiCad 10 SVG export
+  (`text-anchor="middle"`, glyph box ends at the anchor Y).
+- **Validation:**
+  - `cargo test --workspace -j 2`: 172 tests pass (32 suites). Extended
+    `step_silkscreen_exports_refs_and_texts` asserts STEP "TOP" text at (5,5) spans
+    x 3.7..6.3 / y 3.9..5.1 (no old x>6.35 y>5.05 triangles) and the native binary
+    mesh text span is centered at x=5.0 and y in -5.1..-3.9 (Y-up negated).
+  - P3 1.0.4 (saved 0.1.77 project) rendered with release 0.1.78 native engine
+    1600x1200 -> ok, 5,761,703 bytes, ~0.64 s; labels now align with components
+    (SYUBEA centered at board top, BOOT/RST on switches, LED 1-4 at corners).
+    `out/board_3d.png` refreshed (sha256
+    `6453f9eb8adb2597003ac87d114641ca3cd6f95c5763da8e2b80cd0ed29f6d63`);
+    `board check` ok=true, errors=0, waived=596; native/PCB/schematic hashes unchanged.
+  - Release 0.1.78 built: `dist/seda-0.1.78-win64.zip` 10,465,378 bytes sha256
+    `423b296d69847bd5bcd99f7525a83b6d40b20a0524a7c3e13e91292c4fc58b57`;
+    `dist/seda-0.1.78-setup.exe` 9,055,360 bytes sha256
+    `f34b2d2b04a24fee306231b4251e278c2cd58b8dd9d7d39ba66b3e721b2d1514`;
+    `seda.exe` sha256 `eb480904d99a4b2a4f1e554eefe177cc33419f2dd75544153bbe41d1100e87a7`;
+    `seda-gui.exe` sha256 `646cbd1c2f936d108c88adc605097c675f4efdcb694d04d558fabdce41462463`;
+    `spcb.exe` (0.1.78) sha256 `acda6b57073ca7a55b5fa45123038e9f03095f9bfa0ee60c16d0681eeba349a6`;
+    `opencode-bridge.exe` (0.1.78) sha256
+    `f53515a7a1a43e758e91e37ab9018c5bb94ef68f7849edaa6950bb0998ae9691`.

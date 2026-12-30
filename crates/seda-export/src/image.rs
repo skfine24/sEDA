@@ -397,7 +397,17 @@ pub fn board_png_2d(
     }
     for t in &board.texts {
         let p = pt(Point2::new(t.x, t.y));
-        r.draw_text(&t.text, p.0, p.1, (t.size_mm as f32 / 7.0) * scale, [230, 237, 243], false);
+        let cell = ((t.size_mm as f32 / 7.0) * scale).max(0.8);
+        let text_w = (t.text.chars().count().max(1) as f32 * 6.0 - 1.0) * cell;
+        // KiCad gr_text defaults to horizontal center / vertical bottom anchor.
+        r.draw_text(
+            &t.text,
+            p.0 - text_w / 2.0,
+            p.1 - 7.0 * cell,
+            cell,
+            [230, 237, 243],
+            false,
+        );
     }
     Ok(r.to_png())
 }
@@ -1536,8 +1546,14 @@ impl Scene {
                 continue;
             }
             let cell = (t.size_mm as f32 / 7.0).clamp(0.05, 0.45);
-            let mut cx = t.x as f32;
-            let cy = t.y as f32;
+            let size = 7.0 * cell;
+            let n = t.text.chars().count().max(1) as f32;
+            let text_w = (n * 6.0 - 1.0) * cell;
+            // KiCad gr_text default justification: centered horizontally, baseline at
+            // the anchor (glyphs extend upward) and rotated about the text box center.
+            let mut cx = t.x as f32 - text_w / 2.0;
+            let top = t.y as f32 - size;
+            let center = Point2::new(t.x, t.y - (size as f64) / 2.0);
             for ch in t.text.chars() {
                 if let Some(rows) = glyph(ch) {
                     for (ry, row) in rows.iter().enumerate() {
@@ -1546,7 +1562,7 @@ impl Scene {
                                 continue;
                             }
                             let px = cx + col as f32 * cell;
-                            let py = cy + ry as f32 * cell;
+                            let py = top + ry as f32 * cell;
                             let px1 = px + cell * 0.92;
                             let py1 = py + cell * 0.92;
                             let corners = [
@@ -1555,12 +1571,11 @@ impl Scene {
                                 Point2::new(px1 as f64, py1 as f64),
                                 Point2::new(px as f64, py1 as f64),
                             ];
-                            let anchor = Point2::new(t.x, t.y);
                             let pts: Vec<Point2> = corners
                                 .iter()
                                 .map(|p| {
-                                    let d = p.sub(anchor);
-                                    rotate_ccw(d, t.rotation).add(anchor)
+                                    let d = p.sub(center);
+                                    rotate_ccw(d, t.rotation).add(center)
                                 })
                                 .collect();
                             self.add_poly_extruded_flat(&pts, 0.052, [232, 236, 230]);
