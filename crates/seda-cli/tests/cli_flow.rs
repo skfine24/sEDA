@@ -196,6 +196,8 @@ impl MockAi {
             while !st.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
+                        // macOS accepted sockets can inherit the listener's non-blocking mode.
+                        let _ = stream.set_nonblocking(false);
                         let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
                         let mut buf: Vec<u8> = Vec::new();
                         let mut tmp = [0u8; 4096];
