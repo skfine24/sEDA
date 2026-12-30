@@ -719,7 +719,9 @@
     "Loading 3D model...": "3D 모델 불러오는 중...",
     "WebGL is not available": "WebGL을 사용할 수 없습니다",
     "{n} triangles": "삼각형 {n}개",
-    "Interactive 3D ready": "인터랙티브 3D 준비됨"
+    "Interactive 3D ready": "인터랙티브 3D 준비됨",
+    "Drag image to rotate view": "이미지를 드래그하여 시야 회전",
+    "Drag: rotate · Wheel: zoom · Shift/right-drag: pan": "드래그: 회전 · 휠: 확대/축소 · Shift/우클릭: 이동"
   },
   "es": {
     "no project": "sin proyecto",
@@ -1430,7 +1432,9 @@
     "Loading 3D model...": "Cargando modelo 3D...",
     "WebGL is not available": "WebGL no está disponible",
     "{n} triangles": "{n} triángulos",
-    "Interactive 3D ready": "3D interactivo listo"
+    "Interactive 3D ready": "3D interactivo listo",
+    "Drag image to rotate view": "Arrastra la imagen para girar la vista",
+    "Drag: rotate · Wheel: zoom · Shift/right-drag: pan": "Arrastrar: girar · Rueda: zoom · Shift/botón derecho: desplazar"
   },
   "rules": {
     "ko": [

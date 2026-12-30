@@ -3321,3 +3321,47 @@
     `spcb.exe` (0.1.79) sha256 `e490587d4ce6242ff892ddb596af6e8d9877abcf084abf5018cf46b781423d7e`;
     `opencode-bridge.exe` (0.1.79) sha256
     `147b4358a15694d2bf0f6d9320e9b477e261300211c83f69053c804f70b92a43`.
+
+## 2026-12-30 - Build 80 / v0.1.80 - Mouse view-angle controls for 3D preview (robust pointer + image drag)
+
+- **Summary:**
+  - Interactive 3D WebGL viewer mouse controls hardened:
+    - Pointer move/up/cancel/blur listeners are attached to `window` instead of only
+      the canvas, and `setPointerCapture` is wrapped in try/catch, so dragging still
+      works when pointer capture is unavailable or the pointer leaves the canvas.
+    - Left-drag orbits (yaw/pitch), Shift/right/middle-drag pans, wheel zooms,
+      double-click triggers Fit; `preventDefault` avoids selection/context issues;
+      listeners are removed in `viewer3dCleanup()` via `viewer3d.cleanup()`.
+  - Image preview mode is now draggable too: dragging the preview image switches to
+    Interactive 3D and applies the drag rotation immediately (works for all engine
+    selectors), so mouse view-angle adjustment works from the static preview as well.
+  - Added on-screen control hints (`#viewer3d-hint`, `#preview3d-drag-hint`) with
+    ko/es translations: "Drag: rotate ? Wheel: zoom ? Shift/right-drag: pan" and
+    "Drag image to rotate view".
+- **Files Changed:** `crates/seda-cli/assets/editor.html`,
+  `crates/seda-cli/assets/i18n.json`, `scripts/i18n_table.py`,
+  `crates/seda-cli/src/serve.rs`, `Cargo.toml`, `Cargo.lock`,
+  `sPCB-Routing/Cargo.toml`, `sPCB-Routing/Cargo.lock`,
+  `opencode-bridge/Cargo.toml`, `opencode-bridge/Cargo.lock`,
+  `opencode-bridge/README.md`, `opencode-bridge/src/main.rs`,
+  `scripts/seda.iss`, `README.md`, `docs/REFERENCE.md`, `log.md`.
+- **Reason:** user request that the 3D view angle be adjustable with the mouse;
+  strengthens the existing WebGL drag path and extends it to the Image preview.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 173 tests pass (32 suites); static UI marker test
+    includes `applyViewer3dDrag`, `bindImage3dDrag`, `viewer3d-hint`,
+    `preview3d-drag-hint`.
+  - `check_i18n.py`: OK (ko/es 711 keys, 33 rules, static uncovered 0, node --check ok).
+  - In-app browser (release 0.1.80): dialog hint shows Korean mouse instructions;
+    synthetic left-drag on canvas changes yaw -2.19 -> -2.83 and pitch 0.72 -> 1.04;
+    right-drag pan changes center; wheel zoom changes distance; image preview drag
+    switches mode to interactive and changes yaw/pitch (-2.91 -> -3.39 / 1.12 -> 1.36).
+  - Release 0.1.80 built: `dist/seda-0.1.80-win64.zip` 10,473,871 bytes sha256
+    `f978abc7f7d4e00958bbcd555152e14c0c1eb07f509ae262d615d03e7ee006f5`;
+    `dist/seda-0.1.80-setup.exe` 9,060,664 bytes sha256
+    `0b39e969ed0f0d67509cc5648afc225020965cfb49648df14e23b6666561c0e1`;
+    `seda.exe` sha256 `5f924962ad952d92690101ddd636c80f92b4ab45734851be8cf8903761beb70b`;
+    `seda-gui.exe` sha256 `eb75f10a5c11fc8fb2969829026cd6e1422c6ca209d677bbc8e848c4c20b8f8a`;
+    `spcb.exe` (0.1.80) sha256 `c749ae67981b4871fb16fb665cd5995a7795e40df997decdc4d6fd9abad74c82`;
+    `opencode-bridge.exe` (0.1.80) sha256
+    `c6c4ba44eaba4144610767ad567870070f9e7eabc9aa81ac4898b7302b0ecd5c`.

@@ -778,6 +778,9 @@ ROWS = [
     ("WebGL is not available", "WebGL을 사용할 수 없습니다", "WebGL no está disponible"),
     ("{n} triangles", "삼각형 {n}개", "{n} triángulos"),
     ("Interactive 3D ready", "인터랙티브 3D 준비됨", "3D interactivo listo"),
+    # ---------------- 3D viewer mouse controls ----------------
+    ("Drag image to rotate view", "이미지를 드래그하여 시야 회전", "Arrastra la imagen para girar la vista"),
+    ("Drag: rotate · Wheel: zoom · Shift/right-drag: pan", "드래그: 회전 · 휠: 확대/축소 · Shift/우클릭: 이동", "Arrastrar: girar · Rueda: zoom · Shift/botón derecho: desplazar"),
 ]
 
 RULES = [
