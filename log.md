@@ -2596,3 +2596,418 @@
   when moving would change the netlist; `.kicad_sch` blocks are plain rectangles/text (not
   imported back as sEDA block membership); free texts farther than 40 mm from every symbol
   stay in place.
+
+## 2026-12-29 ??Build 66 / v0.1.66 ??live CLI-to-UI sync + embedded sPCB subproject
+
+- **Summary:**
+  - **Live external-change sync in the Web editor**: added lightweight
+    `GET /api/revision` (native `.seda.json` name/size/mtime-ns stamp) and
+    `file_stamp` in `GET /api/state`. The embedded editor polls `/api/revision`
+    every 600 ms and calls `refresh()` automatically when the stamp changes,
+    skipping active drag/draw/command operations and preserving the current
+    viewport. CLI saves and external edits now appear in the open GUI without
+    pressing reload. Status bar reports `Live reload - external changes loaded`.
+  - **Embedded sPCB source subproject**: copied the sPCB-Routing source into
+    `sEDA/sPCB-Routing/` as a regular sEDA-only subproject (not a submodule, no
+    code merge), with an independent embedded version `0.1.66`. The standalone
+    KiCad-facing `C:/MCP/sPCB-Routing` repository remains separately versioned at
+    `0.1.1`.
+  - **Bundled distribution**: `scripts/make_dist.ps1` builds the embedded
+    subproject and copies `spcb.exe` next to `seda.exe` into the portable folder;
+    the zip includes `spcb.exe`, `make_installer.ps1` requires it, and the Inno
+    Setup installer installs/removes it with sEDA. `find_spcb()` already prefers
+    a sibling `spcb.exe`; `seda doctor` now reports
+    `C:\Program Files\SYUBEA\sEDA\spcb.exe`.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `docs/REFERENCE.md`,
+  `crates/seda-cli/src/serve.rs`, `crates/seda-cli/assets/editor.html`,
+  `scripts/make_dist.ps1`, `scripts/make_installer.ps1`, `scripts/seda.iss`,
+  `sPCB-Routing/` (embedded copied source), `log.md`.
+- **Reason:** CLI routing/edits while the GUI was open produced no visible UI
+  change; sEDA routing also depended on a separately installed companion `spcb`.
+- **Root Cause:** `/api/state` reloads from disk, but the editor never polled for
+  external persistence changes or refreshed itself; distribution scripts copied
+  only sEDA binaries and omitted the router.
+- **Validation:**
+  - `cargo test -p seda-cli --lib`: 30/30 pass (new revision-stamp and editor-HTML
+    tests); embedded sPCB `cargo test --workspace` and standalone `cargo test
+    --workspace` pass.
+  - Local HTTP check on `examples/blinky`: `/api/revision` stamp changed after
+    CLI `apply-actions`; `/api/state` reflected `R1` moved to (42,43) and revision
+    changed `9c47cccf -> 84c48e83`.
+  - Release 0.1.66: `seda.exe` sha256 `a0f4de3d...6db4962` (12,757,504 bytes),
+    `seda-gui.exe` sha256 `082b8157...8ad46a` (8,350,720 bytes), bundled
+    `spcb.exe` (embedded 0.1.66) sha256 `616eab35...fbe2a2` (4,535,808 bytes);
+    `dist/seda-0.1.66-win64.zip` sha256 `b678ce5a...f061aa3` (9,646,065 bytes);
+    `dist/seda-0.1.66-setup.exe` sha256 `da7a06f0...9e1d71ed` (8,395,881 bytes);
+    `SHA256SUMS.txt` verified 20 entries.
+  - Standalone KiCad sPCB 0.1.1: `spcb.exe --version` reports `spcb 0.1.1`;
+    installer `dist/sPCB-Routing-Setup-0.1.1-x64.exe` sha256
+    `e530bc82...89ea8dd8d`.
+  - KVM target: sEDA 0.1.66 installed under `C:\Program Files\SYUBEA\sEDA` with
+    bundled `spcb.exe` 0.1.66; standalone sPCB 0.1.1 installed under
+    `C:\Program Files\SYUBEA\sPCB-Routing`; `seda doctor` picks the bundled
+    sibling path. GUI opened P3 routed project; CLI `seda board move R34 --x 115
+    --y 108` changed rev `3c8a8fe4 -> 313038dd` and the open GUI auto-reloaded
+    (status `Live reload - external changes loaded (rev 313038dd)`) without manual
+    refresh.
+- **OpenCode bridge subproject:** added `opencode-bridge/` (sEDA-only, version 0.1.66):
+  Rust local OpenAI-compatible server (`/health`, `/v1/models`, `/v1/chat/completions`,
+  streaming SSE and non-streaming) that invokes `opencode run --format json --agent <agent>`
+  and converts OpenCode JSON events to OpenAI responses; session continuity via OpenCode
+  session IDs; bundled skill `skills/seda-cli/SKILL.md` (installed locally at
+  `C:\MCP\skills\skills\seda-cli`); `make_dist.ps1` builds/copies `opencode-bridge.exe`
+  and `skills/seda-cli/SKILL.md`; `make_installer.ps1` requires `opencode-bridge.exe`.
+  `opencode-bridge.exe` sha256 `df39fcb8...4fd9927` (643,072 bytes).
+- **OpenCode bridge validation:** `cargo build --release`; non-stream response `PONG`,
+  streaming SSE deltas + `[DONE]`, second request reused OpenCode session; end-to-end with
+  project-local `seda` agent and global `seda-cli` skill returned `seda info` result
+  (project `blinky`, 7 footprints) through the bridge; `opencode api GET /api/skill` listed
+  `seda-cli`; zip/installer contain `opencode-bridge.exe` and
+  `skills/seda-cli/SKILL.md`.
+- **Known limitations:** OpenCode bridge requires an OpenCode `seda` agent and the
+  `seda-cli` skill installed in OpenCode; the bundled skill/README provide the setup snippet.
+  Poll is file-stamp based (same-size same-timestamp
+  rewrites in theory undetected; normal atomic saves change mtime/len); polling
+  pauses during drag/draw/in-flight commands; full long-running route jobs still
+  save at the end of a CLI invocation (visible streaming for full route would
+  need per-pass events or stepwise incremental CLI batches).
+
+## 2026-12-30 ??Build 67 / v0.1.67 ??AI/Console panel + streaming CLI console + bundled opencode-bridge
+
+- **Summary:**
+  - **AI / Console tabs** in the right assistant panel (`AI Chat` stays unchanged; `Console`
+    executes sEDA CLI commands in the open project).
+  - **Streaming `/api/cli` endpoint** (`POST {command}`): localhost-only guard; shell-free
+    argv parser with quote handling; optional leading `seda` stripped; `--project <open
+    project>` injected unless `--project` is supplied; `serve` and `mcp` blocked; child CLI
+    stdout/stderr are streamed as NDJSON events (`start`, `stdout`, `stderr`, `progress`
+    every 500 ms, `done` with `ok`/`exit_code`/`elapsed_ms`). Spawns `seda` CLI executable
+    (sibling of `seda-gui.exe`, current `seda.exe`, or PATH; `SEDA_CLI` override).
+  - **Console UI**: executed command line (`seda.exe --project ... <args>`), elapsed/running
+    status, stdout/stderr output, exit code/elapsed result, command history (ArrowUp/Down),
+    Stop (AbortController), Clear, quick buttons (`info`, `board check`, `erc`, `bom jlc`,
+    `route`). Successful commands trigger `refresh()` so board/schematic/summary update;
+    CLI writes are also picked up by the 600 ms `/api/revision` live sync.
+  - **Version lockstep**: sEDA 0.1.67, embedded sPCB-Routing 0.1.67, opencode-bridge 0.1.67;
+    package zip/installer include `spcb.exe`, `opencode-bridge.exe`, and
+    `skills/seda-cli/SKILL.md`.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `docs/REFERENCE.md`,
+  `crates/seda-cli/src/serve.rs`, `crates/seda-cli/assets/editor.html`, `scripts/make_dist.ps1`,
+  `scripts/seda.iss`, `sPCB-Routing/Cargo.toml`, `opencode-bridge/Cargo.toml`,
+  `opencode-bridge/src/main.rs`, `log.md`.
+- **Reason:** user requested a chat/console panel where entered CLI commands are shown as
+  executed with progress and results; continued sEDA/opencode-bridge improvements.
+- **Root Cause:** sEDA editor had only AI chat compose; no endpoint to execute the sEDA CLI
+  from the editor and no streaming progress for long commands.
+- **Validation:**
+  - `cargo test -p seda-cli --lib`: 31/31 pass (new `console_cli_parsing_and_guards`:
+    project injection, quoted args, explicit `--project`, `serve`/`mcp` guards, quotes).
+  - `python scripts/check_i18n.py`: OK (654/654 keys, 32/32 rules, static uncovered 0,
+    `node --check` OK).
+  - `make_dist.ps1`: package built; `seda.exe` sha256 `aea38574...51a701`
+    (12,884,992 bytes); `seda-gui.exe` sha256 `e61755a2...13304c` (8,479,744 bytes);
+    `spcb.exe` 0.1.67 `acc9d935...e7064` (4,535,808 bytes); `opencode-bridge.exe` 0.1.67
+    `33bd12bd...809bed` (642,560 bytes); `seda-0.1.67-win64.zip` sha256
+    `444788cc...9c81ac` (9,726,466 bytes); `seda-0.1.67-setup.exe` sha256
+    `b9c5db52...ba2afe1` (8,449,579 bytes); `SHA256SUMS.txt` verified.
+  - Live HTTP test: `/api/cli {"command":"info"}` returned 81 NDJSON events
+    (`start` command `seda.exe --project ... info`, 77 stdout lines, `done ok=true exit=0
+    elapsed_ms=141`); `board check` returned exit 2; `mcp` blocked with error event.
+  - KVM target installed sEDA 0.1.67 (`seda 0.1.67`); GUI P3 project `Console` tab clicked
+    `info` quick button and displayed executed command, pretty JSON output, and
+    `completed - exit 0 - 0.18s` in the panel and status bar.
+- **Known limitations:** Console runs one command at a time; Stop aborts the HTTP stream and
+  attempts to kill the child process; interactive/long-running server commands (`serve`,
+  `mcp`) are blocked; output is line-streamed as text (not terminal emulation/ANSI).
+
+## 2026-12-30 ??Build 68 / v0.1.68 ??OpenCode tool-progress events in AI panel
+
+- **Summary:** opencode-bridge now converts OpenCode `tool_use` events into SSE delta
+  `seda_progress` chunks (`OpenCode: <tool> (<status>)`); sEDA `ai.rs` extracts
+  `choices[0].delta.seda_progress` and emits `StreamEvent::Tool`, so the AI panel status
+  shows live OpenCode tool progress (skill/shell/etc.) while waiting for the answer.
+  Version lockstep 0.1.68 for sEDA, embedded sPCB-Routing and opencode-bridge.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `docs/REFERENCE.md`,
+  `crates/seda-cli/src/ai.rs`, `scripts/seda.iss`, `sPCB-Routing/Cargo.toml`,
+  `opencode-bridge/Cargo.toml`, `opencode-bridge/src/main.rs`, `log.md`.
+- **Validation:** `cargo test -p seda-cli --lib` 32/32 pass (new
+  `stream_progress_delta_is_extracted`); bridge SSE test through `seda` agent emitted
+  `PROGRESS: OpenCode: skill (completed)`, `PROGRESS: OpenCode: shell (completed)`, then
+  final text `Footprint count: **7**`; package built (0.1.68 setup/zip, spcb 0.1.68,
+  opencode-bridge 0.1.68).
+
+## 2026-12-30 ??Build 69 / v0.1.69 ??opencode-bridge one-command project setup
+
+- **Summary:** added `opencode-bridge --init-project`: creates
+  `<project>/.opencode/opencode.json` with a dedicated `seda` agent (read/glob/grep/skill/shell
+  allowed; direct edit denied) and copies `skills/seda-cli/SKILL.md` to
+  `<project>/.opencode/skills/seda-cli/SKILL.md`; generated config points OpenCode `skills`
+  at `<project>/.opencode/skills`. Existing `.opencode/opencode.json` is left unchanged.
+  Version lockstep 0.1.69 for sEDA, embedded sPCB-Routing and opencode-bridge.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `docs/REFERENCE.md`,
+  `scripts/seda.iss`, `sPCB-Routing/Cargo.toml`, `opencode-bridge/Cargo.toml`,
+  `opencode-bridge/src/main.rs`, `opencode-bridge/README.md`, `log.md`.
+- **Validation:** `--init-project` on clean `examples/blinky` copy created
+  `.opencode/opencode.json` (927 bytes) and `.opencode/skills/seda-cli/SKILL.md` (2,835 bytes);
+  `opencode debug agents` from that project reported `"id": "seda"`; package 0.1.69 built
+  (`seda-0.1.69-win64.zip`, `seda-0.1.69-setup.exe`, embedded spcb/opencode-bridge 0.1.69).
+
+## 2026-12-30 ??Build 70 / v0.1.70 ??Release version check and self-update (`seda update`) + SYUBEA /seda release directory
+
+- **Summary:**
+  - Added `seda update [--check] [--server URL] [--installer] [--apply] [--out DIR] [--current VER]`:
+    fetches the `seda-release/1` JSON manifest (default `http://192.168.0.25:9000/seda`,
+    overridden by `--server` or `SEDA_UPDATE_URL`), reports
+    `current`/`latest`/`update_available`/`notes`, downloads the portable ZIP, verifies
+    size + SHA-256 and extracts to `<SEDA_HOME>/updates/seda-<version>-win64`
+    (default `%USERPROFILE%\sEDA\updates\...`, stripping the archive top folder with
+    path-traversal guards); `--installer` downloads `seda-<version>-setup.exe` and
+    `--apply` runs it with `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` on Windows.
+  - Editor Console quick command `update --check`; `seda doctor` reports `update_url`
+    and the `self_update` capability.
+  - SYUBEA 25 box: new `/var/www/syubea/seda/` release directory (portal `/seda`,
+    version API `/seda/version`, artifact downloads `/seda/download/<file>`, CLI
+    publisher `publish.php`); published releases 0.1.69 and 0.1.70.
+  - Version lockstep 0.1.70 for sEDA, embedded sPCB-Routing and opencode-bridge.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `docs/REFERENCE.md`,
+  `scripts/make_dist.ps1`, `scripts/seda.iss`, `crates/seda-cli/src/update.rs` (new),
+  `crates/seda-cli/src/lib.rs`, `crates/seda-cli/assets/editor.html`,
+  `sPCB-Routing/Cargo.toml`, `opencode-bridge/Cargo.toml`,
+  `opencode-bridge/src/main.rs`, `opencode-bridge/README.md`,
+  `opencode-bridge/skills/seda-cli/SKILL.md`, `log.md`.
+- **Reason:** user requested an sEDA project directory under SYUBEA on server 25 with
+  version-check and update functionality.
+- **Validation:**
+  - `cargo test -p seda-cli --lib`: 37/37 pass (new `update` tests: version comparison,
+    manifest/artifact selection, URL resolution, archive path containment, portable ZIP
+    extraction).
+  - `python scripts/check_i18n.py`: OK (654/654 keys, 32/32 rules, static uncovered 0,
+    `node --check` ok).
+  - Package 0.1.70 built: `seda-0.1.70-win64.zip` 9,770,063 bytes sha256
+    `c6e5b7fe...a3808b`; `seda-0.1.70-setup.exe` 8,465,629 bytes sha256
+    `9b3c5c88...2b4149`; `seda.exe` sha256 `c679dc70...de5955be`; `seda-gui.exe`
+    sha256 `5f292c5c...a3d5644`; embedded `spcb.exe` 0.1.70 sha256 `b628f021...253b02`;
+    `opencode-bridge.exe` 0.1.70 sha256 `dd9e2172...03c3b9`.
+  - Server 25 live HTTP: `/seda` 200; `/seda/version?current=0.1.69` returned
+    `latest=0.1.70`, `update_available=true`, 2 releases; `/seda/publish.php` 404;
+    `/seda/data/releases/seda-0.1.70-setup.exe` 403; download SHA-256 matched manifest
+    (`c6e5b7fe...a3808b`).
+  - Windows client: `seda update --check` (current 0.1.70) -> `update_available=false`;
+    `--check --current 0.1.69` -> `true`; `seda update --current 0.1.69 --out ...`
+    downloaded 9,770,063 bytes, `sha256_verified=true`, extracted 21 files and extracted
+    `seda.exe --version` reported `seda 0.1.70`; `--installer` downloaded 8,465,629-byte
+    setup with `sha256_verified=true`.
+  - KVM target PC: installed 0.1.70 setup (install_exit=0, `seda --version` -> `seda 0.1.70`);
+    `seda update --check --server http://192.168.0.25:9000/seda` returned `latest=0.1.70`,
+    `releases=2`, `update_available=false`.
+
+## 2026-12-30 ??Build 71 / v0.1.71 ??Web/GUI update dialog + POST /api/update
+
+- **Summary:**
+  - Added the editor **Update** top-bar button and command-palette entry
+    (`Check for sEDA updates`) opening an update dialog that shows current/latest
+    version, release notes, server URL and up-to-date/update-available state.
+  - Added loopback-only `POST /api/update` (`{action:"check"}` or
+    `{action:"download", installer?:bool, server?:string}`) reusing `update.rs`;
+    download verifies size + SHA-256 and extracts the portable ZIP (or saves the
+    installer without executing it). No install is launched from the HTTP endpoint.
+  - Dialog supports `Download portable update` (extract to `%USERPROFILE%\\sEDA\\updates\\seda-<ver>-win64`)
+    and `Download installer`; displays saved path, size and `SHA-256 OK`; localized in
+    Korean/Spanish/English (19 new i18n keys, 673 total).
+  - Version lockstep 0.1.71 for sEDA, embedded sPCB-Routing and opencode-bridge;
+    published 0.1.71 to SYUBEA `/seda` on the 25 box (3 releases total).
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `docs/REFERENCE.md`,
+  `scripts/i18n_table.py`, `crates/seda-cli/assets/i18n.json`,
+  `crates/seda-cli/assets/editor.html`, `crates/seda-cli/src/update.rs`,
+  `crates/seda-cli/src/serve.rs`, `scripts/make_dist.ps1`, `scripts/seda.iss`,
+  `sPCB-Routing/Cargo.toml`, `opencode-bridge/Cargo.toml`,
+  `opencode-bridge/src/main.rs`, `opencode-bridge/README.md`, `log.md`.
+- **Reason:** continued improvement of sEDA update flow: expose version check and
+  verified download in the editor instead of CLI/Console only.
+- **Validation:**
+  - `cargo test -p seda-cli --lib`: 39/39 pass (new `update_api_rejects_unknown_action`,
+    `editor_html_has_update_dialog`).
+  - `python scripts/build_i18n.py` + `check_i18n.py`: KO/ES 673 keys, 32/32 rules,
+    static uncovered 0, `node --check` ok.
+  - Package 0.1.71 built: `seda-0.1.71-win64.zip` 9,816,794 bytes sha256
+    `0ded63c8969f46fa497415aa9277e2e45be2481fb24368535c199d14a86652fa`;
+    `seda-0.1.71-setup.exe` 8,500,790 bytes sha256
+    `d8177ea3b37fc7d058195a479e67de5f63bc551005310820e1d2452714147525`; `seda.exe`
+    sha256 `f8ae1d15...c954b9b0`; `seda-gui.exe` sha256 `ff399193...30fe63d`;
+    embedded `spcb.exe` 0.1.71 `0f7cba5a...e4cb43`; `opencode-bridge.exe` 0.1.71
+    `deb02fdc...b5367fb8`.
+  - Live `/api/update`: on 0.1.71 check returned `latest=0.1.71`,
+    `update_available=false`, 3 notes; invalid action rejected; mock 0.1.72 server
+    check returned `update_available=true`, portable download verified SHA-256 and
+    extracted 21 files, installer download verified SHA-256 with `applied=false`.
+  - Browser UI verified on `http://127.0.0.1:8783`: top bar localized `sEDA ???? ??`,
+    modal shows `v0.1.71 ? v0.1.71 sEDA? ?? ?????`; with mock server shows
+    `???? ??: v0.1.72`, `SHA-256 OK`, extracted path after clicking
+    `Portable ???? ????`.
+  - Server 25 `/seda` published 0.1.71; `/seda/version?current=0.1.70` returned
+    `latest=0.1.71`, `update_available=true`, 3 releases.
+  - KVM target PC installed 0.1.71 (`install_exit=0`, `seda 0.1.71`);
+    `seda update --check` returned `latest=0.1.71`, `releases=3`,
+    `update_available=false`.
+
+## 2026-12-30 ??Build 72 / v0.1.72 ??Background update indicator + release selector + `update --list/--release`
+
+- **Summary:**
+  - Editor startup runs one background update check (`checkUpdateQuiet`, POST `/api/update`
+    action `check`): when a newer release exists, the top-bar **Update** button is highlighted
+    (`has-update` dot) and a clickable status-bar link shows
+    `Update available: v<latest>` (localized ko/es/en); failures stay silent.
+  - Update dialog adds a **Release** selector populated from `release_list` (all published
+    versions); portable/installer download buttons are always available so users can
+    upgrade, reinstall the same version, or roll back to an older release. Download
+    responses carry `target`, `direction` (`upgrade`/`downgrade`/`same`), `latest`,
+    `versions` and `release_list` so selection and extracted path stay visible.
+  - CLI: `seda update --list` lists published releases (versions, notes, files);
+    `seda update --release <version>` downloads/installer-applies a specific release
+    (with `--check` it reports `target`, `direction`, `target_notes`).
+  - `/api/update` accepts actions `check`, `list`, `download` with optional `release`.
+  - Version lockstep 0.1.72 for sEDA, embedded sPCB-Routing and opencode-bridge;
+    published 0.1.72 to SYUBEA `/seda` on the 25 box (4 releases total).
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `docs/REFERENCE.md`,
+  `scripts/i18n_table.py`, `crates/seda-cli/assets/i18n.json`,
+  `crates/seda-cli/assets/editor.html`, `crates/seda-cli/src/update.rs`,
+  `crates/seda-cli/src/serve.rs`, `scripts/make_dist.ps1`, `scripts/seda.iss`,
+  `sPCB-Routing/Cargo.toml`, `opencode-bridge/Cargo.toml`,
+  `opencode-bridge/src/main.rs`, `opencode-bridge/README.md`,
+  `opencode-bridge/skills/seda-cli/SKILL.md`, `log.md`.
+- **Reason:** continued improvement of the update flow: surface available updates
+  proactively and support choosing any published release from CLI or editor.
+- **Validation:**
+  - `cargo test -p seda-cli --lib`: 40/40 pass (new `release_target_resolution_and_direction`,
+    extended `editor_html_has_update_dialog` assertions for startup check, status chip,
+    release selector).
+  - `build_i18n.py` / `check_i18n.py`: ko/es 674 keys, 32/32 rules, uncovered 0,
+    `node --check` ok.
+  - Package 0.1.72 built: `seda-0.1.72-win64.zip` 9,846,878 bytes sha256
+    `9939a0b762f127be64a6e05efdc1fe9cccb3ec68d854ae86f9436890f424d883`;
+    `seda-0.1.72-setup.exe` 8,503,517 bytes sha256
+    `b49fa7592954317d9b359a75e84f8c2976f8b96226b94c58b99e6636e7b7f449`;
+    `seda.exe` sha256 `1f1ec49e...256db37` (13,021,696 bytes); `seda-gui.exe`
+    sha256 `cc31e4d2...507fda7` (8,640,512 bytes); embedded `spcb.exe` 0.1.72
+    `4a755b18...540f89`; `opencode-bridge.exe` 0.1.72 `40469354...2aa8f5`.
+  - CLI against server 25 before publish: `update --list` returned
+    `0.1.71,0.1.70,0.1.69`; `update --release 0.1.70 --current 0.1.71` downloaded
+    0.1.70 (`direction=downgrade`, SHA-256 verified) and extracted `seda-0.1.70-win64`
+    (`seda.exe --version` -> `seda 0.1.70`); unknown `--release 9.9.9` returned JSON error
+    and exit 2 with available versions.
+  - `/api/update` against mock server: `list` -> `ok=true`, versions
+    `0.1.73,0.1.72,0.1.71`; `check` -> `update_available=true`, `release_list=3`.
+  - Browser UI on `http://127.0.0.1:8783`: startup indicator set
+    `btn-update` class `btn ghost has-update`, status chip visible
+    `???? ??: v0.1.73`; dialog Release selector options
+    `0.1.73/0.1.72/0.1.71`; selecting `0.1.71` + download extracted
+    `...\updates\seda-0.1.71-win64` with `SHA-256 OK`.
+  - Server 25 published 0.1.72 (4 releases): `/seda/version?current=0.1.71` ->
+    `latest=0.1.72`, `update_available=true`; `seda 0.1.72 update --check` ->
+    up-to-date, `versions=0.1.72,0.1.71,0.1.70,0.1.69`; `seda 0.1.72 update --current 0.1.71`
+    downloaded 0.1.72, extracted `seda.exe --version` -> `seda 0.1.72`.
+  - KVM target PC installed 0.1.72 (`seda 0.1.72`); `update --list` reported 4 versions
+    and `update --check` returned `releases=4`, `update_available=false`.
+
+## 2026-12-30 ??Build 73 / v0.1.73 ??Native via-in-pad DRC check (PCB design quality gate)
+
+- **Summary:**
+  - Added the native `via_in_pad` DRC check to `seda-cad` (`run_drc`, emitted by
+    `seda board check`, editor Check panel, `board stats`, AI/MCP tooling): every via
+    drill hole is tested against SMD pad copper on shared copper layers
+    (`pad_dist < drill/2`), flagging solder-wicking risk with via net/coordinates/
+    drill and pad `REF.N`/net in the item text. Mirrors the sPCB-Routing validation
+    `via_in_pad` rule (no filled/capped-via exception; audited DRC waivers apply).
+  - Added `via_in_pad` to the editor Rules/waiver check list and Korean/Spanish
+    translations (675 i18n keys), so the finding can be reviewed and explicitly
+    waived with an audit reason when a filled/capped via process is ordered.
+  - P3 1.0.3 audit with the release binary: `seda board check` reports
+    `via_in_pad`: 86 via holes overlapping SMD pad copper, identical to the sPCB
+    validation count (GND 40, +3V3 7, VSYS 5, VSYS_S 3, USB/clock/analog/SPI_SCK
+    and others). Automated off-pad relocation search on the current placement found
+    0 clearance-safe moves (84 via groups; 23 large pad/via, 2 multi-pad, 59 no free
+    spot), confirming the residual requires a further layout revision or filled/
+    capped via processing; P3 1.0.3 files were left unchanged.
+  - Version lockstep 0.1.73 for sEDA, embedded sPCB-Routing and opencode-bridge;
+    published 0.1.73 to SYUBEA `/seda` on the 25 box (5 releases total).
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `docs/REFERENCE.md`,
+  `scripts/i18n_table.py`, `crates/seda-cli/assets/i18n.json`,
+  `crates/seda-cli/assets/editor.html`, `crates/seda-cad/src/drc.rs`,
+  `crates/seda-cad/tests/cad.rs`, `scripts/make_dist.ps1`, `scripts/seda.iss`,
+  `sPCB-Routing/Cargo.toml`, `opencode-bridge/Cargo.toml`,
+  `opencode-bridge/src/main.rs`, `opencode-bridge/README.md`, `log.md`.
+- **Reason:** user asked to keep improving PCB design quality; native via-in-pad
+  detection brings the JLCPCB/SMT solder-wicking feedback into sEDA's own DRC gate.
+- **Validation:**
+  - `cargo test -p seda-cad`: 23/23 pass (new
+    `drc_via_in_pad_flags_smd_overlap_and_clears_off_pad`: via at SMD pad center
+    fails with `R1.1`, moved 5 mm off-pad passes).
+  - `cargo test -p seda-cli --lib`: 40/40 pass.
+  - `build_i18n.py` / `check_i18n.py`: ko/es 675 keys, 32/32 rules, uncovered 0,
+    `node --check` ok.
+  - Release 0.1.73 `seda board check` on a copy of P3 1.0.3: `via_in_pad ok=false`,
+    detail `86 via hole(s) overlap SMD pad copper (solder wicking risk)`, 86 items
+    (sample `via_in_pad: via of net XC1 at (127.100, 116.350) drill 0.250 overlaps
+    SMD pad Y2.1 (net XC1)`), matching the sPCB validation count.
+  - Package 0.1.73 built: `seda-0.1.73-win64.zip` 9,848,496 bytes sha256
+    `a010ec7fb8ff6bea95f422c2721df3171a0f612099fdd774d4d3a6bcf969e1f1`;
+    `seda-0.1.73-setup.exe` 8,505,606 bytes sha256
+    `ceaa4b6f3b56344c94251a9bec8838a3fa529207b7271061aa85581e84561a5c`;
+    `seda.exe` sha256 `8c8b6da4...6c9c300a` (13,026,304 bytes); `seda-gui.exe`
+    sha256 `a65fd569...ca1825` (8,644,608 bytes); embedded `spcb.exe` 0.1.73
+    `ccc2cfcf...994148`; `opencode-bridge.exe` 0.1.73 `54897368...40388b2`.
+  - Server 25 `/seda` published 0.1.73 (5 releases); `/seda/version?current=0.1.72`
+    -> `latest=0.1.73`, `update_available=true`; `seda 0.1.73 update --check` ->
+    up-to-date, `releases=5`.
+  - KVM target PC installed 0.1.73 (`seda 0.1.73`); `update --check` returned
+    `releases=5`, versions `0.1.73..0.1.69`, `update_available=false`.
+
+## 2026-12-30 ??Build 74 / v0.1.74 ??Manufacturing package DRC quality gate + blinky via-in-pad fix
+
+- **Summary:**
+  - `seda package` now runs native DRC (all 23 checks including `via_in_pad`, clearance,
+    connectivity, isolated copper, dangling tracks and reference-plane) before writing
+    anything. If DRC fails and `--allow-drc-errors` is not passed, the command prints
+    `{ok:false, error, drc}` with exit code 2 and writes no package files; this prevents
+    accidental manufacturing exports from boards with unresolved quality issues.
+  - Added `seda package --allow-drc-errors` explicit override: package is generated, DRC
+    failures are recorded as `manifest.drc` (`ok`, `errors`, `total_checks`,
+    `failed_checks:[{name, detail, items}]`) and output fields `drc_ok`/`drc_errors`/
+    `drc_failed_checks`, and added to `warnings`. `manifest.drc` is always present.
+  - Fixed the shared `examples/blinky` board via-in-pad: VIN via at (31.875, 12.875)
+    overlapping U1.3 SMD pad moved to (31.875, 11.0) with F.Cu pad stub and B.Cu
+    continuation track (replacing `spcb-track-12`); `blinky board check` passes all checks
+    (including `via_in_pad` clear) and `blinky package` succeeds with `drc_ok=true`.
+  - Version lockstep 0.1.74 for sEDA, embedded sPCB-Routing and opencode-bridge;
+    published 0.1.74 to SYUBEA `/seda` on the 25 box (6 releases total).
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `README.md`, `docs/REFERENCE.md`,
+  `crates/seda-cli/src/lib.rs`, `crates/seda-cli/tests/cli_flow.rs`,
+  `examples/blinky/blinky.seda.json`, `scripts/make_dist.ps1`, `scripts/seda.iss`,
+  `sPCB-Routing/Cargo.toml`, `opencode-bridge/Cargo.toml`,
+  `opencode-bridge/src/main.rs`, `opencode-bridge/README.md`,
+  `opencode-bridge/skills/seda-cli/SKILL.md`, `log.md`.
+- **Reason:** user asked to continue PCB design quality improvement; a hard manufacturing
+  package gate ensures DRC findings (especially via-in-pad) cannot be bypassed unintentionally.
+- **Validation:**
+  - `cargo test -p seda-cli --test cli_flow package_blocks_drc_failing_board_unless_allowed`
+    pass (blocked package writes no manifest; `--allow-drc-errors` succeeds and records
+    `dangling_tracks` in manifest.drc);
+    `full_headless_workflow_from_schematic_to_gerber` pass (DRC-clean project packages
+    normally); `cargo test -p seda-cli --lib` 40/40 pass.
+  - `check_i18n.py` OK (675 keys, rules OK).
+  - Release 0.1.74 on P3 1.0.3 copy: `package` exit 2, `drc.errors=4`
+    (`footprints_inside_outline` 6, `via_in_pad` 86, `isolated_copper` 1,
+    `reference_plane` 40), `manifest.json` not created.
+  - `examples/blinky` after via fix: `board check ok=true errors=0`,
+    `via_in_pad ok=true (1 via clear of SMD pad copper)`, `package ok=true drc_ok=true`.
+  - Package 0.1.74 built: `seda-0.1.74-win64.zip` 9,853,591 bytes sha256
+    `4529c8f86cb33c30a1f5504a4e9bdff0ab9257392abc0a117dfc23d81f30e9f5`;
+    `seda-0.1.74-setup.exe` 8,508,581 bytes sha256
+    `d5ddaf87c906dff534a46f18d948fb0bf854fa3b09ddcce9ced1c1ddb9e5c264`;
+    `seda.exe` sha256 `32827b0b...e95a1283b` (13,038,592 bytes); `seda-gui.exe`
+    sha256 `8b1f4a49...b9ce3bbc` (8,644,608 bytes); embedded `spcb.exe` 0.1.74
+    `18b20df2...c00dfa82`; `opencode-bridge.exe` 0.1.74 `687be468...540435df`.
+  - Server 25 `/seda` published 0.1.74 (6 releases); `/seda/version?current=0.1.73`
+    -> `latest=0.1.74`, `update_available=true`; KVM target PC installed 0.1.74
+    (`seda 0.1.74`), `update --check` returned `releases=6`, versions
+    `0.1.74..0.1.69`, `update_available=false`.

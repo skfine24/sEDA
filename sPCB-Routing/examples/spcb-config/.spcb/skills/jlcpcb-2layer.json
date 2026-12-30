@@ -1,0 +1,19 @@
+{
+  "schema": "spcb-skill/1",
+  "id": "jlcpcb-2layer",
+  "version": "1.2.0",
+  "applies_to": { "layers": 2, "tags": ["jlcpcb", "power"] },
+  "rules": {
+    "overrides": [
+      { "net": "VBUS", "width_mm": 1.0 }
+    ],
+    "length_groups": [],
+    "diff_pairs": []
+  },
+  "checks": [
+    { "type": "min_track_width", "value_mm": 0.15 }
+  ],
+  "notes": [
+    "Example declarative skill pack: edit values and re-run spcb without rebuilding."
+  ]
+}

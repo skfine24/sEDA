@@ -12,7 +12,7 @@ and quick start.
 > Build 64 (v0.1.64) adds a Windows installer (Inno Setup 6): `seda-<version>-setup.exe`
 > installs to `C:\Program Files\SYUBEA\sEDA` with Start Menu/desktop shortcuts, an optional
 > PATH entry and an uninstaller (`scripts/seda.iss`, `scripts/make_installer.ps1`).
-> Build 65 (v0.1.65) resolves the schematic block limitations: blocks are written into the
+> Build 74 (v0.1.74) adds a manufacturing-package DRC quality gate: `seda package` runs native DRC first and refuses to build a package when any check fails (via-in-pad, clearance, connectivity, isolated copper, etc.) unless `--allow-drc-errors` is explicitly passed; manifest/output always record `drc` status and failed check names. Build 73 (v0.1.73) added a native `via_in_pad` DRC check (via drill hole overlapping SMD pad copper, solder-wicking risk; mirrors the sPCB validation check and lists via net/coordinates/drill and pad id/net; audited DRC waivers apply). Build 72 (v0.1.72) added background startup update checking (top-bar highlight + status-bar link), a Release selector for downloading/reinstalling/rolling back any published release, and `seda update --list` / `--release <version>`. Build 71 (v0.1.71) added the Web/GUI update dialog (top-bar Update button, command-palette entry, `POST /api/update` check/download with SHA-256 verification). Build 70 (v0.1.70) added release version checks and self-update (`seda update`, SHA-256 verified download/extract/install) from the SYUBEA `/seda` release directory. Build 69 (v0.1.69) added `opencode-bridge --init-project`. Build 68 (v0.1.68) maps OpenCode tool progress events to the AI panel; Build 67 added the AI/Console panel CLI console (`/api/cli`, streaming NDJSON command output/progress) and embeds opencode-bridge. Build 66 added live external-change sync to the embedded Web editor: the editor polls a cheap `/api/revision` file stamp every 600 ms and refreshes state automatically after CLI/external saves (skipping active drag/draw/command operations). Build 65 resolved the schematic block limitations: blocks are written into the
 > `.kicad_sch` mirror, classification uses library category/tags (Interface / Sensors) and
 > preserves custom blocks (`--reset` rebuilds), layout works with wires (netlist-verified,
 > safe fallback) and moves free texts near symbols.
@@ -421,10 +421,11 @@ blinky/
 | Library | `lib list [--query]`, `lib search <q>`, `lib show <id>`, `lib lint [--part id]`, `lib add <part.json>`, `lib verify --file records.json \| --part ID --distributor D --sku S [--mpn M --stock N --price P --currency USD --url U --note T]` (supplier sourcing verification; MPN mismatch/unsafe URL/negative price rejected; writes `library/sourcing_verified.json`) |
 | Schematic | `sch describe`, `sch pins [--ref R]`, `sch add-part`, `sch connect --from A.1 --to B.2`, `sch wire --points "x,y;..."`, `sch add-label --name N --at x,y \| --at-pin R.1 --kind local\|global\|power`, `sch add-junction`, `sch add-nc`, `sch move`, `sch set`, `sch render --out file.svg`, `sch pdf --out file.pdf` (A4 landscape) |
 | Checks/derived | `erc`, `netlist`, `bom [--format json\|csv\|md\|xlsx\|jlc] [--out file] [--require-verified]` (xlsx defaults to `out/bom.xlsx`; jlc to `out/bom_jlc.csv` in MCP), `pos [--out file] [--format detailed\|jlc] [--smd-only]` (omitting `--out` prints CSV) |
+| Release update | `update [--check] [--list] [--release VER] [--server URL] [--installer] [--apply] [--out DIR] [--current VER]` - fetch `seda-release/1` JSON from the release server (default `http://192.168.0.25:9000/seda`, override `--server` or `SEDA_UPDATE_URL`); `--check` reports current/latest/`update_available`, available `versions` and `release_list`; `--list` returns published releases with notes/files; `--release VER` selects a specific published release (upgrade, reinstall or downgrade) as `target` with `direction`; default downloads the portable ZIP, verifies size + SHA-256, extracts to `<SEDA_HOME>/updates/seda-<version>-win64` (default `%USERPROFILE%\sEDA\updates\...`); `--installer` downloads `seda-<version>-setup.exe`; `--apply` runs it with `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` on Windows. |
 | PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board rules [--min-track-width M] [--min-clearance M] [--min-via-diameter M] [--min-via-drill M] [--hole-clearance M] [--copper-edge-clearance M] [--min-annular-ring M] [--hole-to-board-edge M]` (show/update DRC rules), `board waiver list \| add --check C --contains S [--reason R] \| remove ID` (audited DRC waivers), `board netclass list \| set NAME [--width --clearance --via-diameter --via-drill --nets "A,B" --patterns "USB_*,CC[12]" --max-length MM --max-skew MM --impedance-ohm OHM --impedance-tolerance-pct PCT] \| remove NAME` (netclass management; nets are assigned exclusively, wildcard patterns are matched in class order after explicit nets, optional max-length/skew limits are DRC-enforced, and Default cannot be removed), `board stats` (design-quality metrics, net lengths, layer usage, DRC summary), `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board set REF [--value V] [--mpn M]` (value mirrors to the schematic symbol), `board remove-footprint REF` (locked footprints must be unlocked), `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--width N] [--height N]`, `board placement-pdf --out file.pdf`, `board step --out file.step [--board-only] [--fuse-shapes] [--timestamp TS] [--copper] [--silkscreen] [--drill-holes]` (AP214 3D assembly STEP) |
 | Skills | `skill list`, `skill show <id>`, `skill add <file>`, `skill apply <id>`, `skill disable <id>`, `skill remove <id>`, `skill check` |
 | Routing | `route [--optimize] [--place] [--joint] [--place-candidates N] [--refine N] [--place-iterations N] [--incremental --nets "A,B" | --footprint REF] [--grid] [--passes] [--attempts] [--seed] [--via-cost] [--via-costs] [--net-weight NET=W] [--neck-down-width] [--auto-neck-down] [--objective] [--neck-caps] [--spcb PATH] [--drc]` |
-| Export | `gerber [--out DIR] [--zone-step MM]` (Gerber + Excellon, copper zone fill), `package [--out DIR] [--zone-step MM]` (complete manufacturing package: gerbers, BOM/CPL, PDFs, PNGs, `manifest.json`, `gerbers.zip`, `package.zip`), `sch render`, `board render` (SVG), `step-import <file.step> [--out mesh.stl\|obj]` (STEP B-rep tessellation summary + optional STL/OBJ) |
+| Export | `gerber [--out DIR] [--zone-step MM]` (Gerber + Excellon, copper zone fill), `package [--out DIR] [--zone-step MM] [--allow-drc-errors]` (complete manufacturing package: gerbers, BOM/CPL, PDFs, PNGs, `manifest.json`, `gerbers.zip`, `package.zip`; blocked by failing native DRC unless `--allow-drc-errors`), `sch render`, `board render` (SVG), `step-import <file.step> [--out mesh.stl\|obj]` (STEP B-rep tessellation summary + optional STL/OBJ) |
 | AI assistant | `ai status`, `ai setup --base-url URL --model NAME [--path P] [--api-key K\|--clear-api-key] [--temperature T] [--max-tokens N] [--timeout-secs N] [--system-prompt S\|--clear-system-prompt] [--reset]`, `ai ask [--text] [PROMPT...]` (stdin if no prompt; exit 2 + `{ok:false,error}` on failure), `ai chat` (stdin REPL; `/clear`, `/status`, `/exit`), `ai models` (`GET <root>/models`; exit 2 + `{ok:false,error}` on failure), `ai prompt`, `apply-actions --file actions.json` (apply explicit edit action batch / AI proposal object and save; all-or-nothing, max 20 actions) |
 | Interfaces | `serve [--host 127.0.0.1] [--port 8765] [--no-open]`, `mcp` |
 
@@ -585,8 +586,9 @@ arguments (project defaults → skill → CLI overrides).
    `out/spcb-work/<name>.kicad_pcb` + `.kicad_pro` (with netclasses/rules from the project)
    and `out/spcb-work/<name>.requirements.json` (resolved per-net overrides, length groups and
    explicit diff pairs; passed as `--requirements` to `spcb plan`/`spcb optimize`).
-2. Locates `spcb` via `--spcb`, `SPCB_BIN`, same directory, PATH, or the sibling
-   `../sPCB-Routing/target/{release,debug}/spcb(.exe)` workspace.
+2. Locates `spcb` via `--spcb`, `SPCB_BIN`, the bundled `spcb.exe` next to `seda.exe`
+   (release payload/installer), PATH, or `sPCB-Routing/target/{release,debug}/spcb(.exe)`
+   (including the embedded `sEDA/sPCB-Routing/` source subproject).
 3. Runs:
    - `spcb plan --stage all` when `--place` is given, else `spcb plan --stage route`
      (adds `--auto-neck-down` when requested);
@@ -787,6 +789,10 @@ placement/rotation/side/lock; `board add-track`, `board add-via`, `board add-zon
   schematic/board references and unknown library parts. Board-only footprints are ignored.
 - `track_width` — minimum width rule (+ warning when narrower than netclass width)
 - `via_size` — diameter/drill/annular-ring rules
+- `via_in_pad` - open via drill holes overlapping SMD pad copper on shared copper layers
+  (solder wicking during reflow); reports `via of net ... at (x, y) drill ... overlaps SMD pad REF.N`
+  for every overlap. Mirrors the sPCB validation check; use an audited DRC waiver only for
+  boards with explicitly ordered filled/capped vias.
 - `pad_annular_ring` — plated through-hole pads: `(min(width, height) - drill) / 2` must be at
   least `design_rules.min_annular_ring` (default 0.13 mm; NPTH/SMD pads skipped)
 - `clearance` — copper-to-copper clearance between different nets on shared layers (pads,
@@ -898,8 +904,18 @@ the fill engine's 4M sample limit or that cannot be filled is reported as a `zon
 
 ## Manufacturing package (`seda package`)
 
-`seda --project <dir> package [--out DIR] [--zone-step MM]` builds into `<project>/out/package`
-by default:
+`seda --project <dir> package [--out DIR] [--zone-step MM] [--allow-drc-errors]` builds into
+`<project>/out/package` by default.
+
+**DRC quality gate (build 74+):** native DRC (all checks, including `via_in_pad`, clearance,
+connectivity, isolated copper, unrouted/dangling tracks and reference-plane checks) runs before
+any package file is written. If DRC fails and `--allow-drc-errors` is not passed, the command
+returns exit code 2 with JSON `{ok:false, error, drc:{ok, errors, total_checks, failed_checks}}`
+and writes nothing. With `--allow-drc-errors` the package is built, failed check names/details
+are recorded in `manifest.drc` and result fields `drc_ok`/`drc_errors`/`drc_failed_checks`, and
+a warning is added. `manifest.json` always includes the `drc` summary.
+
+Package contents:
 
 - `gerbers/` — native Gerber RS-274X + Excellon drills (see next section).
 - `bom.csv`, `bom.xlsx`, `bom_jlc.csv` (JLCPCB-style `Comment,Designator,Footprint,LCSC Part #`).
@@ -1326,7 +1342,7 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) + seda-gui(.exe) (v0.1.65, build 65)
+cargo build --release        # target/release/seda(.exe) + seda-gui(.exe) (v0.1.74, build 74)
 cargo test --workspace       # 150 tests
 ```
 
@@ -1362,7 +1378,7 @@ cargo test --workspace       # 150 tests
   `MinVersion=10.0`, `SetupLogging=yes`. The installer is not code-signed.
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 65 = `0.1.65`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 74 = `0.1.74`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -2137,6 +2153,15 @@ cargo test --workspace       # 150 tests
 - **BOM grouping polish:** missing-MPN / unverified-sourcing issues are reported once per
   grouped BOM row (references aggregated) instead of once per symbol.
 
+## OpenCode bridge (`opencode-bridge.exe`)
+
+sEDA 0.1.74 bundles `opencode-bridge.exe`, a local OpenAI-compatible HTTP adapter
+(`/health`, `/v1/models`, `/v1/chat/completions`) that delegates prompts to OpenCode
+(`opencode run --format json --agent <agent>`). Configure sEDA AI Settings with Base URL
+`http://127.0.0.1:8790/v1`, Model `opencode/seda`, Path `/chat/completions`. The bundled
+`skills/seda-cli/SKILL.md` plus a dedicated OpenCode `seda` agent let OpenCode drive sEDA
+through its CLI (native saves are picked up by the open editor's `/api/revision` poll).
+
 ## Current limitations (honest scope)
 
 - **Windows installer (build 64+):** `seda-<version>-setup.exe` is not code-signed, so
@@ -2161,8 +2186,9 @@ cargo test --workspace       # 150 tests
   HAL stubs (C) must be wired to the MCU SDK. Simulation is logical (no timing, ADC/PWM or
   peripherals); `custom_code` is appended verbatim and is not parsed/simulated. The
   controller is assumed to be a schematic symbol with input/output/bidirectional pins.
-- **sPCB routing workflow (build 60+):** routing requires the external `spcb` executable
-  (found via `--spcb`/`SPCB_BIN`/PATH/sibling workspace); the route dialog stores defaults in
+- **sPCB routing workflow (build 60+, bundled build 66+):** routing uses `spcb` (bundled
+  `spcb.exe` next to `seda.exe` in sEDA 0.1.66+; overrides via `--spcb`/`SPCB_BIN`/PATH/sibling
+  workspace); the route dialog stores defaults in
   the native project (`routing`), and boolean project defaults are OR-combined with CLI flags
   (turn them off in the dialog / `update_routing`). `--neck-down-all` requires an explicit
   `--neck-down-width`. `route`/`optimize` keep the existing placement; sPCB placement runs in

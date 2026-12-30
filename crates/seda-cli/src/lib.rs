@@ -17,6 +17,7 @@ mod route_opts;
 mod route_req;
 pub mod serve;
 mod sourcing;
+mod update;
 
 use std::collections::BTreeMap;
 use std::io::BufRead;
@@ -121,6 +122,8 @@ enum Commands {
     StepImport(StepImportArgs),
     /// Serve the embedded Web schematic/PCB editor.
     Serve(ServeArgs),
+    /// Check the release server for a newer version and download/apply updates.
+    Update(update::UpdateArgs),
     /// Run the dedicated MCP stdio server.
     Mcp,
 }
@@ -929,6 +932,9 @@ struct PackageArgs {
     /// Copper zone scanline fill step in mm (default 0.25).
     #[arg(long)]
     zone_step: Option<f64>,
+    /// Generate the package even if native DRC fails (failures are recorded in manifest/result).
+    #[arg(long)]
+    allow_drc_errors: bool,
 }
 
 #[derive(Args)]
@@ -1112,6 +1118,7 @@ fn dispatch(cli: Cli) -> Result<i32, String> {
             let ctx = load_project(&cli.project)?;
             serve::cmd_serve(ctx.dir, a.host, a.port, a.no_open)
         }
+        Commands::Update(a) => update::cmd_update(&a),
         Commands::Mcp => Ok(mcp::cmd_mcp()),
     }
 }
@@ -1489,8 +1496,10 @@ fn cmd_doctor(project: &Path) -> Result<i32, String> {
             "web_editor": true,
             "ai_assistant": true,
             "skills": true,
+            "self_update": true,
             "cross_platform": ["windows", "macos", "linux"]
         },
+        "update_url": update::default_update_url(),
         "ai": ai_info,
         "env": {
             "SEDA_HOME": std::env::var("SEDA_HOME").ok(),
@@ -1498,6 +1507,7 @@ fn cmd_doctor(project: &Path) -> Result<i32, String> {
             "KICAD_CLI": std::env::var("KICAD_CLI").ok(),
             "SEDA_AI_BASE_URL": std::env::var("SEDA_AI_BASE_URL").ok(),
             "SEDA_AI_MODEL": std::env::var("SEDA_AI_MODEL").ok(),
+            "SEDA_UPDATE_URL": std::env::var("SEDA_UPDATE_URL").ok(),
             "SEDA_AI_API_KEY_SET": !std::env::var("SEDA_AI_API_KEY").unwrap_or_default().trim().is_empty(),
         }
     });
@@ -3516,10 +3526,58 @@ fn cmd_gerber(project_path: &Path, args: GerberArgs) -> Result<i32, String> {
 fn cmd_package(project_path: &Path, args: PackageArgs) -> Result<i32, String> {
     let ctx = load_project(project_path)?;
     let library = load_library(&ctx)?;
+
+    // Manufacturing quality gate: never emit a release package from a DRC-failing board unless
+    // the caller explicitly opts in (`--allow-drc-errors`); the manifest always records DRC.
+    let drc = run_drc(&ctx.project, &library);
+    let failed_checks: Vec<Value> = drc
+        .checks
+        .iter()
+        .filter(|c| !c.ok)
+        .map(|c| {
+            json!({
+                "name": c.name,
+                "detail": c.detail,
+                "items": c.items.len(),
+            })
+        })
+        .collect();
+    let failed_names: Vec<String> = drc
+        .checks
+        .iter()
+        .filter(|c| !c.ok)
+        .map(|c| c.name.clone())
+        .collect();
+    let drc_summary = json!({
+        "ok": drc.ok,
+        "errors": drc.errors,
+        "total_checks": drc.checks.len(),
+        "failed_checks": failed_checks,
+    });
+    if !drc.ok && !args.allow_drc_errors {
+        print_json(&json!({
+            "ok": false,
+            "error": format!(
+                "native DRC failed: {} error(s) on {}; fix the board (or pass --allow-drc-errors to package with recorded DRC failures)",
+                drc.errors,
+                failed_names.join(", ")
+            ),
+            "drc": drc_summary,
+        }))?;
+        return Ok(2);
+    }
+
     let out = args.out.unwrap_or_else(|| ctx.dir.join("out").join("package"));
     std::fs::create_dir_all(&out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
     let mut files: Vec<PathBuf> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();
+    if !drc.ok {
+        warnings.push(format!(
+            "native DRC failed ({} error(s): {}); package generated with --allow-drc-errors",
+            drc.errors,
+            failed_names.join(", ")
+        ));
+    }
 
     // 1. Gerbers + Excellon drills
     let gerber_dir = out.join("gerbers");
@@ -3624,6 +3682,7 @@ fn cmd_package(project_path: &Path, args: PackageArgs) -> Result<i32, String> {
         "bom_rows": bom.rows.len(),
         "bom_errors": bom.errors,
         "bom_warnings": bom.warnings,
+        "drc": drc_summary,
         "gerber": {
             "files": gerber_report.files.len(),
             "drills": gerber_report.drills,
@@ -3673,6 +3732,9 @@ fn cmd_package(project_path: &Path, args: PackageArgs) -> Result<i32, String> {
         "file_count": entries.len() + 1,
         "bom_rows": bom.rows.len(),
         "bom_warnings": bom.warnings,
+        "drc_ok": drc.ok,
+        "drc_errors": drc.errors,
+        "drc_failed_checks": failed_names,
         "zones_filled": gerber_report.zones_filled,
         "zone_features": gerber_report.zone_features,
         "warnings": warnings,

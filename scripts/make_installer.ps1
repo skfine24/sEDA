@@ -38,7 +38,7 @@ $OutputDir = [System.IO.Path]::GetFullPath($OutputDir)
 if (-not (Test-Path $PayloadDir)) {
     throw "payload folder not found: $PayloadDir (run scripts\make_dist.ps1 first)"
 }
-foreach ($required in @("seda.exe", "seda-gui.exe", "README.md", "LICENSE")) {
+foreach ($required in @("seda.exe", "seda-gui.exe", "spcb.exe", "opencode-bridge.exe", "README.md", "LICENSE")) {
     if (-not (Test-Path (Join-Path $PayloadDir $required))) {
         throw "payload is missing $required : $PayloadDir"
     }

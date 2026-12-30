@@ -1,10 +1,10 @@
 //! Embedded Web editor server (`seda serve`): a small std-only HTTP server
 //! that serves the single-file UI and the shared typed command API.
 
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::process::{Command, Stdio}; use std::sync::mpsc; use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
@@ -17,8 +17,33 @@ use crate::project::{
 
 const EDITOR_HTML: &str = include_str!("../assets/editor.html");
 
+fn native_file_stamp(path: &Path) -> Result<String, String> {
+    let meta = std::fs::metadata(path)
+        .map_err(|e| format!("cannot stat {}: {e}", path.display()))?;
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    Ok(format!("{name}:{}:{modified}", meta.len()))
+}
+
+/// Cheap project change token for live editor sync with external CLI saves.
+fn revision_value(project_dir: &Path) -> Result<Value, String> {
+    let (_, native_path) = crate::project::resolve_native(project_dir)?;
+    let stamp = native_file_stamp(&native_path)?;
+    Ok(json!({
+        "ok": true,
+        "stamp": stamp,
+        "native_file": native_path.to_string_lossy(),
+    }))
+}
+
 fn load_state(project_dir: &Path) -> Result<Value, String> {
     let ctx = load_project(project_dir)?;
+    let file_stamp = native_file_stamp(&ctx.native_path).unwrap_or_default();
     let lib = load_library(&ctx)?;
     let schematic = ops::schematic_describe(&ctx.project, &lib);
     let board = ops::board_describe(&ctx.project, &lib);
@@ -28,6 +53,7 @@ fn load_state(project_dir: &Path) -> Result<Value, String> {
         "name": ctx.project.name,
         "revision": ctx.project.revision,
         "native_file": ctx.native_path,
+        "file_stamp": file_stamp,
         "schematic": schematic,
         "board": board,
         "routing": ctx.project.routing,
@@ -1392,6 +1418,7 @@ fn respond(stream: &mut TcpStream, status: u16, content_type: &str, body: &[u8])
         200 => "OK",
         204 => "No Content",
         400 => "Bad Request",
+        403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
         500 => "Internal Server Error",
@@ -1406,6 +1433,304 @@ fn respond(stream: &mut TcpStream, status: u16, content_type: &str, body: &[u8])
     let _ = stream.flush();
 }
 
+
+fn cli_executable() -> Result<PathBuf, String> {
+    if let Ok(v) = std::env::var("SEDA_CLI") {
+        let p = PathBuf::from(v.trim());
+        if !v.trim().is_empty() && p.is_file() {
+            return Ok(p);
+        }
+    }
+    let exe_name = if cfg!(windows) { "seda.exe" } else { "seda" };
+    if let Ok(cur) = std::env::current_exe() {
+        let fname = cur.file_name().and_then(|s| s.to_str()).unwrap_or("");
+        if fname.eq_ignore_ascii_case(exe_name) || fname.eq_ignore_ascii_case("seda") {
+            return Ok(cur);
+        }
+        if let Some(dir) = cur.parent() {
+            let sib = dir.join(exe_name);
+            if sib.is_file() {
+                return Ok(sib);
+            }
+        }
+    }
+    if let Ok(path_var) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let p = dir.join(exe_name);
+            if p.is_file() {
+                return Ok(p);
+            }
+        }
+    }
+    Err(format!("sEDA CLI executable '{exe_name}' not found next to the editor server or in PATH"))
+}
+
+fn split_cli_args(input: &str) -> Result<Vec<String>, String> {
+    let mut args: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut chars = input.chars().peekable();
+    let mut quote: Option<char> = None;
+    let mut has_token = false;
+    while let Some(c) = chars.next() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some('"') if c == '\\' => {
+                if let Some(&next) = chars.peek() {
+                    if next == '"' || next == '\\' {
+                        cur.push(chars.next().unwrap());
+                    } else {
+                        cur.push(c);
+                    }
+                } else {
+                    cur.push(c);
+                }
+            }
+            Some(_) => cur.push(c),
+            None if c == '\'' || c == '"' => {
+                quote = Some(c);
+                has_token = true;
+            }
+            None if c.is_whitespace() => {
+                if has_token {
+                    args.push(std::mem::take(&mut cur));
+                    has_token = false;
+                }
+            }
+            None => {
+                cur.push(c);
+                has_token = true;
+            }
+        }
+    }
+    if quote.is_some() {
+        return Err("unterminated quote in command".into());
+    }
+    if has_token {
+        args.push(cur);
+    }
+    Ok(args)
+}
+
+fn quote_cli_display(arg: &str) -> String {
+    if arg.is_empty() {
+        return "\"\"".into();
+    }
+    if arg.chars().any(|c| c.is_whitespace() || c == '"' || c == '\'') {
+        format!("\"{}\"", arg.replace('"', "\\\""))
+    } else {
+        arg.to_string()
+    }
+}
+
+fn cli_command_for_project(project_dir: &Path, raw: &str) -> Result<(Vec<String>, String, String), String> {
+    let mut tokens = split_cli_args(raw.trim())?;
+    if tokens.is_empty() {
+        return Err("empty command".into());
+    }
+    if tokens.first().map(|s| s == "$").unwrap_or(false) {
+        tokens.remove(0);
+    }
+    if tokens.is_empty() {
+        return Err("empty command".into());
+    }
+    if tokens[0].eq_ignore_ascii_case("seda") || tokens[0].eq_ignore_ascii_case("seda.exe") {
+        tokens.remove(0);
+    }
+    if tokens.is_empty() {
+        return Err("missing command after seda".into());
+    }
+    let first = tokens[0].to_ascii_lowercase();
+    if first == "serve" || first == "mcp" {
+        return Err(format!("'{first}' is a long-running server command and is not allowed in the Console"));
+    }
+    let has_project = tokens
+        .iter()
+        .any(|t| t == "--project" || t.starts_with("--project="));
+    let mut args: Vec<String> = Vec::new();
+    if !has_project {
+        args.push("--project".into());
+        args.push(project_dir.to_string_lossy().to_string());
+    }
+    args.extend(tokens.iter().cloned());
+    let exe_display = if cfg!(windows) { "seda.exe" } else { "seda" };
+    let display = format!(
+        "{} {}",
+        exe_display,
+        args.iter().map(|a| quote_cli_display(a)).collect::<Vec<_>>().join(" ")
+    );
+    let raw_clean = raw.trim().to_string();
+    Ok((args, display, raw_clean))
+}
+
+fn stream_cli_command(stream: &mut TcpStream, project_dir: &Path, raw: &str) {
+    let write_event = |stream: &mut TcpStream, ev: &Value| -> bool {
+        let mut line = ev.to_string();
+        line.push('\n');
+        stream.write_all(line.as_bytes()).is_ok() && stream.flush().is_ok()
+    };
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
+    if stream.write_all(head.as_bytes()).is_err() || stream.flush().is_err() {
+        return;
+    }
+    let started = Instant::now();
+    let cli = match cli_executable() {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = write_event(stream, &json!({"type": "error", "message": e}));
+            let _ = write_event(stream, &json!({"type": "done", "ok": false, "exit_code": Value::Null, "elapsed_ms": started.elapsed().as_millis() as u64}));
+            return;
+        }
+    };
+    let (args, display, typed) = match cli_command_for_project(project_dir, raw) {
+        Ok(v) => v,
+        Err(e) => {
+            let _ = write_event(stream, &json!({"type": "start", "command": raw.trim(), "typed": raw.trim(), "project": project_dir}));
+            let _ = write_event(stream, &json!({"type": "error", "message": e}));
+            let _ = write_event(stream, &json!({"type": "done", "ok": false, "exit_code": Value::Null, "elapsed_ms": started.elapsed().as_millis() as u64}));
+            return;
+        }
+    };
+    if !write_event(stream, &json!({
+        "type": "start",
+        "command": display,
+        "typed": typed,
+        "args": args,
+        "project": project_dir,
+        "elapsed_ms": 0
+    })) {
+        return;
+    }
+    let mut cmd = Command::new(&cli);
+    cmd.args(&args);
+    cmd.current_dir(project_dir);
+    cmd.stdin(Stdio::null());
+    cmd.stdout(Stdio::piped());
+    cmd.stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = write_event(stream, &json!({"type": "error", "message": format!("cannot start sEDA CLI: {e}")}));
+            let _ = write_event(stream, &json!({"type": "done", "ok": false, "exit_code": Value::Null, "elapsed_ms": started.elapsed().as_millis() as u64}));
+            return;
+        }
+    };
+    enum CliStreamEvent {
+        Stdout(String),
+        Stderr(String),
+    }
+    let (tx, rx) = mpsc::channel::<CliStreamEvent>();
+    let out_handle = child.stdout.take().map(|pipe| {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+                if tx.send(CliStreamEvent::Stdout(line)).is_err() {
+                    break;
+                }
+            }
+        })
+    });
+    let err_handle = child.stderr.take().map(|pipe| {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+                if tx.send(CliStreamEvent::Stderr(line)).is_err() {
+                    break;
+                }
+            }
+        })
+    });
+    let mut exit_status = None;
+    let mut disconnected = false;
+    let mut last_progress = Instant::now();
+    loop {
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(CliStreamEvent::Stdout(line)) => {
+                if !write_event(stream, &json!({"type": "stdout", "line": line})) {
+                    disconnected = true;
+                    break;
+                }
+            }
+            Ok(CliStreamEvent::Stderr(line)) => {
+                if !write_event(stream, &json!({"type": "stderr", "line": line})) {
+                    disconnected = true;
+                    break;
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if exit_status.is_none() {
+                    if let Ok(Some(status)) = child.try_wait() {
+                        exit_status = Some(status);
+                        break;
+                    }
+                }
+                if last_progress.elapsed() >= Duration::from_millis(500) {
+                    let _ = write_event(stream, &json!({
+                        "type": "progress",
+                        "state": "running",
+                        "elapsed_ms": started.elapsed().as_millis() as u64
+                    }));
+                    last_progress = Instant::now();
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                if exit_status.is_none() {
+                    if let Ok(Some(status)) = child.try_wait() {
+                        exit_status = Some(status);
+                    }
+                }
+                break;
+            }
+        }
+    }
+    if disconnected {
+        let _ = child.kill();
+    }
+    let final_status = if let Some(s) = exit_status {
+        Some(s)
+    } else {
+        child.wait().ok()
+    };
+    if let Some(h) = out_handle {
+        let _ = h.join();
+    }
+    if let Some(h) = err_handle {
+        let _ = h.join();
+    }
+    while let Ok(ev) = rx.try_recv() {
+        if disconnected {
+            break;
+        }
+        match ev {
+            CliStreamEvent::Stdout(line) => {
+                if !write_event(stream, &json!({"type": "stdout", "line": line})) {
+                    disconnected = true;
+                    break;
+                }
+            }
+            CliStreamEvent::Stderr(line) => {
+                if !write_event(stream, &json!({"type": "stderr", "line": line})) {
+                    disconnected = true;
+                    break;
+                }
+            }
+        }
+    }
+    if !disconnected {
+        let ok = final_status.as_ref().map(|s| s.success()).unwrap_or(false);
+        let _ = write_event(stream, &json!({
+            "type": "done",
+            "ok": ok,
+            "exit_code": final_status.and_then(|s| s.code()),
+            "elapsed_ms": started.elapsed().as_millis() as u64
+        }));
+    }
+}
+
 fn handle_client(mut stream: TcpStream, project_dir: &Path) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
     let (method, path, body) = match read_http_request(&mut stream) {
@@ -1418,6 +1743,17 @@ fn handle_client(mut stream: TcpStream, project_dir: &Path) {
     } else if method == "GET" && path_only == "/api/health" {
         let text = json!({"ok": true, "name": "sEDA", "version": env!("CARGO_PKG_VERSION")}).to_string();
         respond(&mut stream, 200, "application/json; charset=utf-8", text.as_bytes());
+    } else if method == "GET" && path_only == "/api/revision" {
+        match revision_value(project_dir) {
+            Ok(v) => {
+                let text = v.to_string();
+                respond(&mut stream, 200, "application/json; charset=utf-8", text.as_bytes());
+            }
+            Err(e) => {
+                let text = json!({"ok": false, "error": e}).to_string();
+                respond(&mut stream, 200, "application/json; charset=utf-8", text.as_bytes());
+            }
+        }
     } else if method == "GET" && path_only == "/api/state" {
         match load_state(project_dir) {
             Ok(v) => {
@@ -1432,6 +1768,40 @@ fn handle_client(mut stream: TcpStream, project_dir: &Path) {
     } else if method == "GET" && path_only == "/api/library" {
         let res = handle_library_query(project_dir, &path);
         respond(&mut stream, 200, "application/json; charset=utf-8", res.to_string().as_bytes());
+    } else if method == "POST" && path_only == "/api/cli" {
+        let loopback = stream.peer_addr().map(|a| a.ip().is_loopback()).unwrap_or(false);
+        if !loopback {
+            let text = json!({"ok": false, "error": "Console CLI endpoint is local-only"}).to_string();
+            respond(&mut stream, 403, "application/json; charset=utf-8", text.as_bytes());
+            return;
+        }
+        match serde_json::from_slice::<Value>(&body) {
+            Ok(req) => {
+                let raw = req.get("command").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+                stream_cli_command(&mut stream, project_dir, &raw);
+            }
+            Err(e) => {
+                let text = json!({"ok": false, "error": format!("invalid JSON: {e}")}).to_string();
+                respond(&mut stream, 400, "application/json; charset=utf-8", text.as_bytes());
+            }
+        }
+    } else if method == "POST" && path_only == "/api/update" {
+        let loopback = stream.peer_addr().map(|a| a.ip().is_loopback()).unwrap_or(false);
+        if !loopback {
+            let text = json!({"ok": false, "error": "Update endpoint is local-only"}).to_string();
+            respond(&mut stream, 403, "application/json; charset=utf-8", text.as_bytes());
+            return;
+        }
+        match serde_json::from_slice::<Value>(&body) {
+            Ok(req) => {
+                let res = crate::update::handle_update_request(&req);
+                respond(&mut stream, 200, "application/json; charset=utf-8", res.to_string().as_bytes());
+            }
+            Err(e) => {
+                let text = json!({"ok": false, "error": format!("invalid JSON: {e}")}).to_string();
+                respond(&mut stream, 400, "application/json; charset=utf-8", text.as_bytes());
+            }
+        }
     } else if method == "POST" && path_only == "/api/command" {
         match serde_json::from_slice::<Value>(&body) {
             Ok(req) => {
@@ -1569,6 +1939,68 @@ pub fn cmd_serve(project_dir: PathBuf, host: String, port: u16, no_open: bool) -
 mod routing_serve_tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn console_cli_parsing_and_guards() {
+        let dir = std::path::Path::new("C:/tmp/proj");
+        let (args, display, _) = cli_command_for_project(dir, "seda board check").unwrap();
+        assert_eq!(args[0], "--project");
+        assert_eq!(args[1], dir.to_string_lossy());
+        assert_eq!(args[2], "board");
+        assert!(display.starts_with("seda"));
+        let (args, _, _) = cli_command_for_project(dir, "board move \"R 1\" --x 12.5 --y 3").unwrap();
+        assert!(args.contains(&"R 1".to_string()));
+        let (args, _, _) = cli_command_for_project(dir, "seda --project other info").unwrap();
+        assert_eq!(args[0], "--project");
+        assert_eq!(args[1], "other");
+        assert!(cli_command_for_project(dir, "serve").is_err());
+        assert!(cli_command_for_project(dir, "mcp").is_err());
+        assert!(cli_command_for_project(dir, "info \"unterminated").is_err());
+        assert!(cli_command_for_project(dir, "   ").is_err());
+        let toks = split_cli_args("one 'two three' \"four\\\"five\"").unwrap();
+        assert_eq!(toks, vec!["one", "two three", "four\"five"]);
+    }
+
+    #[test]
+    fn editor_html_polls_live_revision() {
+        assert!(EDITOR_HTML.contains("/api/revision"));
+        assert!(EDITOR_HTML.contains("pollLiveRevision"));
+        assert!(EDITOR_HTML.contains("LIVE_POLL_MS"));
+        assert!(EDITOR_HTML.contains("file_stamp"));
+    }
+
+    #[test]
+    fn editor_html_has_update_dialog() {
+        assert!(EDITOR_HTML.contains("openUpdateDialog"));
+        assert!(EDITOR_HTML.contains("/api/update"));
+        assert!(EDITOR_HTML.contains("Download portable update"));
+        assert!(EDITOR_HTML.contains("Check for sEDA updates"));
+        assert!(EDITOR_HTML.contains("quickConsole('update --check')"));
+        assert!(EDITOR_HTML.contains("checkUpdateQuiet"));
+        assert!(EDITOR_HTML.contains("update-release-sel"));
+        assert!(EDITOR_HTML.contains("sb-update"));
+    }
+
+    #[test]
+    fn live_revision_stamp_tracks_native_persistence() {
+        let dir = std::env::temp_dir().join(format!(
+            "seda-revision-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let native = dir.join("demo.seda.json");
+        std::fs::write(&native, "{\"schema\":\"seda/1\"}").unwrap();
+        let a = revision_value(&dir).unwrap();
+        assert_eq!(a["ok"], true);
+        assert!(a["native_file"].as_str().unwrap().ends_with("demo.seda.json"));
+        let stamp_a = a["stamp"].as_str().unwrap().to_string();
+        std::fs::write(&native, "{\"schema\":\"seda/1\",\"name\":\"demo\"}").unwrap();
+        let b = revision_value(&dir).unwrap();
+        let stamp_b = b["stamp"].as_str().unwrap();
+        assert_ne!(stamp_a, stamp_b, "native file rewrite must change the live stamp");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn route_cli_args_modes() {

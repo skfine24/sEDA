@@ -1203,6 +1203,14 @@ fn extract_stream_delta(value: &Value) -> Option<String> {
     }
 }
 
+fn extract_stream_progress(value: &Value) -> Option<String> {
+    value
+        .pointer("/choices/0/delta/seda_progress")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
 fn accumulate_tool_call_deltas(chunk: &Value, acc: &mut BTreeMap<usize, ToolCall>) {
     let Some(tcs) = chunk
         .pointer("/choices/0/delta/tool_calls")
@@ -1380,6 +1388,10 @@ pub fn ask_stream_with_config(
                         on_event(StreamEvent::Delta(&delta))?;
                     }
                 }
+                if let Some(progress) = extract_stream_progress(&chunk) {
+                    let label = progress.clone();
+                    on_event(StreamEvent::Tool(&label))?;
+                }
                 accumulate_tool_call_deltas(&chunk, &mut acc);
             }
             if !acc.is_empty() {
@@ -1554,6 +1566,14 @@ mod tests {
         assert!(cfg.configured());
         cfg.model.clear();
         assert!(!cfg.configured());
+    }
+
+    #[test]
+    fn stream_progress_delta_is_extracted() {
+        let chunk = json!({"choices":[{"delta":{"seda_progress":"OpenCode: shell (completed)"}}]});
+        assert_eq!(extract_stream_progress(&chunk).as_deref(), Some("OpenCode: shell (completed)"));
+        assert!(extract_stream_progress(&json!({"choices":[{"delta":{"content":"x"}}]})).is_none());
+        assert!(extract_stream_progress(&json!({"choices":[{"delta":{"seda_progress":"  "}}]})).is_none());
     }
 
     #[test]

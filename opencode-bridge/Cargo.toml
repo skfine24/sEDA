@@ -1,0 +1,15 @@
+[package]
+name = "opencode-bridge"
+version = "0.1.74"
+edition = "2021"
+license = "MIT"
+description = "OpenAI-compatible bridge from sEDA to OpenCode"
+
+[[bin]]
+name = "opencode-bridge"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"
+
+[workspace]

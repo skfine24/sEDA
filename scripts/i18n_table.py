@@ -717,6 +717,30 @@ ROWS = [
     ("[bottom]", "[아랫면]", "[inferior]"),
     ("[locked]", "[잠금]", "[bloqueado]"),
     ("[DNP]", "[DNP]", "[DNP]"),
+    # ---------------- update check / download ----------------
+    ('Update', '업데이트', 'Actualizar'),
+    ('Check for sEDA updates', 'sEDA 업데이트 확인', 'Buscar actualizaciones de sEDA'),
+    ('sEDA Update', 'sEDA 업데이트', 'Actualización de sEDA'),
+    ('Checking for updates...', '업데이트 확인 중...', 'Buscando actualizaciones...'),
+    ('sEDA is up to date', 'sEDA가 최신 버전입니다', 'sEDA está actualizada'),
+    ('Update available: v{latest}', '업데이트 가능: v{latest}', 'Actualización disponible: v{latest}'),
+    ('Current: v{current} · Latest: v{latest}', '현재: v{current} · 최신: v{latest}', 'Actual: v{current} · Última: v{latest}'),
+    ('Server: {server}', '서버: {server}', 'Servidor: {server}'),
+    ('Release notes', '릴리스 노트', 'Notas de la versión'),
+    ('Download portable update', 'Portable 업데이트 다운로드', 'Descargar actualización portable'),
+    ('Download installer', '설치 파일 다운로드', 'Descargar instalador'),
+    ('Check again', '다시 확인', 'Comprobar de nuevo'),
+    ('Downloading and verifying update...', '업데이트를 다운로드하고 검증하는 중...', 'Descargando y verificando la actualización...'),
+    ('Update downloaded and verified', '업데이트 다운로드 및 검증 완료', 'Actualización descargada y verificada'),
+    ('Extracted to: {path}', '압축 해제 위치: {path}', 'Extraído en: {path}'),
+    ('Installer saved: {path}', '설치 파일 저장 위치: {path}', 'Instalador guardado en: {path}'),
+    ('Run the installer to finish updating, or use: seda update --installer --apply', '설치 파일을 실행하면 업데이트됩니다. 자동 설치는 seda update --installer --apply', 'Ejecute el instalador para terminar, o use: seda update --installer --apply'),
+    ('Run seda.exe or seda-gui.exe from the extracted folder.', '압축 해제된 폴더에서 seda.exe 또는 seda-gui.exe를 실행하세요.', 'Ejecute seda.exe o seda-gui.exe desde la carpeta extraída.'),
+    ('Update request failed: {err}', '업데이트 요청 실패: {err}', 'Error en la solicitud de actualización: {err}'),
+    # ---------------- release selector ----------------
+    ('Release', '릴리스', 'Versión'),
+    # ---------------- via-in-pad ----------------
+    ('via_in_pad', '비아-인-패드', 'Vía en pad'),
 ]
 
 RULES = [

@@ -1,0 +1,6 @@
+{
+  "overrides": [
+    { "net": "VBUS", "width_mm": 1.0, "clearance_mm": 0.2 }
+  ],
+  "skip_zone_nets": false
+}

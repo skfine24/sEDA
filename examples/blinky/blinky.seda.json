@@ -1,9 +1,9 @@
 {
   "schema": "seda/1",
   "name": "blinky",
-  "revision": "9c47cccf4b74c3fb",
+  "revision": "f407ee0da757d983",
   "created_unix": 1798294015,
-  "updated_unix": 1798294672,
+  "updated_unix": 1798591168,
   "schematic": {
     "symbols": [
       {
@@ -298,7 +298,8 @@
         "y": 46.27
       }
     ],
-    "texts": []
+    "texts": [],
+    "blocks": []
   },
   "board": {
     "thickness_mm": 1.6,
@@ -404,7 +405,9 @@
         "pin_map": {},
         "height_mm": 2.5,
         "model": null,
-        "silk_ref": true
+        "model_scale": null,
+        "silk_ref": true,
+        "board_only": false
       },
       {
         "id": "abc77ed7-e2c7-4672-8f30-8fa9ec44715f",
@@ -511,7 +514,9 @@
         },
         "height_mm": 1.8,
         "model": null,
-        "silk_ref": true
+        "model_scale": null,
+        "silk_ref": true,
+        "board_only": false
       },
       {
         "id": "c9f00bb6-fcfd-4e65-b8bf-97d29e571971",
@@ -581,7 +586,9 @@
         "pin_map": {},
         "height_mm": 0.5,
         "model": null,
-        "silk_ref": true
+        "model_scale": null,
+        "silk_ref": true,
+        "board_only": false
       },
       {
         "id": "52ba53ed-4775-44b9-8667-e45adcd442b8",
@@ -651,7 +658,9 @@
         "pin_map": {},
         "height_mm": 0.5,
         "model": null,
-        "silk_ref": true
+        "model_scale": null,
+        "silk_ref": true,
+        "board_only": false
       },
       {
         "id": "a6f599e8-fc66-4fd1-b127-7d5e46fe573c",
@@ -817,7 +826,9 @@
         "pin_map": {},
         "height_mm": 1.75,
         "model": null,
-        "silk_ref": true
+        "model_scale": null,
+        "silk_ref": true,
+        "board_only": false
       },
       {
         "id": "09ddc523-475b-414c-9adf-cb1c2ebad90f",
@@ -887,7 +898,9 @@
         "pin_map": {},
         "height_mm": 0.5,
         "model": null,
-        "silk_ref": true
+        "model_scale": null,
+        "silk_ref": true,
+        "board_only": false
       },
       {
         "id": "c91cf498-d99e-4c0e-94d0-3eed0133e9b2",
@@ -957,7 +970,9 @@
         "pin_map": {},
         "height_mm": 0.6,
         "model": null,
-        "silk_ref": true
+        "model_scale": null,
+        "silk_ref": true,
+        "board_only": false
       }
     ],
     "tracks": [
@@ -1346,9 +1361,26 @@
         "locked": false
       },
       {
-        "id": "spcb-track-12",
+        "id": "294717d4-03f4-4f75-b89f-c9f95697f72a",
         "net": "VIN",
         "layer": 0,
+        "width": 0.25,
+        "points": [
+          {
+            "x": 31.875,
+            "y": 11.0
+          },
+          {
+            "x": 31.904,
+            "y": 12.78
+          }
+        ],
+        "locked": false
+      },
+      {
+        "id": "9d6a16ec-69a5-4772-89ea-08a7abdf8bff",
+        "net": "VIN",
+        "layer": 1,
         "width": 0.25,
         "points": [
           {
@@ -1356,8 +1388,8 @@
             "y": 12.875
           },
           {
-            "x": 31.903999999999996,
-            "y": 12.78
+            "x": 31.875,
+            "y": 11.0
           }
         ],
         "locked": false
@@ -1365,16 +1397,13 @@
     ],
     "vias": [
       {
-        "id": "spcb-via-0",
+        "id": "1d6a7964-c568-4d2b-99ef-04927a3dfbd6",
         "net": "VIN",
         "x": 31.875,
-        "y": 12.875,
+        "y": 11.0,
         "diameter": 0.8,
         "drill": 0.4,
-        "layers": [
-          0,
-          1
-        ],
+        "layers": [],
         "locked": false
       }
     ],
@@ -1399,8 +1428,13 @@
     "min_via_drill": 0.3,
     "hole_clearance": 0.25,
     "copper_edge_clearance": 0.3,
-    "min_annular_ring": 0.13
+    "min_annular_ring": 0.13,
+    "hole_to_board_edge": 0.3,
+    "min_text_height": 0.8,
+    "min_text_thickness": 0.06,
+    "solder_mask_web_mm": 0.0
   },
+  "drc_waivers": [],
   "placement": {
     "displacement_weight": null,
     "margin_mm": null,
@@ -1411,7 +1445,29 @@
     "route_passes": null,
     "attempts": null,
     "via_cost": null,
-    "soft_penalty": null
+    "soft_penalty": null,
+    "strategy": null,
+    "seed": null,
+    "objective": null,
+    "auto_neck_down": false,
+    "auto_neck_down_all": false,
+    "fine_retry": false,
+    "microvias": false,
+    "microvia_diameter": null,
+    "microvia_drill": null,
+    "via_pairs": null,
+    "soft_pad_escape": false,
+    "no_stitch_vias": false,
+    "no_avoid_plane_voids": false,
+    "skip_zone_nets": false
+  },
+  "firmware": {
+    "target": null,
+    "language": null,
+    "name": null,
+    "signals": [],
+    "behaviors": [],
+    "custom_code": null
   },
   "applied_skills": [
     {

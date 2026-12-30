@@ -126,6 +126,32 @@ fn drc_checks_connectivity_clearance_and_width() {
 }
 
 #[test]
+fn drc_via_in_pad_flags_smd_overlap_and_clears_off_pad() {
+    let lib = Library::builtin();
+    let mut project = Project::new("vip");
+    set_outline_rect(&mut project, 0.0, 0.0, 60.0, 40.0).unwrap();
+    add_symbol(&mut project, &lib, "R_0603", "R1", 25.0, 20.0);
+    sync_board(&mut project, &lib);
+    let pads = collect_pads(&project, &lib);
+    let p1 = pads
+        .iter()
+        .find(|p| p.reference == "R1" && p.number == "1")
+        .unwrap()
+        .center;
+    add_via(&mut project, "N1", p1.x, p1.y, Some(0.45), Some(0.25)).unwrap();
+    let bad = run_drc(&project, &lib);
+    let vip = bad.checks.iter().find(|c| c.name == "via_in_pad").unwrap();
+    assert!(!vip.ok, "via at SMD pad center must fail via_in_pad");
+    assert!(vip.items.iter().any(|i| i.contains("R1.1")), "{:?}", vip.items);
+    // Move the via 2 mm away from the pad (keep the same via coordinates by editing it).
+    let via = project.board.vias.last_mut().unwrap();
+    via.x = p1.x + 5.0;
+    let clean = run_drc(&project, &lib);
+    let vip2 = clean.checks.iter().find(|c| c.name == "via_in_pad").unwrap();
+    assert!(vip2.ok, "via off SMD pad should pass via_in_pad: {}", vip2.detail);
+}
+
+#[test]
 fn drc_hole_clearance_detects_foreign_track_near_via_hole() {
     let lib = Library::builtin();
     let mut project = two_connector_project(&lib);

@@ -3579,3 +3579,70 @@ fn schematic_blocks_cli_render_and_serve() {
     let _ = child.wait();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn package_blocks_drc_failing_board_unless_allowed() {
+    let dir = temp_dir("pkg-gate");
+    let project = dir.join("p");
+    let project_s = project.to_string_lossy().to_string();
+    let (code, _, err) = run(None, &["new", &project_s, "--name", "gate"]);
+    assert_eq!(code, 0, "{err}");
+    // A track on a net with no pads has dangling endpoints -> native DRC fails.
+    let (code, _, err) = run(
+        Some(&project),
+        &["board", "add-track", "--net", "X", "--layer", "F.Cu", "--points", "10,10;20,10"],
+    );
+    assert_eq!(code, 0, "{err}");
+    let pkg = dir.join("pkg");
+    let pkg_s = pkg.to_string_lossy().to_string();
+    let (code, blocked, _) = run(Some(&project), &["package", "--out", &pkg_s]);
+    assert_eq!(code, 2, "{blocked}");
+    assert_eq!(blocked["ok"], false);
+    assert!(
+        blocked["error"].as_str().unwrap().contains("native DRC failed"),
+        "{blocked}"
+    );
+    assert!(
+        blocked["drc"]["failed_checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["name"] == "dangling_tracks"),
+        "{blocked}"
+    );
+    assert!(!pkg.join("manifest.json").exists(), "blocked package must not write outputs");
+
+    let (code, allowed, err) = run(
+        Some(&project),
+        &["package", "--out", &pkg_s, "--allow-drc-errors"],
+    );
+    assert_eq!(code, 0, "{allowed} {err}");
+    assert_eq!(allowed["ok"], true);
+    assert_eq!(allowed["drc_ok"], false);
+    assert!(
+        allowed["drc_failed_checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n == "dangling_tracks"),
+        "{allowed}"
+    );
+    let manifest: Value =
+        serde_json::from_str(&std::fs::read_to_string(pkg.join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(manifest["drc"]["ok"], false);
+    assert!(
+        manifest["drc"]["failed_checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["name"] == "dangling_tracks")
+    );
+    assert!(
+        manifest["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w.as_str().unwrap().contains("--allow-drc-errors"))
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

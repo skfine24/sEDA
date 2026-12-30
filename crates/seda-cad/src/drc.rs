@@ -673,6 +673,51 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
         });
     }
 
+    // 4b. Via-in-pad: open via drill holes inside SMD pad copper wick solder during reflow.
+    {
+        let pads = collect_pads(project, library);
+        let mut items_vip: Vec<String> = Vec::new();
+        let copper_count = board.copper_count();
+        for v in &board.vias {
+            let vc = Point2::new(v.x, v.y);
+            let hr = v.drill / 2.0;
+            let v_layers = v.layer_span(copper_count);
+            for p in &pads {
+                if !p.smd || p.drill_mm > 0.0 {
+                    continue;
+                }
+                if !p.layers.iter().any(|l| v_layers.contains(l)) {
+                    continue;
+                }
+                let gap = if p.is_circle {
+                    dist(vc, p.center) - p.radius
+                } else {
+                    point_polygon_distance(vc, &p.polygon)
+                };
+                if gap + 1e-6 < hr {
+                    items_vip.push(format!(
+                        "via_in_pad: via of net {} at ({:.3}, {:.3}) drill {:.3} overlaps SMD pad {}.{} (net {})",
+                        v.net, v.x, v.y, v.drill, p.reference, p.number, p.net
+                    ));
+                }
+            }
+        }
+        let ok = items_vip.is_empty();
+        checks.push(DrcCheck {
+            name: "via_in_pad".into(),
+            ok,
+            detail: if ok {
+                format!("{} via(s) clear of SMD pad copper", board.vias.len())
+            } else {
+                format!(
+                    "{} via hole(s) overlap SMD pad copper (solder wicking risk)",
+                    items_vip.len()
+                )
+            },
+            items: items_vip,
+        });
+    }
+
     // 5a. Pad annular ring (plated through-hole pads)
     {
         let mut items_out: Vec<String> = Vec::new();

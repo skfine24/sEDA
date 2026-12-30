@@ -3,7 +3,7 @@
   <h1>sEDA</h1>
   <p><strong>AI-first electronic design automation — schematic, BOM, PCB, routing, firmware logic and manufacturing outputs in one self-contained Rust toolkit.</strong></p>
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-0.1.65-4c9aff">
+    <img alt="Version" src="https://img.shields.io/badge/version-0.1.74-4c9aff">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-3fb950">
     <img alt="Rust" src="https://img.shields.io/badge/Rust-2021-black?logo=rust">
     <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0078d4">
@@ -48,6 +48,9 @@ import.
 |---|---|
 | ![DRC results](docs/screenshots/editor-check-ko.png) | ![Routing dialog](docs/screenshots/editor-route-dialog-ko.png) |
 
+<p align="center"><img src="docs/screenshots/editor-via-in-pad-en.jpg" width="960" alt="Native via-in-pad DRC findings and Console CLI output (English UI)"></p>
+<p align="center"><sub>Native <code>via_in_pad</code> DRC findings (Check panel) and streamed CLI output in the Console tab (English UI)</sub></p>
+
 | Schematic editor | Spanish UI (Español) |
 |---|---|
 | ![Schematic editor](docs/screenshots/editor-schematic-ko.png) | ![Spanish UI](docs/screenshots/editor-pcb-es.png) |
@@ -58,7 +61,7 @@ import.
 
 ### Windows release (recommended)
 
-**Installer (recommended)** — run `seda-0.1.65-setup.exe`:
+**Installer (recommended)** — run `seda-0.1.74-setup.exe`:
 
 - Default install folder: `C:\Program Files\SYUBEA\sEDA` (all users; Windows asks for
   administrator approval). Non-administrator accounts can choose *Install for me only*
@@ -69,7 +72,7 @@ import.
 - Wizard languages: English, 한국어, Español. Uninstall from Settings → Apps → sEDA.
 - The installer is not code-signed, so Windows SmartScreen may ask for confirmation.
 
-**Portable zip** — download / unpack `seda-0.1.65-win64.zip`:
+**Portable zip** — download / unpack `seda-0.1.74-win64.zip`:
 
 1. Double-click **`seda-gui.exe`** — a native window opens the project in the current folder,
    or creates a demo project at `%SEDA_HOME%\demo` (default `%USERPROFILE%\sEDA\demo`).
@@ -77,10 +80,30 @@ import.
    editor opens in your default browser instead.
 2. Prefer the terminal? `seda.exe` is the full CLI (`seda.exe --help`, `seda.exe doctor`).
 
+### Update check and self-update
+
+sEDA checks the SYUBEA release directory (`http://192.168.0.25:9000/seda`) by default:
+
+```powershell
+seda update --check                 # compare running version with the release server
+seda update --list                  # list published releases from the server
+seda update                         # download portable ZIP, verify SHA-256, extract to %USERPROFILE%\sEDA\updates
+seda update --release 0.1.70        # download/reinstall/rollback a specific published release
+seda update --installer --apply     # download the Windows setup EXE, verify and run it silently
+```
+
+Use `--server <url>` or `SEDA_UPDATE_URL` to point at another `seda-release/1` server.
+In the Web/native editor, the update check runs once at startup in the background; when
+a newer release is available, the top-bar **Update** button is highlighted and a status-bar
+`Update available: vX` link appears. Open the dialog (button/palette/status link) to see
+release notes, pick any published release from the **Release** selector and download the
+verified portable update or installer. The server-side publisher is `seda/publish.php`
+in the SYUBEA web tree.
+
 ### Build from source
 
 ```bash
-git clone <your-fork-or-repo-url> seda && cd seda
+git clone https://github.com/skfine24/sEDA.git seda && cd seda
 cargo build --release        # target/release/seda(.exe) + seda-gui(.exe)
 cargo test --workspace       # 150 tests
 ```
@@ -157,9 +180,10 @@ routing/invalid firmware), `1` usage or runtime error.
 - Board outline, stackups (2/4/6/8 layers), footprint placement with rotation/side/lock,
   tracks, arcs, vias (through/blind/buried/micro), zones and keepouts, silkscreen text.
 - Native DRC: outline, footprint fit, schematic parity, courtyard overlap, track width, via
-  size, annular ring, zone fill, clearance, connectivity, isolated copper, thermal relief,
-  reference planes, controlled impedance, dangling tracks, keepout, hole/edge clearances,
-  net length/skew, solder-mask web — with audited waivers.
+  size, via-in-pad (drill hole overlapping SMD pad copper), annular ring, zone fill, clearance,
+  connectivity, isolated copper, thermal relief, reference planes, controlled impedance,
+  dangling tracks, keepout, hole/edge clearances, net length/skew, solder-mask web with
+  audited waivers. — with audited waivers.
 
 ### sPCB routing (primary router)
 - Modes: `route` (sPCB plan routing stage), `optimize` (multi-strategy sweep), `place`
@@ -186,6 +210,10 @@ routing/invalid firmware), `1` usage or runtime error.
 - Native **Gerber RS-274X + Excellon** export with scanline-filled zones.
 - `seda package`: Gerbers, BOM (CSV/XLSX/JLC), CPL (detailed/JLC), A4 schematic and placement
   PDFs, 2D/3D PNGs, `manifest.json` (SHA-256) and upload-ready `gerbers.zip` / `package.zip`.
+  Runs the native DRC (including `via_in_pad`, clearance and connectivity) first and refuses
+  to build a package from a failing board unless `--allow-drc-errors` is passed; DRC status and
+  failed check names are recorded in the manifest/output (`--allow-drc-errors` keeps the
+  failures as warnings and audit data).
 - A4 landscape vector PDFs with embedded TrueType Unicode font, XLSX BOM, pick-and-place CPL.
 - **AP214 STEP** export: board, components, fused shapes, copper layers, silkscreen, drill
   holes, assembly hierarchy — and STEP import/tessellation (planes, cylinders, cones,
@@ -278,9 +306,13 @@ python scripts/check_i18n.py     # dictionary parity + static coverage + node --
 powershell -ExecutionPolicy Bypass -File scripts/make_dist.ps1 [-SkipBuild] [-SkipInstaller]
 ```
 
-`make_dist.ps1` packages `dist/seda-<version>-win64/` (binaries, README, docs, LICENSE,
-example project), a portable zip, the Inno Setup installer `dist/seda-<version>-setup.exe`
-(when Inno Setup 6 is installed; `-SkipInstaller` skips it) and `SHA256SUMS.txt`.
+`make_dist.ps1` builds the embedded `sPCB-Routing/` and `opencode-bridge/` subprojects and
+packages `dist/seda-<version>-win64/` (sEDA binaries + bundled `spcb.exe` +
+`opencode-bridge.exe` + `skills/seda-cli/SKILL.md`, README, docs, LICENSE, example project),
+a portable zip, the Inno Setup installer `dist/seda-<version>-setup.exe` (when Inno Setup 6
+is installed; `-SkipInstaller` skips it) and `SHA256SUMS.txt`. The embedded subprojects are
+sEDA-only and versioned with the sEDA release; the standalone KiCad-facing sPCB-Routing
+repository is versioned separately.
 
 ## 📚 Documentation
 
@@ -294,7 +326,8 @@ example project), a portable zip, the Inno Setup installer `dist/seda-<version>-
 
 - Single-sheet schematic; KiCad schematic import is a flat single-sheet subset.
 - Native DRC is cross-checked against KiCad; KiCad remains the authority for sign-off.
-- Routing requires the companion `spcb` executable (sPCB-Routing).
+- Routing uses the bundled sEDA-only `spcb.exe` (source subproject `sPCB-Routing/`, embedded version 0.1.74; placed next to `seda.exe` in the release package).
+- Optional OpenCode integration uses the bundled `opencode-bridge.exe` (subproject `opencode-bridge/`, OpenAI-compatible localhost endpoint) plus the `seda-cli` OpenCode skill; OpenCode itself is installed separately.
 - Firmware behaviors are a small reactive rule language (level/edge conditions,
   constant/toggle actions) for logic design, validation and simulation — not a full RTOS or
   timing/ADC/PWM simulator; generated Arduino/C/MicroPython files are skeletons and pin

@@ -1,0 +1,15 @@
+[package]
+name = "spcb-route"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+spcb-core = { path = "../spcb-core" }
+serde.workspace = true
+thiserror.workspace = true
+rayon.workspace = true
+
+[dev-dependencies]
+spcb-validate = { path = "../spcb-validate" }
+serde_json.workspace = true

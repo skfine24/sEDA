@@ -1,4 +1,6 @@
 /target
+/opencode-bridge/target
+__pycache__/
 **/*.rs.bk
 # generated outputs from example projects
 /examples/*/out/

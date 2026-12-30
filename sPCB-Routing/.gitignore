@@ -1,0 +1,9 @@
+/target
+/out
+/plans
+/dist
+*.bak
+*.bak-*
+__pycache__/
+.venv/
+*.pyc
