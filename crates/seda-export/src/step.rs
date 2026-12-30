@@ -22,8 +22,9 @@ use seda_core::{rotate_ccw, BoardDoc, Point2, Project, Side};
 use seda_library::Library;
 
 use crate::image::{
-    component_model_color, fallback_body_box, load_mesh_triangles, render_component_body,
-    resolve_model_path, transform_model_point, MeshSink, Vec3,
+    component_model_color, fallback_body_box, fallback_body_def, footprint_reference_pose,
+    load_mesh_triangles, render_component_body, resolve_model_path, transform_model_point,
+    MeshSink, Vec3,
 };
 
 /// Result of a STEP export.
@@ -1118,7 +1119,12 @@ pub fn board_step_with_options(
                 let fp_def = library
                     .get(&fp.part_id)
                     .and_then(|p| p.footprint(&fp.footprint_id));
-                if let Some(body) = fp_def.and_then(|f| f.body.as_ref()) {
+                let fallback_body = if fp_def.and_then(|f| f.body.as_ref()).is_none() {
+                    fallback_body_def(fp)
+                } else {
+                    None
+                };
+                if let Some(body) = fp_def.and_then(|f| f.body.as_ref()).or(fallback_body.as_ref()) {
                     let mut collector = PartCollector::default();
                     render_component_body(&mut collector, fp, body);
                     let mut fused = false;
@@ -1817,14 +1823,16 @@ fn silkscreen_faces(project: &Project) -> Vec<Face> {
             continue;
         }
         let bottom = fp.side == Side::Bottom;
-        let size = 1.0_f64;
-        // Reference label centered at (fp.x, fp.y - 0.3) extending upward, like the 2D SVG.
-        let center = Point2::new(fp.x, fp.y - 0.3 - size / 2.0);
+        let size = 0.9_f64;
+        let (anchor, rotation) = footprint_reference_pose(fp);
+        let cell = (size / 7.0).max(0.05);
+        let box_h = 7.0 * cell;
+        let center = Point2::new(anchor.x, anchor.y - box_h / 2.0);
         faces.extend(text_faces(
             &fp.reference,
             center,
             size,
-            0.0,
+            rotation,
             bottom,
             !bottom,
             if bottom { z_bot } else { z_top },

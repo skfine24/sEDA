@@ -1314,6 +1314,30 @@ pub(crate) fn render_component_body<S: MeshSink + ?Sized>(
     }
 }
 
+/// World-space anchor and rotation for a footprint reference label, matching the
+/// KiCad mirror export: property Reference at local `(0, cy_bb.min_y - 0.8)`,
+/// rotated with the footprint.
+pub(crate) fn footprint_reference_pose(fp: &seda_core::BoardFootprint) -> (Point2, f64) {
+    let cy_bb = polygon_bbox(&fp.courtyard).unwrap_or_else(|| {
+        let mut bb: Option<[f64; 4]> = None;
+        for p in &fp.pads {
+            let x0 = p.x - p.width / 2.0;
+            let x1 = p.x + p.width / 2.0;
+            let y0 = p.y - p.height / 2.0;
+            let y1 = p.y + p.height / 2.0;
+            bb = Some(match bb {
+                Some([a, b, c, d]) => [a.min(x0), b.min(y0), c.max(x1), d.max(y1)],
+                None => [x0, y0, x1, y1],
+            });
+        }
+        bb.unwrap_or([-2.0, -2.0, 2.0, 2.0])
+    });
+    let ref_y = cy_bb[1] - 0.8;
+    let anchor = rotate_ccw(Point2::new(0.0, ref_y), fp.rotation)
+        .add(Point2::new(fp.x, fp.y));
+    (anchor, fp.rotation)
+}
+
 /// Pad-extent fallback body box for footprints without a 3D body or external
 /// model: returns `(x0, y0, x1, y1, height_mm)` in board coordinates.
 pub(crate) fn fallback_body_box(fp: &seda_core::BoardFootprint) -> Option<(f32, f32, f32, f32, f32)> {
@@ -1597,8 +1621,10 @@ fn build_scene(project: &Project, library: &Library, base_dir: Option<&Path>) ->
             scene.add_poly_extruded_flat(&hole, -thickness - 0.06, [10, 14, 18]);
         }
     }
-    // Top and bottom silkscreen texts as flat 5x7 bitmap glyph pixels on the board surfaces.
+    // Top and bottom silkscreen texts and visible footprint references as flat
+    // 5x7 bitmap glyph pixels on the board surfaces.
     scene.add_silkscreen_texts(&board.texts);
+    scene.add_footprint_silkscreen_refs(&board.footprints);
     // Component bodies: external STL/OBJ/STEP mesh if available (mesh parsed once per
     // unique model file), else procedural body metadata from the library footprint,
     // else pad-extent box fallback.
@@ -1647,55 +1673,85 @@ fn build_scene(project: &Project, library: &Library, base_dir: Option<&Path>) ->
 }
 
 impl Scene {
+    fn add_silkscreen_text(
+        &mut self,
+        text: &str,
+        x: f64,
+        y: f64,
+        size_mm: f64,
+        rotation: f64,
+        bottom: bool,
+    ) {
+        if text.trim().is_empty() {
+            return;
+        }
+        let z = if bottom {
+            -self.thickness - 0.052
+        } else {
+            0.052
+        };
+        let cell = (size_mm as f32 / 7.0).clamp(0.05, 0.45);
+        let size = 7.0 * cell;
+        let n = text.chars().count().max(1) as f32;
+        let text_w = (n * 6.0 - 1.0) * cell;
+        // KiCad gr_text default justification: centered horizontally, baseline at
+        // the anchor (glyphs extend upward) and rotated about the text box center.
+        // Bottom silk is mirrored in board space so it reads upright from below.
+        let center = Point2::new(x, y - (size as f64) / 2.0);
+        let mut x0 = -text_w / 2.0;
+        for ch in text.chars() {
+            if let Some(rows) = glyph(ch) {
+                for (ry, row) in rows.iter().enumerate() {
+                    for col in 0..5u8 {
+                        if row & (1 << (4 - col)) == 0 {
+                            continue;
+                        }
+                        let px0 = x0 + col as f32 * cell;
+                        let px1 = px0 + cell * 0.92;
+                        let py0 = -size / 2.0 + ry as f32 * cell;
+                        let py1 = py0 + cell * 0.92;
+                        let (sx0, sx1) = if bottom { (-px1, -px0) } else { (px0, px1) };
+                        let corners = [
+                            Point2::new(sx0 as f64, py0 as f64),
+                            Point2::new(sx1 as f64, py0 as f64),
+                            Point2::new(sx1 as f64, py1 as f64),
+                            Point2::new(sx0 as f64, py1 as f64),
+                        ];
+                        let pts: Vec<Point2> = corners
+                            .iter()
+                            .map(|p| rotate_ccw(*p, rotation).add(center))
+                            .collect();
+                        self.add_poly_extruded_flat(&pts, z, [232, 236, 230]);
+                    }
+                }
+            }
+            x0 += 6.0 * cell;
+        }
+    }
     fn add_silkscreen_texts(&mut self, texts: &[seda_core::BoardText]) {
-        let thickness = self.thickness;
         for t in texts {
             let bottom = match t.layer.as_str() {
                 "F.SilkS" => false,
                 "B.SilkS" => true,
                 _ => continue,
             };
-            if t.text.trim().is_empty() {
+            self.add_silkscreen_text(&t.text, t.x, t.y, t.size_mm, t.rotation, bottom);
+        }
+    }
+    fn add_footprint_silkscreen_refs(&mut self, footprints: &[seda_core::BoardFootprint]) {
+        for fp in footprints {
+            if fp.board_only || !fp.silk_ref || fp.reference.trim().is_empty() {
                 continue;
             }
-            let cell = (t.size_mm as f32 / 7.0).clamp(0.05, 0.45);
-            let size = 7.0 * cell;
-            let n = t.text.chars().count().max(1) as f32;
-            let text_w = (n * 6.0 - 1.0) * cell;
-            let z = if bottom { -thickness - 0.052 } else { 0.052 };
-            // KiCad gr_text default justification: centered horizontally, baseline at
-            // the anchor (glyphs extend upward) and rotated about the text box center.
-            // Bottom silk is mirrored in board space so it reads upright from below.
-            let center = Point2::new(t.x, t.y - (size as f64) / 2.0);
-            let mut x0 = -text_w / 2.0;
-            for ch in t.text.chars() {
-                if let Some(rows) = glyph(ch) {
-                    for (ry, row) in rows.iter().enumerate() {
-                        for col in 0..5u8 {
-                            if row & (1 << (4 - col)) == 0 {
-                                continue;
-                            }
-                            let px0 = x0 + col as f32 * cell;
-                            let px1 = px0 + cell * 0.92;
-                            let py0 = -size / 2.0 + ry as f32 * cell;
-                            let py1 = py0 + cell * 0.92;
-                            let (sx0, sx1) = if bottom { (-px1, -px0) } else { (px0, px1) };
-                            let corners = [
-                                Point2::new(sx0 as f64, py0 as f64),
-                                Point2::new(sx1 as f64, py0 as f64),
-                                Point2::new(sx1 as f64, py1 as f64),
-                                Point2::new(sx0 as f64, py1 as f64),
-                            ];
-                            let pts: Vec<Point2> = corners
-                                .iter()
-                                .map(|p| rotate_ccw(*p, t.rotation).add(center))
-                                .collect();
-                            self.add_poly_extruded_flat(&pts, z, [232, 236, 230]);
-                        }
-                    }
-                }
-                x0 += 6.0 * cell;
-            }
+            let (anchor, rotation) = footprint_reference_pose(fp);
+            self.add_silkscreen_text(
+                &fp.reference,
+                anchor.x,
+                anchor.y,
+                0.9,
+                rotation,
+                fp.side == Side::Bottom,
+            );
         }
     }
 }

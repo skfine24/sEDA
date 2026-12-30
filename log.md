@@ -3365,3 +3365,51 @@
     `spcb.exe` (0.1.80) sha256 `c749ae67981b4871fb16fb665cd5995a7795e40df997decdc4d6fd9abad74c82`;
     `opencode-bridge.exe` (0.1.80) sha256
     `c6c4ba44eaba4144610767ad567870070f9e7eabc9aa81ac4898b7302b0ecd5c`.
+
+## 2026-12-30 - Build 81 / v0.1.81 - Footprint reference silk in native 3D + STEP, procedural fallback bodies in STEP
+
+- **Summary:**
+  - Native 3D scene (PNG/WebGL) now renders visible footprint reference designators
+    (`fp.silk_ref`, size 0.9) on the top or bottom silkscreen. Placement matches the
+    `.kicad_pcb` export property: local `(0, courtyard_min_y - 0.8)` rotated with the
+    footprint (`footprint_reference_pose`), baseline/center text anchor as board
+    texts; bottom-side refs are mirrored. P3 1.0.4 refs are hidden (`silk_ref=false`)
+    so its native render is unchanged.
+  - STEP silkscreen footprint references now use the same pose/rotation/size
+    (`footprint_reference_pose`, 0.9 mm) instead of the fixed unrotated
+    `(fp.x, fp.y-0.3)` position; hidden refs still skipped.
+  - STEP component export now falls back to the synthesised procedural bodies
+    (`fallback_body_def`: USB-C shell/slot, header pins, IC body/leads/pin-1,
+    fuse/switch/chip/LED) when a footprint has neither external model nor library
+    `body`, replacing the single axis-aligned proxy box. Reuses the existing
+    PartCollector/B-rep pipeline, producing shaped closed solids.
+- **Files Changed:** `crates/seda-export/src/image.rs`,
+  `crates/seda-export/src/step.rs`, `crates/seda-export/tests/export.rs`,
+  `Cargo.toml`, `Cargo.lock`, `sPCB-Routing/Cargo.toml`, `sPCB-Routing/Cargo.lock`,
+  `opencode-bridge/Cargo.toml`, `opencode-bridge/Cargo.lock`,
+  `opencode-bridge/README.md`, `opencode-bridge/src/main.rs`,
+  `scripts/seda.iss`, `README.md`, `docs/REFERENCE.md`, `log.md`.
+- **Reason:** continue standalone 3D coverage: native 3D omitted visible footprint
+  reference labels that STEP/KiCad show, and STEP exported plain AABB boxes for
+  missing-model footprints while native already used shaped fallback bodies.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 174 tests pass (32 suites). Extended
+    `step_silkscreen_exports_refs_and_texts` verifies R1 reference anchor/pose in
+    STEP and native binary mesh; new
+    `step_export_uses_procedural_fallback_body_for_missing_parts` verifies shaped
+    closed STEP solids (IC body height 0.85, body/leads/cylinder solids, no warnings).
+  - P3 1.0.4 release 0.1.81 native render 1600x1200: unchanged (same sha256
+    `e6a894092a71920f625e29bf0ec6d93ffa73f331925b5a1a7b52cb5a1dfe4259`, ~0.61 s)
+    because P3 footprint refs are hidden; `board check` ok=true, errors=0, waived=596.
+  - P3 1.0.4 release 0.1.81 `board step`: ok=true, warnings=[], 21 solids, 129
+    surfaces, 52,508,885 bytes, ~0.84 s (procedural fallback bodies for J1/SW3/F1/
+    JP1/U5/J2 included; previously those used plain proxy boxes).
+  - Release 0.1.81 built: `dist/seda-0.1.81-win64.zip` 10,476,432 bytes sha256
+    `14be6f5bccce2f6d6dd1fa4d45e428510fb5064ad0e8af079443feba02aecb77`;
+    `dist/seda-0.1.81-setup.exe` 9,061,380 bytes sha256
+    `f91f5f9853464366caf64d8499301692e9bca0ad881138067674a9bc0d4b567d`;
+    `seda.exe` sha256 `32b809f85f4bd0302be16801517c06cbf7bfae4f7f1a7900925db20d338030a3`;
+    `seda-gui.exe` sha256 `71a667c500562e6b6ed1e508dd44cc1d7b878c0855933c00534bc7c32120b426`;
+    `spcb.exe` (0.1.81) sha256 `3b88f04f952ec145f6cfd177ac1c46b5302e9fdb4a2c0a70d2c61ff6eee993bb`;
+    `opencode-bridge.exe` (0.1.81) sha256
+    `abd14c0de3ad13ac76f01b7253ed7de8d66bea4d97b9ee18d955b5d1fdfc489e`.

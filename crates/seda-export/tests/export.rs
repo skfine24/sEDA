@@ -1127,6 +1127,29 @@ fn native_3d_renders_bottom_layers_silk_and_fallback_bodies() {
 }
 
 #[test]
+fn step_export_uses_procedural_fallback_body_for_missing_parts() {
+    let (lib, mut project) = fixture();
+    if let Some(fp) = project.board.footprints.iter_mut().find(|f| f.reference == "C1") {
+        fp.part_id = "missing-part".into();
+        fp.footprint_id = "missing-fp".into();
+        fp.package = "Drone:TPS63802".into();
+        fp.model = None;
+        fp.height_mm = 0.0;
+    }
+    let out = board_step(&project, &lib, None, false);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    let (_, solids, missing) = validate_step(&out.step);
+    assert!(missing.is_empty(), "unresolved refs: {missing:?}");
+    let c1: Vec<_> = solids.iter().filter(|s| s.name.starts_with("C1")).collect();
+    assert!(c1.len() >= 2, "fallback IC body/leads/cylinder solids: {:?}", c1.iter().map(|s| &s.name).collect::<Vec<_>>());
+    assert!(c1.iter().all(|s| s.bad_edges == 0));
+    let body = c1.iter().find(|s| s.name == "C1").expect("C1 body solid");
+    assert!((body.bbox[2] - 0.0).abs() < 1e-4 && (body.bbox[5] - 0.85).abs() < 1e-4, "fallback height {:?}", body.bbox);
+    let mesh = parse_step_mesh(&out.step).expect("parse fallback STEP");
+    assert_eq!(mesh.solids, out.solids);
+}
+
+#[test]
 fn step_silkscreen_exports_refs_and_texts() {
     let (lib, mut project) = fixture();
     add_board_text(&mut project, "TOP", 5.0, 5.0, None, Some(1.0)).unwrap();
@@ -1165,7 +1188,7 @@ fn step_silkscreen_exports_refs_and_texts() {
         let cy = (t[0][1] + t[1][1] + t[2][1]) as f64 / 3.0;
         if zs.iter().all(|z| (z - 0.01).abs() < 1e-4) {
             top_silk += 1;
-            if cx > 9.0 && cx < 11.0 && cy > 8.5 && cy < 10.0 {
+            if cx > 9.0 && cx < 11.0 && cy > 7.0 && cy < 9.2 {
                 r1_label += 1;
             }
             // "TOP" at (5, 5), size 1.0: KiCad gr_text centers horizontally and
@@ -1196,6 +1219,8 @@ fn step_silkscreen_exports_refs_and_texts() {
     let mut max_x = f32::NEG_INFINITY;
     let mut min_y = f32::INFINITY;
     let mut max_y = f32::NEG_INFINITY;
+    let (mut r1_min_y, mut r1_max_y) = (f32::INFINITY, f32::NEG_INFINITY);
+    let mut r1_ref_tris = 0usize;
     for i in 0..n * 3 {
         let off = 12 + i * 16;
         let x = f32::from_le_bytes(bin[off..off + 4].try_into().unwrap());
@@ -1207,11 +1232,18 @@ fn step_silkscreen_exports_refs_and_texts() {
             min_y = min_y.min(y);
             max_y = max_y.max(y);
         }
+        if (z - 0.052).abs() < 1e-4 && x > 9.0 && x < 11.0 && y < -7.0 && y > -9.2 {
+            r1_ref_tris += 1;
+            r1_min_y = r1_min_y.min(y);
+            r1_max_y = r1_max_y.max(y);
+        }
     }
     // Binary mesh negates board Y (Y-up): board y 4..5 becomes -5..-4.
     assert!(min_x > 3.7 && max_x < 6.3, "native text x span {min_x}..{max_x}");
     assert!((min_x + max_x) / 2.0 > 4.9 && (min_x + max_x) / 2.0 < 5.1, "native text centered: {min_x}..{max_x}");
     assert!(min_y > -5.1 && max_y < -3.9, "native text y span {min_y}..{max_y}");
+    assert!(r1_ref_tris >= 18, "native R1 reference vertices: {r1_ref_tris}");
+    assert!(r1_min_y > -9.2 && r1_max_y < -7.0, "native R1 reference y span {r1_min_y}..{r1_max_y}");
 }
 
 

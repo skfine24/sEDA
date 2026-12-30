@@ -1,6 +1,6 @@
 # opencode-bridge
 
-sEDA-only embedded subproject (version `0.1.80`) that exposes OpenCode as an
+sEDA-only embedded subproject (version `0.1.81`) that exposes OpenCode as an
 OpenAI-compatible local HTTP endpoint for the sEDA AI assistant.
 
 ```
