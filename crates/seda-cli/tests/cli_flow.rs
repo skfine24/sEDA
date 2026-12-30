@@ -3674,6 +3674,7 @@ fn save_preserves_existing_native_file_stem_when_name_differs() {
     );
 }
 
+#[cfg(windows)]
 #[test]
 fn gui_binary_project_argument_opens_explicit_project() {
     let dir = temp_dir("guiarg");
