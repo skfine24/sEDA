@@ -3,7 +3,7 @@
   <h1>sEDA</h1>
   <p><strong>AI-first electronic design automation — schematic, BOM, PCB, routing, firmware logic and manufacturing outputs in one self-contained Rust toolkit.</strong></p>
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-0.1.78-4c9aff">
+    <img alt="Version" src="https://img.shields.io/badge/version-0.1.79-4c9aff">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-3fb950">
     <img alt="Rust" src="https://img.shields.io/badge/Rust-2021-black?logo=rust">
     <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0078d4">
@@ -61,7 +61,7 @@ import.
 
 ### Windows release (recommended)
 
-**Installer (recommended)** — run `seda-0.1.78-setup.exe`:
+**Installer (recommended)** — run `seda-0.1.79-setup.exe`:
 
 - Default install folder: `C:\Program Files\SYUBEA\sEDA` (all users; Windows asks for
   administrator approval). Non-administrator accounts can choose *Install for me only*
@@ -72,7 +72,7 @@ import.
 - Wizard languages: English, 한국어, Español. Uninstall from Settings → Apps → sEDA.
 - The installer is not code-signed, so Windows SmartScreen may ask for confirmation.
 
-**Portable zip** — download / unpack `seda-0.1.78-win64.zip`:
+**Portable zip** — download / unpack `seda-0.1.79-win64.zip`:
 
 1. Double-click **`seda-gui.exe`** — a native window opens the project in the current folder,
    or creates a demo project at `%SEDA_HOME%\demo` (default `%USERPROFILE%\sEDA\demo`).
@@ -186,8 +186,10 @@ routing/invalid firmware), `1` usage or runtime error.
 - **Realistic 3D preview**: `seda board image --view 3d [--engine native|kicad|auto]` loads
   footprint STEP/STL/OBJ models (`${KICAD*_3DMODEL_DIR}` / `${KIPRJMOD}` / project
   `libs/3dmodels` resolved) with full model offset/rotation/scale transforms, smooth shading,
-  component colours, silkscreen text, floor shadow and bottom-side parts; the `kicad` engine
-  renders through `kicad-cli pcb render` for STEP models, silkscreen, solder mask and shadows.
+  component colours, top and bottom copper/silkscreen, floor shadow and bottom-side parts;
+  footprints without a model get oriented procedural fallback bodies (USB-C shell/slot,
+  pin headers, ICs with leads, fuses, switches) derived from pads/package/refdes; the `kicad`
+  engine renders through `kicad-cli pcb render` for STEP models, silkscreen, solder mask and shadows.
   The editor **3D** top-bar button opens a 3D Preview dialog with an interactive offline WebGL
   mode (orbit/pan/zoom, Iso/Top/Bottom/Front/Back/Fit presets, auto-rotate, `/api/model3d`)
   plus Image preview (engine selector, refresh, PNG download, `/api/render3d`).
@@ -340,7 +342,7 @@ repository is versioned separately.
 
 - Single-sheet schematic; KiCad schematic import is a flat single-sheet subset.
 - Native DRC is cross-checked against KiCad; KiCad remains the authority for sign-off.
-- Routing uses the bundled sEDA-only `spcb.exe` (source subproject `sPCB-Routing/`, embedded version 0.1.78; placed next to `seda.exe` in the release package).
+- Routing uses the bundled sEDA-only `spcb.exe` (source subproject `sPCB-Routing/`, embedded version 0.1.79; placed next to `seda.exe` in the release package).
 - Optional OpenCode integration uses the bundled `opencode-bridge.exe` (subproject `opencode-bridge/`, OpenAI-compatible localhost endpoint) plus the `seda-cli` OpenCode skill; OpenCode itself is installed separately.
 - Firmware behaviors are a small reactive rule language (level/edge conditions,
   constant/toggle actions) for logic design, validation and simulation — not a full RTOS or

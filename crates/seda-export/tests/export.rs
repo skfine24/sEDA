@@ -1,5 +1,5 @@
 use seda_cad::{add_board_text, add_track, add_via, move_footprint, set_outline_rect, sync_board};
-use seda_core::{LabelKind, NetLabel, Point2, Project, SchSymbol};
+use seda_core::{LabelKind, NetLabel, Point2, Project, SchSymbol, Side};
 use seda_export::{
     board_mesh3d_binary, board_png_2d, board_png_3d, board_png_3d_with_base, board_step,
     board_step_with_options, bom_to_xlsx, mesh_to_ascii_stl, parse_step_mesh, placement_pdf,
@@ -1066,6 +1066,65 @@ fn step_copper_export_emits_tracks_pads_and_via_tube() {
     assert!((bb[2] + 1.635).abs() < 0.005 && (bb[5] - 0.8).abs() < 0.01, "mesh z bbox {:?}", &bb[2..]);
 }
 
+
+#[test]
+fn native_3d_renders_bottom_layers_silk_and_fallback_bodies() {
+    let (lib, mut project) = fixture();
+    add_board_text(&mut project, "BOT", 5.0, 30.0, Some("B.SilkS"), Some(1.0)).unwrap();
+    move_footprint(
+        &mut project,
+        "C1",
+        Some(25.0),
+        Some(20.0),
+        Some(0.0),
+        Some(Side::Bottom),
+        None,
+    )
+    .unwrap();
+    // Exercise the synthesised fallback body (missing library part, package heuristic).
+    if let Some(fp) = project.board.footprints.iter_mut().find(|f| f.reference == "C1") {
+        fp.part_id = "missing-part".into();
+        fp.footprint_id = "missing-fp".into();
+        fp.package = "Drone:TPS63802".into();
+        fp.model = None;
+    }
+    add_track(
+        &mut project,
+        "N1",
+        "B.Cu",
+        Some(0.25),
+        vec![Point2::new(20.0, 30.0), Point2::new(30.0, 30.0)],
+    )
+    .unwrap();
+    let thickness = project.board.thickness_mm as f32;
+    let bin = board_mesh3d_binary(&project, &lib, None);
+    assert_eq!(&bin[..8], b"SEDA3D01");
+    let n = u32::from_le_bytes(bin[8..12].try_into().unwrap()) as usize;
+    let (mut bottom_track, mut bottom_silk, mut fallback_body) = (0usize, 0usize, 0usize);
+    let (mut bot_min_y, mut bot_max_y) = (f32::INFINITY, f32::NEG_INFINITY);
+    for i in 0..n * 3 {
+        let off = 12 + i * 16;
+        let x = f32::from_le_bytes(bin[off..off + 4].try_into().unwrap());
+        let y = f32::from_le_bytes(bin[off + 4..off + 8].try_into().unwrap());
+        let z = f32::from_le_bytes(bin[off + 8..off + 12].try_into().unwrap());
+        if (z - (-thickness - 0.018)).abs() < 1e-4 && x > 19.0 && x < 31.0 {
+            bottom_track += 1;
+        }
+        if (z - (-thickness - 0.052)).abs() < 1e-4 && x < 8.0 {
+            bottom_silk += 1;
+            bot_min_y = bot_min_y.min(y);
+            bot_max_y = bot_max_y.max(y);
+        }
+        if z < -thickness - 0.5 {
+            fallback_body += 1;
+        }
+    }
+    assert!(bottom_track > 4, "bottom copper track triangles: {bottom_track}");
+    assert!(bottom_silk > 6, "bottom silkscreen triangles: {bottom_silk}");
+    // Binary mesh Y is negated: board y 29..30 -> mesh -30..-29.
+    assert!(bot_min_y > -30.1 && bot_max_y < -28.9, "bottom text y span {bot_min_y}..{bot_max_y}");
+    assert!(fallback_body > 10, "bottom fallback body vertices: {fallback_body}");
+}
 
 #[test]
 fn step_silkscreen_exports_refs_and_texts() {

@@ -1353,6 +1353,92 @@ pub(crate) fn fallback_body_box(fp: &seda_core::BoardFootprint) -> Option<(f32, 
     Some((bx0, by0, bx1, by1, h))
 }
 
+/// Synthesised procedural body for footprints without an external model or library
+/// `body` metadata: uses footprint-local pad extents (correctly rotated with the
+/// footprint) and package/reference heuristics to pick a shape kind and colour.
+pub(crate) fn fallback_body_def(fp: &seda_core::BoardFootprint) -> Option<Body3dDef> {
+    let mut bbox: Option<[f64; 4]> = None;
+    let mut expand = |x: f64, y: f64| {
+        bbox = Some(match bbox {
+            Some([x0, y0, x1, y1]) => [x0.min(x), y0.min(y), x1.max(x), y1.max(y)],
+            None => [x, y, x, y],
+        });
+    };
+    for pad in &fp.pads {
+        if pad.layers.is_empty() {
+            continue;
+        }
+        let rad = pad.rotation.to_radians();
+        let (s, c) = rad.sin_cos();
+        for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+            let lx = dx * pad.width / 2.0;
+            let ly = dy * pad.height / 2.0;
+            let x = pad.x + lx * c + ly * s;
+            let y = pad.y - lx * s + ly * c;
+            expand(x, y);
+        }
+    }
+    if bbox.is_none() && fp.courtyard.len() >= 3 {
+        bbox = polygon_bbox(&fp.courtyard);
+    }
+    let [bx0, by0, bx1, by1] = bbox?;
+    let w = ((bx1 - bx0) as f32).max(0.25);
+    let l = ((by1 - by0) as f32).max(0.25);
+    let cx = (bx0 + bx1) / 2.0;
+    let cy = (by0 + by1) / 2.0;
+    let h = if fp.height_mm > 0.15 {
+        fp.height_mm
+    } else {
+        infer_fallback_height(fp) as f64
+    };
+    let pkg = fp.package.to_ascii_lowercase();
+    let r = fp.reference.to_ascii_uppercase();
+    let prefix: String = r.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+    let all_smd = !fp.pads.is_empty() && fp.pads.iter().all(|p| p.smd);
+    let (kind, color) = if pkg.contains("usb") {
+        (BodyKind3d::Usbc, None)
+    } else if pkg.contains("jst")
+        || pkg.contains("bt2")
+        || pkg.contains("connector")
+        || pkg.contains("header")
+        || prefix == "J"
+    {
+        if all_smd {
+            (BodyKind3d::Box, None)
+        } else {
+            (BodyKind3d::Header, None)
+        }
+    } else if pkg.contains("fuse") || pkg.contains("2410") || pkg.contains("6125") {
+        (BodyKind3d::Chip, Some("#d7cfb9".to_string()))
+    } else if pkg.contains("jumper") || prefix == "JP" {
+        (BodyKind3d::Chip, Some("#c8a24e".to_string()))
+    } else if pkg.contains("qfn")
+        || pkg.contains("dfn")
+        || pkg.contains("lga")
+        || pkg.contains("sot")
+        || pkg.contains("tps63802")
+    {
+        (BodyKind3d::Ic, None)
+    } else if pkg.contains("slide") || pkg.contains("msk12") || prefix == "SW" {
+        (BodyKind3d::Box, Some("#343946".to_string()))
+    } else if pkg.contains("led") || prefix == "LED" {
+        (BodyKind3d::Led, None)
+    } else if prefix == "U" {
+        (BodyKind3d::Ic, None)
+    } else if prefix == "C" || prefix == "R" || prefix == "L" || prefix == "D" {
+        (BodyKind3d::Chip, None)
+    } else {
+        (BodyKind3d::Box, None)
+    };
+    Some(Body3dDef {
+        kind,
+        size_mm: [w as f64, l as f64, h],
+        offset_mm: [cx, cy],
+        color,
+        pins: Some(fp.pads.len() as u32),
+    })
+}
+
 /// Standalone-mode procedural height estimate for footprints without 3D body metadata
 /// or an external model (package/refdes heuristics).
 fn infer_fallback_height(fp: &seda_core::BoardFootprint) -> f32 {
@@ -1432,29 +1518,51 @@ fn build_scene(project: &Project, library: &Library, base_dir: Option<&Path>) ->
         }
     }
 
-    // Top copper pads
+    // Copper pads on both board surfaces (top at z=+0.03, bottom at -thickness-0.03).
+    let bottom_layer = board.copper_count().saturating_sub(1);
+    let has_bottom = bottom_layer > 0;
     for p in collect_pads(project, library) {
         let on_top = p.layers.contains(&0);
-        if !on_top {
+        let on_bottom = has_bottom && p.layers.contains(&bottom_layer);
+        if !on_top && !on_bottom {
             continue;
         }
-        let color = if p.smd { [204, 170, 76] } else { [212, 176, 78] };
-        if p.is_circle {
-            let pts = circle_pts(p.center.x, p.center.y, p.radius, 16);
-            scene.add_poly_extruded_flat(&pts, 0.03, color);
-        } else {
-            scene.add_poly_extruded_flat(&p.polygon, 0.03, color);
-        }
-        if !p.smd && p.drill_mm > 0.0 {
-            let hole = circle_pts(p.center.x, p.center.y, p.drill_mm / 2.0, 12);
-            scene.add_poly_extruded_flat(&hole, 0.05, [10, 14, 18]);
+        for (z, color, hole_z) in [
+            (0.03f32, if p.smd { [204, 170, 76] } else { [212, 176, 78] }, 0.05f32),
+            (
+                -thickness - 0.03,
+                if p.smd { [190, 158, 70] } else { [198, 166, 74] },
+                -thickness - 0.05,
+            ),
+        ] {
+            let on_side = if z > 0.0 { on_top } else { on_bottom };
+            if !on_side {
+                continue;
+            }
+            if p.is_circle {
+                let pts = circle_pts(p.center.x, p.center.y, p.radius, 16);
+                scene.add_poly_extruded_flat(&pts, z, color);
+            } else {
+                scene.add_poly_extruded_flat(&p.polygon, z, color);
+            }
+            if !p.smd && p.drill_mm > 0.0 {
+                let hole = circle_pts(p.center.x, p.center.y, p.drill_mm / 2.0, 12);
+                scene.add_poly_extruded_flat(&hole, hole_z, [10, 14, 18]);
+            }
         }
     }
-    // Top tracks
+    // Copper tracks on top and bottom layers.
     for t in &board.tracks {
-        if t.layer != 0 {
+        let on_top = t.layer == 0;
+        let on_bottom = has_bottom && t.layer == bottom_layer;
+        if !on_top && !on_bottom {
             continue;
         }
+        let (z, color) = if on_top {
+            (0.018f32, [39u8, 107, 77])
+        } else {
+            (-thickness - 0.018, [33u8, 92, 66])
+        };
         let hw = (t.width as f32 / 2.0).max(0.12);
         for (a, b) in t.segments() {
             let dx = (b.x - a.x) as f32;
@@ -1471,21 +1579,25 @@ fn build_scene(project: &Project, library: &Library, base_dir: Option<&Path>) ->
                 Point2::new(b.x + nx as f64, b.y + ny as f64),
                 Point2::new(a.x + nx as f64, a.y + ny as f64),
             ];
-            scene.add_poly_extruded_flat(&pts, 0.018, [39, 107, 77]);
+            scene.add_poly_extruded_flat(&pts, z, color);
             let c1 = circle_pts(a.x, a.y, hw as f64, 8);
-            scene.add_poly_extruded_flat(&c1, 0.018, [39, 107, 77]);
+            scene.add_poly_extruded_flat(&c1, z, color);
             let c2 = circle_pts(b.x, b.y, hw as f64, 8);
-            scene.add_poly_extruded_flat(&c2, 0.018, [39, 107, 77]);
+            scene.add_poly_extruded_flat(&c2, z, color);
         }
     }
-    // Vias
+    // Vias on both surfaces.
     for v in &board.vias {
         let pts = circle_pts(v.x, v.y, v.diameter / 2.0, 16);
         scene.add_poly_extruded_flat(&pts, 0.04, [186, 164, 92]);
         let hole = circle_pts(v.x, v.y, v.drill / 2.0, 12);
         scene.add_poly_extruded_flat(&hole, 0.06, [10, 14, 18]);
+        if has_bottom {
+            scene.add_poly_extruded_flat(&pts, -thickness - 0.04, [166, 146, 82]);
+            scene.add_poly_extruded_flat(&hole, -thickness - 0.06, [10, 14, 18]);
+        }
     }
-    // Top silkscreen texts as flat 5x7 bitmap glyph pixels on the board surface.
+    // Top and bottom silkscreen texts as flat 5x7 bitmap glyph pixels on the board surfaces.
     scene.add_silkscreen_texts(&board.texts);
     // Component bodies: external STL/OBJ/STEP mesh if available (mesh parsed once per
     // unique model file), else procedural body metadata from the library footprint,
@@ -1519,21 +1631,16 @@ fn build_scene(project: &Project, library: &Library, base_dir: Option<&Path>) ->
             }
             continue;
         }
-        // Fallback: pad-extent box with package/refdes height and category colour.
-        let Some((bx0, by0, bx1, by1, h)) = fallback_body_box(fp) else {
+        // Fallback: synthesised procedural body from local pad extents and
+        // package/refdes heuristics (oriented with the footprint, placed on its side).
+        let Some(body) = fallback_body_def(fp) else {
             continue;
         };
-        let base = component_model_color(fp, library);
-        let top = base;
-        let side = [
-            (base[0] as f32 * 0.78) as u8,
-            (base[1] as f32 * 0.78) as u8,
-            (base[2] as f32 * 0.78) as u8,
-        ];
         if fp.side == Side::Bottom {
-            scene.add_box(bx0, by0, bx1, by1, -thickness - h, -thickness, top, side);
+            let mut sink = BottomSink { inner: &mut scene, thickness };
+            render_component_body(&mut sink, fp, &body);
         } else {
-            scene.add_box(bx0, by0, bx1, by1, 0.0, h, top, side);
+            render_component_body(&mut scene, fp, &body);
         }
     }
     scene
@@ -1541,19 +1648,26 @@ fn build_scene(project: &Project, library: &Library, base_dir: Option<&Path>) ->
 
 impl Scene {
     fn add_silkscreen_texts(&mut self, texts: &[seda_core::BoardText]) {
+        let thickness = self.thickness;
         for t in texts {
-            if t.layer != "F.SilkS" || t.text.trim().is_empty() {
+            let bottom = match t.layer.as_str() {
+                "F.SilkS" => false,
+                "B.SilkS" => true,
+                _ => continue,
+            };
+            if t.text.trim().is_empty() {
                 continue;
             }
             let cell = (t.size_mm as f32 / 7.0).clamp(0.05, 0.45);
             let size = 7.0 * cell;
             let n = t.text.chars().count().max(1) as f32;
             let text_w = (n * 6.0 - 1.0) * cell;
+            let z = if bottom { -thickness - 0.052 } else { 0.052 };
             // KiCad gr_text default justification: centered horizontally, baseline at
             // the anchor (glyphs extend upward) and rotated about the text box center.
-            let mut cx = t.x as f32 - text_w / 2.0;
-            let top = t.y as f32 - size;
+            // Bottom silk is mirrored in board space so it reads upright from below.
             let center = Point2::new(t.x, t.y - (size as f64) / 2.0);
+            let mut x0 = -text_w / 2.0;
             for ch in t.text.chars() {
                 if let Some(rows) = glyph(ch) {
                     for (ry, row) in rows.iter().enumerate() {
@@ -1561,28 +1675,26 @@ impl Scene {
                             if row & (1 << (4 - col)) == 0 {
                                 continue;
                             }
-                            let px = cx + col as f32 * cell;
-                            let py = top + ry as f32 * cell;
-                            let px1 = px + cell * 0.92;
-                            let py1 = py + cell * 0.92;
+                            let px0 = x0 + col as f32 * cell;
+                            let px1 = px0 + cell * 0.92;
+                            let py0 = -size / 2.0 + ry as f32 * cell;
+                            let py1 = py0 + cell * 0.92;
+                            let (sx0, sx1) = if bottom { (-px1, -px0) } else { (px0, px1) };
                             let corners = [
-                                Point2::new(px as f64, py as f64),
-                                Point2::new(px1 as f64, py as f64),
-                                Point2::new(px1 as f64, py1 as f64),
-                                Point2::new(px as f64, py1 as f64),
+                                Point2::new(sx0 as f64, py0 as f64),
+                                Point2::new(sx1 as f64, py0 as f64),
+                                Point2::new(sx1 as f64, py1 as f64),
+                                Point2::new(sx0 as f64, py1 as f64),
                             ];
                             let pts: Vec<Point2> = corners
                                 .iter()
-                                .map(|p| {
-                                    let d = p.sub(center);
-                                    rotate_ccw(d, t.rotation).add(center)
-                                })
+                                .map(|p| rotate_ccw(*p, t.rotation).add(center))
                                 .collect();
-                            self.add_poly_extruded_flat(&pts, 0.052, [232, 236, 230]);
+                            self.add_poly_extruded_flat(&pts, z, [232, 236, 230]);
                         }
                     }
                 }
-                cx += 6.0 * cell;
+                x0 += 6.0 * cell;
             }
         }
     }

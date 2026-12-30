@@ -3269,3 +3269,55 @@
     `spcb.exe` (0.1.78) sha256 `acda6b57073ca7a55b5fa45123038e9f03095f9bfa0ee60c16d0681eeba349a6`;
     `opencode-bridge.exe` (0.1.78) sha256
     `f53515a7a1a43e758e91e37ab9018c5bb94ef68f7849edaa6950bb0998ae9691`.
+
+## 2026-12-30 - Build 79 / v0.1.79 - 3D bottom-side copper/silkscreen + procedural fallback bodies
+
+- **Summary:**
+  - Native 3D scene (PNG and `/api/model3d` WebGL mesh) now renders the board
+    bottom side as well: bottom copper pads (SMD/THT, with drill holes), bottom
+    layer tracks and bottom via rings/holes at `z = -thickness - offset`, plus
+    `B.SilkS` board texts at `z = -thickness - 0.052` mirrored in board space
+    (like the STEP exporter) so they read upright from below. Top rendering is
+    unchanged aside from fallback-body/shadow improvements.
+  - Footprints without an external 3D model or library `body` now use synthesised
+    procedural bodies instead of axis-aligned pad-extent boxes:
+    `fallback_body_def()` builds a footprint-local bounding box from rotated pad
+    extents/courtyard, chooses `Body3dDef` kind/colour from package/refdes
+    heuristics (USB-C shell+slot, pin header with pins, QFN/DFN/SOT IC with
+    gull-wing pads + pin-1 dimple, fuse/jumper/switch/chip/LED), and renders with
+    `render_component_body` (respecting footprint rotation and bottom-side
+    `BottomSink`). P3 1.0.4 missing models J1/SW3/F1/JP1/U5/J2 now render as
+    shaped bodies.
+- **Files Changed:** `crates/seda-export/src/image.rs`,
+  `crates/seda-export/tests/export.rs`, `Cargo.toml`, `Cargo.lock`,
+  `sPCB-Routing/Cargo.toml`, `sPCB-Routing/Cargo.lock`,
+  `opencode-bridge/Cargo.toml`, `opencode-bridge/Cargo.lock`,
+  `opencode-bridge/README.md`, `opencode-bridge/src/main.rs`,
+  `scripts/seda.iss`, `README.md`, `docs/REFERENCE.md`, `log.md`.
+- **Reason:** continue standalone 3D improvement: interactive bottom view showed
+  bare substrate (no bottom copper/silk), and missing-model footprints rendered as
+  plain boxes; both were visible quality gaps on P3 1.0.4.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 173 tests pass (32 suites). New
+    `native_3d_renders_bottom_layers_silk_and_fallback_bodies` verifies bottom
+    `B.Cu` track triangles at `-thickness-0.018`, `B.SilkS` text triangles at
+    `-thickness-0.052` with correct Y span, and bottom fallback body vertices
+    extending below `-thickness-0.5`.
+  - P3 1.0.4 release 0.1.79 native render 1600x1200 -> ok, 5,761,703 bytes,
+    ~0.62 s; `out/board_3d.png` refreshed (sha256
+    `e6a894092a71920f625e29bf0ec6d93ffa73f331925b5a1a7b52cb5a1dfe4259`).
+    `/api/model3d`: 104,073 triangles, 4,995,516 bytes, 0.13 s (was 80,139 /
+    3,846,684 bytes). In-app browser bottom view confirmed bottom pads/tracks,
+    readable `SYUBEA`/`AIRGO AF1400X`/`1.0.2` bottom silk, USB-C shell+slot and
+    shaped fallback bodies; top iso view unchanged in layout and still aligned.
+    `board check`: ok=true, errors=0, waived=596; native/PCB/schematic hashes
+    unchanged (P3 1.0.4 untouched).
+  - Release 0.1.79 built: `dist/seda-0.1.79-win64.zip` 10,472,527 bytes sha256
+    `45ce5fa57e3713f8e8667b7ffd2a1cb46c7aa55fc21f837bab67a28a91879bdb`;
+    `dist/seda-0.1.79-setup.exe` 9,062,055 bytes sha256
+    `b6cc83e524ef4f509246853328b789e01be3dfa39b4f08c74b484f647295d801`;
+    `seda.exe` sha256 `b3a20b07f0bd304c82dc58668bcc4826486c4c5f81d339c204952c967ff5e77e`;
+    `seda-gui.exe` sha256 `9213a4cc84889c39b76adec40c67de32c240616e804a6e57eb258b026191a614`;
+    `spcb.exe` (0.1.79) sha256 `e490587d4ce6242ff892ddb596af6e8d9877abcf084abf5018cf46b781423d7e`;
+    `opencode-bridge.exe` (0.1.79) sha256
+    `147b4358a15694d2bf0f6d9320e9b477e261300211c83f69053c804f70b92a43`.
