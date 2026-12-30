@@ -423,16 +423,49 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
         });
     }
 
-    // 2. Footprints inside outline
+    // 2. Footprints inside outline: copper pads must stay inside the board outline.
+    // A courtyard-only overhang (edge-mounted connector/switch) is allowed and emitted
+    // as a warning instead of a hard violation.
     {
         let mut items = Vec::new();
+        let mut overhang_warnings = 0usize;
         if outline.len() >= 3 {
+            let outline_edges: Vec<(Point2, Point2)> = (0..outline.len())
+                .map(|i| (outline[i], outline[(i + 1) % outline.len()]))
+                .collect();
+            let inside_outline = |p: Point2| {
+                point_in_polygon(p, outline) || point_edge_distance(p, &outline_edges) <= 0.01
+            };
             for fp in &board.footprints {
+                let outside_pads: Vec<String> = fp
+                    .pads
+                    .iter()
+                    .filter(|pad| {
+                        fp.pad_world_polygon(pad)
+                            .iter()
+                            .any(|p| !inside_outline(*p))
+                    })
+                    .map(|pad| {
+                        if pad.number.trim().is_empty() {
+                            "unnamed".to_string()
+                        } else {
+                            pad.number.clone()
+                        }
+                    })
+                    .collect();
                 let cy = fp.courtyard_world();
-                let outside = cy.iter().any(|p| !point_in_polygon(*p, outline));
-                if outside {
+                let courtyard_outside =
+                    cy.len() >= 3 && cy.iter().any(|p| !inside_outline(*p));
+                if !outside_pads.is_empty() {
                     items.push(format!(
-                        "footprint {} courtyard extends outside the board outline",
+                        "footprint {} pad(s) {} extend outside the board outline",
+                        fp.reference,
+                        outside_pads.join(", ")
+                    ));
+                } else if courtyard_outside {
+                    overhang_warnings += 1;
+                    warnings.push(format!(
+                        "footprint {} courtyard extends outside the board outline (pads inside; allowed edge overhang)",
                         fp.reference
                     ));
                 }
@@ -445,9 +478,13 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
             detail: if outline.len() < 3 {
                 "skipped (no outline)".into()
             } else if ok {
-                format!("{} footprint(s) inside outline", board.footprints.len())
+                format!(
+                    "{} footprint(s) inside outline ({} courtyard edge overhang(s) allowed)",
+                    board.footprints.len(),
+                    overhang_warnings
+                )
             } else {
-                format!("{} footprint(s) outside outline", items.len())
+                format!("{} footprint(s) with pads outside outline", items.len())
             },
             items,
         });
@@ -743,9 +780,6 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
                     p.drill_mm
                 ));
             }
-            if items_out.len() >= 40 {
-                break;
-            }
         }
         let ok = items_out.is_empty();
         checks.push(DrcCheck {
@@ -861,7 +895,7 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
     {
         let mut violations: Vec<String> = Vec::new();
         let n = items.len();
-        'outer: for i in 0..n {
+        for i in 0..n {
             for j in (i + 1)..n {
                 let a = &items[i];
                 let b = &items[j];
@@ -879,9 +913,6 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
                         "{} <-> {}: clearance {:.3} mm < required {:.3} mm",
                         a.label, b.label, d.max(0.0), required
                     ));
-                    if violations.len() >= 40 {
-                        break 'outer;
-                    }
                 }
             }
         }
@@ -892,7 +923,7 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
             detail: if ok {
                 format!("{} copper primitive(s) meet clearance rules", n)
             } else {
-                format!("{} clearance violation(s) (capped at 40 shown)", violations.len())
+                format!("{} clearance violation(s)", violations.len())
             },
             items: violations,
         });
@@ -1084,12 +1115,6 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
                     "zone '{}' on {} region {} is isolated copper island (approx {:.2} mm^2, no same-net pad/track/via contact){}",
                     fill.zone_net, layer_name, r, area, loc
                 ));
-                if items_out.len() >= 40 {
-                    break;
-                }
-            }
-            if items_out.len() >= 40 {
-                break;
             }
         }
         let ok = items_out.is_empty();
@@ -1186,13 +1211,7 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
                         layer_name,
                         if connected.is_empty() { "none".to_string() } else { connected.join(",") }
                     ));
-                    if items_out.len() >= 40 {
-                        break;
-                    }
                 }
-            }
-            if items_out.len() >= 40 {
-                break;
             }
         }
         let ok = items_out.is_empty();
@@ -1268,9 +1287,6 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
                         continue;
                     }
                     voids_total += 1;
-                    if items_out.len() >= 40 {
-                        continue;
-                    }
                     let layer_name = board.layer_name(t.layer).unwrap_or("?");
                     let ref_name = board.layer_name(ref_layer).unwrap_or("?");
                     items_out.push(format!(
@@ -1290,8 +1306,7 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
                 format!("{checked_segments} outer-layer track segment(s) have continuous reference plane beneath")
             } else {
                 format!(
-                    "{voids_total} outer-layer track segment(s) cross reference-plane voids ({checked_segments} checked, first {} shown)",
-                    items_out.len()
+                    "{voids_total} outer-layer track segment(s) cross reference-plane voids ({checked_segments} checked)"
                 )
             },
             items: items_out,
@@ -1487,7 +1502,7 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
         let mut items_out: Vec<String> = Vec::new();
         let pads = collect_pads(project, library);
         let copper_count = board.copper_count();
-        'tracks: for t in &board.tracks {
+        for t in &board.tracks {
             if t.net.trim().is_empty() {
                 continue; // graphic copper without a net is not checked
             }
@@ -1576,9 +1591,6 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
                         "track {} (net {}) endpoint ({:.3}, {:.3}) on {} is dangling (not connected to a pad, via, track or zone fill)",
                         t.id, t.net, p.x, p.y, layer_name
                     ));
-                    if items_out.len() >= 40 {
-                        break 'tracks;
-                    }
                 }
             }
         }
@@ -1611,13 +1623,7 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
                 }
                 if shape_overlaps_polygon(&it.shape, &z.polygon) {
                     items_out.push(format!("{} overlaps keepout zone '{}'", it.label, z.id));
-                    if items_out.len() >= 40 {
-                        break;
-                    }
                 }
-            }
-            if items_out.len() >= 40 {
-                break;
             }
         }
         let ok = items_out.is_empty();
@@ -1687,7 +1693,7 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
         }
         let mut items_out: Vec<String> = Vec::new();
         let hole_req = project.design_rules.hole_clearance;
-        'holes: for h in &holes {
+        for h in &holes {
             let circle = Shape::Circle {
                 c: Point2::new(h.x, h.y),
                 r: h.r,
@@ -1712,14 +1718,11 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
                         d.max(0.0),
                         hole_req
                     ));
-                    if items_out.len() >= 40 {
-                        break 'holes;
-                    }
                 }
             }
         }
         // Hole-to-hole spacing.
-        'pairs: for i in 0..holes.len() {
+        for i in 0..holes.len() {
             for j in (i + 1)..holes.len() {
                 let a = &holes[i];
                 let b = &holes[j];
@@ -1732,9 +1735,6 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
                         d.max(0.0),
                         hole_req
                     ));
-                    if items_out.len() >= 40 {
-                        break 'pairs;
-                    }
                 }
             }
         }
@@ -1773,7 +1773,7 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
                     .iter()
                     .any(|c| c.len() >= 3 && point_in_polygon(p, c))
             };
-            'tracks: for t in &board.tracks {
+            for t in &board.tracks {
                 let segs = t.segments();
                 let mut outside = false;
                 let mut flagged = false;
@@ -1800,9 +1800,6 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
                             flagged = true;
                         }
                     }
-                    if items_out.len() >= 60 {
-                        break 'tracks;
-                    }
                 }
                 if outside {
                     items_out.push(format!(
@@ -1810,11 +1807,8 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
                         t.id, t.net
                     ));
                 }
-                if items_out.len() >= 60 {
-                    break;
-                }
             }
-            if items_out.len() < 60 {
+            {
                 for v in &board.vias {
                     let c = Point2::new(v.x, v.y);
                     if !inside_outline(c) || in_cutout(c) {
@@ -1834,12 +1828,9 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
                             edge_req
                         ));
                     }
-                    if items_out.len() >= 60 {
-                        break;
-                    }
                 }
             }
-            if items_out.len() < 60 {
+            {
                 for p in &pads {
                     if p.layers.is_empty() {
                         continue;
@@ -1869,9 +1860,6 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
                             d.max(0.0),
                             edge_req
                         ));
-                    }
-                    if items_out.len() >= 60 {
-                        break;
                     }
                 }
             }
@@ -1952,9 +1940,6 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
                         d.max(0.0),
                         rule
                     ));
-                }
-                if items_out.len() >= 40 {
-                    break;
                 }
             }
         }
@@ -2163,13 +2148,7 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
                             gap.max(0.0),
                             rule
                         ));
-                        if items_out.len() >= 60 {
-                            break;
-                        }
                     }
-                }
-                if items_out.len() >= 60 {
-                    break;
                 }
             }
         }

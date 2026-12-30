@@ -12,7 +12,7 @@ and quick start.
 > Build 64 (v0.1.64) adds a Windows installer (Inno Setup 6): `seda-<version>-setup.exe`
 > installs to `C:\Program Files\SYUBEA\sEDA` with Start Menu/desktop shortcuts, an optional
 > PATH entry and an uninstaller (`scripts/seda.iss`, `scripts/make_installer.ps1`).
-> Build 74 (v0.1.74) adds a manufacturing-package DRC quality gate: `seda package` runs native DRC first and refuses to build a package when any check fails (via-in-pad, clearance, connectivity, isolated copper, etc.) unless `--allow-drc-errors` is explicitly passed; manifest/output always record `drc` status and failed check names. Build 73 (v0.1.73) added a native `via_in_pad` DRC check (via drill hole overlapping SMD pad copper, solder-wicking risk; mirrors the sPCB validation check and lists via net/coordinates/drill and pad id/net; audited DRC waivers apply). Build 72 (v0.1.72) added background startup update checking (top-bar highlight + status-bar link), a Release selector for downloading/reinstalling/rolling back any published release, and `seda update --list` / `--release <version>`. Build 71 (v0.1.71) added the Web/GUI update dialog (top-bar Update button, command-palette entry, `POST /api/update` check/download with SHA-256 verification). Build 70 (v0.1.70) added release version checks and self-update (`seda update`, SHA-256 verified download/extract/install) from the SYUBEA `/seda` release directory. Build 69 (v0.1.69) added `opencode-bridge --init-project`. Build 68 (v0.1.68) maps OpenCode tool progress events to the AI panel; Build 67 added the AI/Console panel CLI console (`/api/cli`, streaming NDJSON command output/progress) and embeds opencode-bridge. Build 66 added live external-change sync to the embedded Web editor: the editor polls a cheap `/api/revision` file stamp every 600 ms and refreshes state automatically after CLI/external saves (skipping active drag/draw/command operations). Build 65 resolved the schematic block limitations: blocks are written into the
+> Build 75 (v0.1.75) fixes native file-name handling on save (renamed `.seda.json` files are updated in place instead of creating a duplicate `<project.name>.seda.json`), adds `seda-gui.exe` command-line options (`--project <dir|file>` / positional path / `--help` / `--version`), reports the complete native DRC finding list without 40-item truncation so waivers and `waived_count` cover every finding, and treats courtyard-only edge-mounted footprint overhangs as allowed warnings while still failing when copper pads extend outside the board outline. Build 74 (v0.1.74) adds a manufacturing-package DRC quality gate: `seda package` runs native DRC first and refuses to build a package when any check fails (via-in-pad, clearance, connectivity, isolated copper, etc.) unless `--allow-drc-errors` is explicitly passed; manifest/output always record `drc` status and failed check names. Build 73 (v0.1.73) added a native `via_in_pad` DRC check (via drill hole overlapping SMD pad copper, solder-wicking risk; mirrors the sPCB validation check and lists via net/coordinates/drill and pad id/net; audited DRC waivers apply). Build 72 (v0.1.72) added background startup update checking (top-bar highlight + status-bar link), a Release selector for downloading/reinstalling/rolling back any published release, and `seda update --list` / `--release <version>`. Build 71 (v0.1.71) added the Web/GUI update dialog (top-bar Update button, command-palette entry, `POST /api/update` check/download with SHA-256 verification). Build 70 (v0.1.70) added release version checks and self-update (`seda update`, SHA-256 verified download/extract/install) from the SYUBEA `/seda` release directory. Build 69 (v0.1.69) added `opencode-bridge --init-project`. Build 68 (v0.1.68) maps OpenCode tool progress events to the AI panel; Build 67 added the AI/Console panel CLI console (`/api/cli`, streaming NDJSON command output/progress) and embeds opencode-bridge. Build 66 added live external-change sync to the embedded Web editor: the editor polls a cheap `/api/revision` file stamp every 600 ms and refreshes state automatically after CLI/external saves (skipping active drag/draw/command operations). Build 65 resolved the schematic block limitations: blocks are written into the
 > `.kicad_sch` mirror, classification uses library category/tags (Interface / Sensors) and
 > preserves custom blocks (`--reset` rebuilds), layout works with wires (netlist-verified,
 > safe fallback) and moves free texts near symbols.
@@ -79,7 +79,9 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   overhangs, 40 clearance + 9 hole-clearance findings from native DRC not modeling rounded
   pads exactly; KiCad DRC of the re-exported board remains the authority).
 - **Two save formats**: the sEDA-native project (`<name>.seda.json`, schema `seda/1`) is the
-  source of truth; every save also writes KiCad-compatible mirrors (`<name>.kicad_sch`,
+  source of truth; saving keeps the existing native file stem, so a renamed
+  `<custom>.seda.json` is updated in place and no duplicate `<project.name>.seda.json` is
+  created. Every save also writes KiCad-compatible mirrors (`<name>.kicad_sch`,
   `<name>.kicad_pcb`, `<name>.kicad_pro`) plus derived `out/netlist.json`, `out/erc.json`,
   `out/bom.csv`, `out/bom.xlsx`, `out/cpl.csv` and the two A4 landscape PDFs.
 - **Independent component library** (`library/builtin/*.json` embedded in the binary, plus
@@ -281,8 +283,11 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   `wry` 0.58; deps are Windows-target only, other platforms build a stub). Window title
   `sEDA - <project>`, 1440 x 900 (min 900 x 600), runtime icon from `assets/seda_64.rgba`,
   external http(s) links open in the default browser, WebView2 user data under
-  `%LOCALAPPDATA%\sEDA\WebView2`. Project resolution matches the CLI launcher (current
-  folder project, else `SEDA_HOME/demo` created on first use). If the window or WebView2
+  `%LOCALAPPDATA%\sEDA\WebView2`. Command-line arguments (build 75+):
+  `seda-gui.exe [--project <dir|file> | -p <path> | <path>]`, plus `--help` and `--version`
+  (shown in a native message box because the release binary has no console). An explicit
+  project path must load (no demo fallback); with no argument the GUI resolves the current
+  folder project, else creates the `SEDA_HOME/demo` default project on first use. If the window or WebView2
   cannot be created (e.g. WebView2 Runtime missing) a native message box explains it and
   the editor opens in the default browser instead. The Windows icon, VERSIONINFO
   (FileDescription/FileVersion/ProductName) and PerMonitorV2/longPathAware manifest are
@@ -782,7 +787,10 @@ placement/rotation/side/lock; `board add-track`, `board add-via`, `board add-zon
 - `outline` — closed outline polygon (>= 3 vertices, area > 0.5 mm²), non-adjacent edge
   self-intersection detection (bow-tie outlines), non-degenerate cutouts and cutout vertices
   inside the outline
-- `footprints_inside_outline`, `courtyard_overlap` (same-side footprint courtyard intersections)
+- `footprints_inside_outline`, `courtyard_overlap` (same-side footprint courtyard intersections):
+  `footprints_inside_outline` fails when any copper pad extends outside the board outline;
+  a courtyard-only overhang (intended edge-mounted connector/switch) passes and is listed
+  in the DRC `warnings` array
 - `schematic_parity` — every on-board schematic symbol must exist on the board with matching
   part id, resolved footprint id and value; reports missing footprints (`run board sync`),
   stale board snapshots, extra non-board-only footprints not in the schematic, duplicate
@@ -870,7 +878,8 @@ operation; older project files without `hole_to_board_edge` load with the 0.3 mm
 are removed from the check's `items`, and the check passes when no unwaived items remain
 (its detail gets ` (N item(s) waived)`). Every suppressed item is preserved in the report under
 `waived` as `{check, item, waiver_id, reason}` with `waived_count`, keeping a full audit trail;
-non-matching waivers have no effect. Manage them with
+native DRC collects the complete finding list (no 40-item truncation, build 75+), so a broad
+waiver and `waived_count` cover every matching violation. Non-matching waivers have no effect. Manage them with
 `seda --project <dir> board waiver list | add --check <name|*> --contains <substring> [--reason <text>] | remove <id>`
 (waiver ids are deterministic `w-<8 hex>` from check/contains/reason; add with an existing id
 updates it; empty check/contains rejected and add/remove save the project) or MCP
@@ -1342,7 +1351,7 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) + seda-gui(.exe) (v0.1.74, build 74)
+cargo build --release        # target/release/seda(.exe) + seda-gui(.exe) (v0.1.75, build 75)
 cargo test --workspace       # 150 tests
 ```
 
@@ -1378,7 +1387,7 @@ cargo test --workspace       # 150 tests
   `MinVersion=10.0`, `SetupLogging=yes`. The installer is not code-signed.
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 74 = `0.1.74`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 75 = `0.1.75`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -2155,7 +2164,7 @@ cargo test --workspace       # 150 tests
 
 ## OpenCode bridge (`opencode-bridge.exe`)
 
-sEDA 0.1.74 bundles `opencode-bridge.exe`, a local OpenAI-compatible HTTP adapter
+sEDA 0.1.75 bundles `opencode-bridge.exe`, a local OpenAI-compatible HTTP adapter
 (`/health`, `/v1/models`, `/v1/chat/completions`) that delegates prompts to OpenCode
 (`opencode run --format json --agent <agent>`). Configure sEDA AI Settings with Base URL
 `http://127.0.0.1:8790/v1`, Model `opencode/seda`, Path `/chat/completions`. The bundled

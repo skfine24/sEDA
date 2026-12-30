@@ -1217,3 +1217,100 @@ fn plan_import_uses_replaced_nets_and_via_kind() {
     assert!(via_size.ok, "microvia below through-via minimum should pass microvia DRC: {}", via_size.detail);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn drc_footprint_edge_overhang_allows_courtyard_but_flags_pads_outside() {
+    let lib = Library::builtin();
+    let mut project = two_connector_project(&lib);
+    sync_board(&mut project, &lib);
+    // Put J1 inside the board but give it a courtyard rectangle that overhangs the left edge.
+    let j1 = project.board.footprints.iter_mut().find(|f| f.reference == "J1").unwrap();
+    j1.x = 8.0;
+    j1.y = 10.0;
+    j1.rotation = 0.0;
+    j1.courtyard = vec![
+        Point2::new(-12.0, -4.0),
+        Point2::new(4.0, -4.0),
+        Point2::new(4.0, 4.0),
+        Point2::new(-12.0, 4.0),
+    ];
+    let d = run_drc(&project, &lib);
+    let fc = d.checks.iter().find(|c| c.name == "footprints_inside_outline").unwrap();
+    assert!(fc.ok, "courtyard-only overhang must pass: {} {:?}", fc.detail, fc.items);
+    assert!(fc.detail.contains("edge overhang"), "{}", fc.detail);
+    assert!(
+        d.warnings.iter().any(|w| w.contains("footprint J1 courtyard extends outside")),
+        "{:?}",
+        d.warnings
+    );
+    // Move J1 so its copper pads cross the left board edge -> hard failure.
+    let j1 = project.board.footprints.iter_mut().find(|f| f.reference == "J1").unwrap();
+    j1.x = 0.0;
+    let d2 = run_drc(&project, &lib);
+    let fc2 = d2.checks.iter().find(|c| c.name == "footprints_inside_outline").unwrap();
+    assert!(!fc2.ok, "{}", fc2.detail);
+    assert!(
+        fc2.items.iter().any(|i| i.contains("pad(s)") && i.contains("outside")),
+        "{:?}",
+        fc2.items
+    );
+}
+
+#[test]
+fn drc_reference_plane_reports_all_items_and_waives_all() {
+    let lib = Library::builtin();
+    let mut project = two_connector_project(&lib);
+    seda_cad::set_copper_layers(&mut project, 4).unwrap();
+    sync_board(&mut project, &lib);
+    add_zone(
+        &mut project,
+        "GND",
+        vec!["In1.Cu".into()],
+        false,
+        Some(0.3),
+        vec![Point2::new(1.0, 1.0), Point2::new(59.0, 1.0), Point2::new(59.0, 39.0), Point2::new(1.0, 39.0)],
+    )
+    .unwrap();
+    add_zone(
+        &mut project,
+        "",
+        vec!["In1.Cu".into()],
+        true,
+        None,
+        vec![Point2::new(25.0, 15.0), Point2::new(35.0, 15.0), Point2::new(35.0, 35.0), Point2::new(25.0, 35.0)],
+    )
+    .unwrap();
+    for i in 0..45 {
+        let y = 16.0 + i as f64 * 0.4;
+        add_track(
+            &mut project,
+            "N1",
+            "F.Cu",
+            Some(0.2),
+            vec![Point2::new(20.0, y), Point2::new(40.0, y)],
+        )
+        .unwrap();
+    }
+    let c = run_drc(&project, &lib)
+        .checks
+        .into_iter()
+        .find(|c| c.name == "reference_plane")
+        .unwrap();
+    assert!(!c.ok, "{}", c.detail);
+    assert_eq!(c.items.len(), 45, "{}", c.detail);
+    assert!(c.detail.contains("45 outer-layer"), "{}", c.detail);
+    // One broad waiver must cover all 45 findings, not just a capped first 40.
+    project.drc_waivers.push(seda_core::DrcWaiver {
+        id: "w-ref".into(),
+        check: "reference_plane".into(),
+        contains: "crosses a reference-plane void".into(),
+        reason: "test".into(),
+    });
+    let d = run_drc(&project, &lib);
+    let c2 = d.checks.iter().find(|c| c.name == "reference_plane").unwrap();
+    assert!(c2.ok, "{} {:?}", c2.detail, c2.items);
+    assert!(c2.items.is_empty());
+    assert_eq!(d.waived_count, 45);
+    assert_eq!(d.waived.len(), 45);
+    assert!(c2.detail.contains("45 item(s) waived"), "{}", c2.detail);
+}

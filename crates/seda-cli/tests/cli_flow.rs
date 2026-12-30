@@ -3646,3 +3646,94 @@ fn package_blocks_drc_failing_board_unless_allowed() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn save_preserves_existing_native_file_stem_when_name_differs() {
+    let dir = temp_dir("stem");
+    let project = dir.join("proj");
+    let ps = project.to_string_lossy().to_string();
+    let (code, _, err) = run(None, &["new", &ps, "--name", "orig", "--width", "60", "--height", "40"]);
+    assert_eq!(code, 0, "{err}");
+    let renamed = project.join("custom_stem.seda.json");
+    std::fs::rename(project.join("orig.seda.json"), &renamed).unwrap();
+    let (code, out, err) = run(Some(&project), &["save"]);
+    assert_eq!(code, 0, "{err} {out}");
+    assert!(renamed.exists(), "existing native file must be updated in place");
+    assert!(
+        !project.join("orig.seda.json").exists(),
+        "save must not create a duplicate <name>.seda.json beside the existing file"
+    );
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&renamed).unwrap()).unwrap();
+    assert_eq!(saved["name"], "orig");
+    let files = out["files"].as_array().unwrap();
+    assert!(
+        files
+            .iter()
+            .any(|f| f.as_str().unwrap().ends_with("custom_stem.seda.json")),
+        "{out}"
+    );
+}
+
+#[test]
+fn gui_binary_project_argument_opens_explicit_project() {
+    let dir = temp_dir("guiarg");
+    let cwd = dir.join("empty");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let home = dir.join("home");
+    let project = dir.join("proj");
+    let ps = project.to_string_lossy().to_string();
+    let (code, _, err) = run(None, &["new", &ps, "--name", "guiproj", "--width", "60", "--height", "40"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(project.join("guiproj.seda.json").is_file());
+    let base_port = free_port_block(12);
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_seda-gui"));
+    strip_ai_env(&mut cmd);
+    cmd.current_dir(&cwd)
+        .arg("--project")
+        .arg(&project)
+        .env("SEDA_HOME", &home)
+        .env("SEDA_LAUNCH_PORT", base_port.to_string())
+        .env("SEDA_GUI_AUTO_CLOSE_MS", "2500")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut child = cmd.spawn().expect("spawn seda-gui --project");
+    let mut port = None;
+    for _ in 0..100 {
+        for cand in base_port..base_port.saturating_add(8) {
+            if std::net::TcpStream::connect(("127.0.0.1", cand)).is_ok() {
+                let (st, body) = http_request(cand, "GET", "/api/health", None);
+                if st == 200 && body.contains("sEDA") {
+                    port = Some(cand);
+                    break;
+                }
+            }
+        }
+        if port.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let port = port.expect("seda-gui --project did not start the editor server");
+    let (st, state) = http_request(port, "GET", "/api/state", None);
+    let mut status = None;
+    for _ in 0..150 {
+        if let Ok(Some(s)) = child.try_wait() {
+            status = Some(s);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if status.is_none() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    assert_eq!(st, 200);
+    assert!(state.contains("guiproj"), "gui state sample: {}", &state[..state.len().min(200)]);
+    assert!(
+        !home.join("demo").exists(),
+        "explicit --project must not fall back to the demo project"
+    );
+    let status = status.expect("seda-gui did not exit after SEDA_GUI_AUTO_CLOSE_MS");
+    assert!(status.success(), "seda-gui exit status: {status:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

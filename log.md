@@ -3011,3 +3011,72 @@
     -> `latest=0.1.74`, `update_available=true`; KVM target PC installed 0.1.74
     (`seda 0.1.74`), `update --check` returned `releases=6`, versions
     `0.1.74..0.1.69`, `update_available=false`.
+
+## 2026-12-30 ??Build 75 / v0.1.75 ??P3 1.0.4 usability/bug fixes (native stem on save, GUI --project, full DRC findings/waivers, edge overhang rule)
+
+- **Summary:**
+  - Fixed native save filename handling: `save_project_inner` now preserves the existing
+    `.seda.json` file stem instead of deriving `<safe_stem(project.name)>.seda.json`.
+    Renaming a project file no longer creates a duplicate native file beside it; the
+    original file is updated in place and save reports list that path.
+  - Added `seda-gui.exe` command-line options (build 75): `--project <dir|file>`, `-p`,
+    `--project=<path>`, one positional project path, `--help`/`-h`, and `--version`/`-V`.
+    Explicit project paths must load (no demo fallback, error dialog on failure); no-argument
+    launch keeps the current-folder project / `SEDA_HOME/demo` behavior. Help/version/errors
+    are shown in native message boxes because the release GUI binary has no console.
+  - Native DRC now collects the complete finding list: removed all internal 40/60-item
+    truncation caps in `seda-cad::drc::run_drc` (annular ring, clearance, isolated copper,
+    starved thermal, reference-plane, dangling tracks, keepout, hole clearance, board-edge
+    clearance, hole-to-board edge, solder-mask web). Waiver matching, `waived_count` and the
+    `waived` audit array now cover every violation (for example P3 1.0.4 reference-plane
+    541 findings are all matched and reported instead of silently passing after waiving only
+    the first 40). Detail strings no longer claim "capped at 40 shown" / "first N shown".
+  - Refined `footprints_inside_outline`: copper pads (world polygon vertices) must stay
+    inside the board outline (0.01 mm edge tolerance); a courtyard-only overhang on an
+    edge-mounted connector/switch is allowed and emitted as a DRC `warnings` entry.
+    Footprints with pads outside the outline still fail with the pad numbers listed.
+  - Updated i18n rules for the new footprint detail strings (675 keys, 33 rules per
+    language), README/REFERENCE docs, version lockstep 0.1.75 (sEDA, embedded
+    sPCB-Routing, opencode-bridge) and Inno Setup version.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `crates/seda-cad/src/drc.rs`,
+  `crates/seda-cad/tests/cad.rs`, `crates/seda-cli/src/project.rs`,
+  `crates/seda-cli/src/gui.rs`, `crates/seda-cli/tests/cli_flow.rs`,
+  `crates/seda-cli/assets/i18n.json`, `crates/seda-cli/assets/editor.html`,
+  `scripts/i18n_table.py`, `scripts/seda.iss`, `README.md`, `docs/REFERENCE.md`,
+  `sPCB-Routing/Cargo.toml`, `sPCB-Routing/Cargo.lock`, `opencode-bridge/Cargo.toml`,
+  `opencode-bridge/Cargo.lock`, `opencode-bridge/README.md`, `opencode-bridge/src/main.rs`,
+  `log.md`.
+- **Reason:** P3 1.0.4 sEDA usage review found a save filename duplication bug, missing
+  `seda-gui.exe --project` support, over-sensitive/truncated DRC reporting that let waivers
+  pass checks while unlisted violations remained, and hard errors on intentional
+  courtyard-only edge overhangs.
+- **Validation:**
+  - `cargo test --workspace`: 169 tests pass across all suites (seda-cad 25 incl. new
+    `drc_footprint_edge_overhang_allows_courtyard_but_flags_pads_outside` and
+    `drc_reference_plane_reports_all_items_and_waives_all`; seda-cli lib 40; cli_flow 26
+    incl. new `save_preserves_existing_native_file_stem_when_name_differs` and
+    `gui_binary_project_argument_opens_explicit_project`; seda-gui parser unit test passes).
+  - P3 1.0.4 copy with release 0.1.75 `seda board check`: ok=true, errors=0, waived_count=596
+    (waived list 596: via_in_pad 55 + reference_plane 541), warnings 485 (incl. 6 courtyard
+    edge-overhang warnings for J1/J3/J4/J5/J6/SW3); `footprints_inside_outline` now passes
+    without waivers: `139 footprint(s) inside outline (6 courtyard edge overhang(s) allowed)`;
+    `reference_plane`: `541 outer-layer track segment(s) cross reference-plane voids
+    (1630 checked) (541 item(s) waived)`; clearance/connectivity/isolated_copper/keepout/
+    dangling_tracks/track_width/via_size pass. Without waivers, unwaived reference_plane
+    reports all 541 items (not 40) while footprints still passes with the 6 warnings.
+  - P3 1.0.4 release `seda package`: ok=true, drc_ok=true, drc_errors=0, 24 files,
+    manifest drc {ok:true, errors:0, total_checks:23}.
+  - `seda-gui.exe --project <dir>` integration test: started from an empty cwd, opened the
+    explicit project (state contains guiproj), did not create/use the demo fallback, exited
+    successfully after `SEDA_GUI_AUTO_CLOSE_MS`.
+  - `python scripts/check_i18n.py`: OK (ko/es 675 keys, 33 rules, static uncovered 0,
+    `node --check` ok).
+  - Release 0.1.75 built: `dist/seda-0.1.75-win64.zip` 10,198,635 bytes sha256
+    `c5ce21c026f18e019df4a25691ad697308d497b1bea346f676e68d2481878522`;
+    `dist/seda-0.1.75-setup.exe` 8,846,767 bytes sha256
+    `9ef1d9d4684a72f8ecab8d245e1d005a94dfdcb193f3bea4708ec6a05bd46d78`;
+    `seda.exe` sha256 `9897db229316dff46e6e44f955e54d2ab8150602a82ab15b2348d45e6fbcd956`;
+    `seda-gui.exe` sha256 `67ac288b80c6bd0b1d435ca8d6feef5745edfb1635df218103c9c766e4cb435c`;
+    `spcb.exe` (0.1.75) sha256 `167feffe45ecf7714240f3ee4d097338e279d63051ce0d6ea623410cf938b736`;
+    `opencode-bridge.exe` (0.1.75) sha256
+    `a14c35823162285521998e3314806c778102ec91cb503dbec91106cf0a474887`.

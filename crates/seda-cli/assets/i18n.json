@@ -1439,8 +1439,12 @@
         "보드 외곽선: 꼭짓점 $1개, 면적 $2 mm^2"
       ],
       [
-        "^(\\d+) footprint\\(s\\) inside outline$",
-        "풋프린트 $1개가 외곽선 안에 있음"
+        "^(\\d+) footprint\\(s\\) inside outline \\((\\d+) courtyard edge overhang\\(s\\) allowed\\)$",
+        "???? $1?? ??? ?? ?? (??? ???? ??? $2? ??)"
+      ],
+      [
+        "^(\\d+) footprint\\(s\\) with pads outside outline$",
+        "??? ??? ?? ?? ???? $1?"
       ],
       [
         "^(\\d+) schematic symbol\\(s\\) match board footprints$",
@@ -1569,8 +1573,12 @@
         "contorno de placa: $1 vértices, área $2 mm^2"
       ],
       [
-        "^(\\d+) footprint\\(s\\) inside outline$",
-        "$1 huella(s) dentro del contorno"
+        "^(\\d+) footprint\\(s\\) inside outline \\((\\d+) courtyard edge overhang\\(s\\) allowed\\)$",
+        "$1 huella(s) dentro del contorno ($2 overhang(s) de courtyard permitidos)"
+      ],
+      [
+        "^(\\d+) footprint\\(s\\) with pads outside outline$",
+        "$1 huella(s) con pads fuera del contorno"
       ],
       [
         "^(\\d+) schematic symbol\\(s\\) match board footprints$",

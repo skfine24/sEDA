@@ -2,9 +2,10 @@
 //!
 //! Starts the embedded HTTP editor server in-process (background thread) and shows it
 //! inside a native Win32 window hosting Microsoft Edge WebView2 (via tao + wry). No
-//! console window is shown in release builds (Windows subsystem). Project selection
-//! matches the CLI launcher: the project in the current directory when present, else
-//! the default demo project under `SEDA_HOME/demo` (created on first use).
+//! console window is shown in release builds (Windows subsystem). Project selection:
+//! an explicit `--project <dir|file>` (or positional path) when given, otherwise the
+//! project in the current directory when present, else the default demo project under
+//! `SEDA_HOME/demo` (created on first use).
 //!
 //! If the window or WebView2 cannot be created (for example WebView2 Runtime missing),
 //! a native message box explains the problem and the editor is opened in the default
@@ -119,6 +120,42 @@ mod gui {
         std::env::var(name).ok().and_then(|v| v.trim().parse::<u64>().ok())
     }
 
+    const USAGE: &str = "sEDA - native PCB / schematic editor\n\nUsage: seda-gui.exe [OPTIONS] [PROJECT]\n\nArguments:\n  PROJECT              project directory or .seda.json file\n\nOptions:\n  -p, --project <PATH> open the specified project (no demo fallback)\n  -h, --help           show this help\n  -V, --version        show the version\n";
+
+    #[derive(Debug, PartialEq)]
+    enum LaunchAction {
+        Project(Option<PathBuf>),
+        Help,
+        Version,
+    }
+
+    fn parse_launch_args(args: impl IntoIterator<Item = String>) -> Result<LaunchAction, String> {
+        let mut project: Option<PathBuf> = None;
+        let mut it = args.into_iter();
+        while let Some(arg) = it.next() {
+            if arg == "-h" || arg == "--help" {
+                return Ok(LaunchAction::Help);
+            } else if arg == "-V" || arg == "--version" {
+                return Ok(LaunchAction::Version);
+            } else if arg == "-p" || arg == "--project" {
+                let val = it.next().ok_or_else(|| format!("missing path after {arg}"))?;
+                project = Some(PathBuf::from(val));
+            } else if let Some(val) = arg.strip_prefix("--project=") {
+                if val.is_empty() {
+                    return Err("missing path after --project=".into());
+                }
+                project = Some(PathBuf::from(val));
+            } else if arg.starts_with('-') {
+                return Err(format!("unknown option: {arg}"));
+            } else if project.is_none() {
+                project = Some(PathBuf::from(arg));
+            } else {
+                return Err(format!("unexpected extra argument: {arg}"));
+            }
+        }
+        Ok(LaunchAction::Project(project))
+    }
+
     /// Fallback when the native window / WebView2 cannot be created: explain with a
     /// native message box and open the editor in the default browser. Keeps serving
     /// until killed (or exits after SEDA_GUI_AUTO_CLOSE_MS for automation).
@@ -136,13 +173,41 @@ mod gui {
 
     pub fn run() -> i32 {
         let text = gui_text();
-        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        let project_dir = match seda_cli::resolve_launcher_project(&cwd) {
-            Ok(d) => d,
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        let action = match parse_launch_args(args) {
+            Ok(a) => a,
             Err(e) => {
-                message_box(&format!("{}{e}", text.open_failed), true);
-                return 1;
+                message_box(&format!("{e}\n\n{USAGE}"), true);
+                return 2;
             }
+        };
+        let explicit_project = match action {
+            LaunchAction::Help => {
+                message_box(USAGE, false);
+                return 0;
+            }
+            LaunchAction::Version => {
+                message_box(&format!("sEDA {}", env!("CARGO_PKG_VERSION")), false);
+                return 0;
+            }
+            LaunchAction::Project(p) => p,
+        };
+        let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let project_dir = match explicit_project {
+            Some(path) => match seda_cli::project::load_project(&path) {
+                Ok(ctx) => ctx.dir,
+                Err(e) => {
+                    message_box(&format!("{}{e}", text.open_failed), true);
+                    return 1;
+                }
+            },
+            None => match seda_cli::resolve_launcher_project(&cwd) {
+                Ok(d) => d,
+                Err(e) => {
+                    message_box(&format!("{}{e}", text.open_failed), true);
+                    return 1;
+                }
+            },
         };
         let name = seda_cli::project::load_project(&project_dir)
             .map(|c| c.project.name)
@@ -232,5 +297,43 @@ mod gui {
             }
             let _ = (&webview, &web_context);
         });
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn parse(args: &[&str]) -> Result<LaunchAction, String> {
+            parse_launch_args(args.iter().map(|s| s.to_string()))
+        }
+
+        #[test]
+        fn parse_gui_args_supports_project_and_info_options() {
+            assert_eq!(parse(&[]).unwrap(), LaunchAction::Project(None));
+            assert_eq!(
+                parse(&["--project", "C:/p"]).unwrap(),
+                LaunchAction::Project(Some(PathBuf::from("C:/p")))
+            );
+            assert_eq!(
+                parse(&["--project=C:/p"]).unwrap(),
+                LaunchAction::Project(Some(PathBuf::from("C:/p")))
+            );
+            assert_eq!(
+                parse(&["-p", "demo.seda.json"]).unwrap(),
+                LaunchAction::Project(Some(PathBuf::from("demo.seda.json")))
+            );
+            assert_eq!(
+                parse(&["C:/positional"]).unwrap(),
+                LaunchAction::Project(Some(PathBuf::from("C:/positional")))
+            );
+            assert_eq!(parse(&["--help"]).unwrap(), LaunchAction::Help);
+            assert_eq!(parse(&["-h"]).unwrap(), LaunchAction::Help);
+            assert_eq!(parse(&["--version"]).unwrap(), LaunchAction::Version);
+            assert_eq!(parse(&["-V"]).unwrap(), LaunchAction::Version);
+            assert!(parse(&["--project"]).is_err());
+            assert!(parse(&["--project="]).is_err());
+            assert!(parse(&["--bogus"]).is_err());
+            assert!(parse(&["a", "b"]).is_err());
+        }
     }
 }

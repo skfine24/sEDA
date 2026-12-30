@@ -768,7 +768,8 @@ RULES = [
     (r"^Editing (.+)$", "$1 편집 중", "Editando $1"),
     # DRC summary details
     (r"^board outline: (\d+) vertices, area ([.\d]+) mm\^2$", "보드 외곽선: 꼭짓점 $1개, 면적 $2 mm^2", "contorno de placa: $1 vértices, área $2 mm^2"),
-    (r"^(\d+) footprint\(s\) inside outline$", "풋프린트 $1개가 외곽선 안에 있음", "$1 huella(s) dentro del contorno"),
+    (r"^(\d+) footprint\(s\) inside outline \((\d+) courtyard edge overhang\(s\) allowed\)$", "???? $1?? ??? ?? ?? (??? ???? ??? $2? ??)", "$1 huella(s) dentro del contorno ($2 overhang(s) de courtyard permitidos)"),
+    (r"^(\d+) footprint\(s\) with pads outside outline$", "??? ??? ?? ?? ???? $1?", "$1 huella(s) con pads fuera del contorno"),
     (r"^(\d+) schematic symbol\(s\) match board footprints$", "회로도 심볼 $1개가 보드 풋프린트와 일치", "$1 símbolo(s) de esquemático coinciden con las huellas"),
     (r"^(\d+) footprint courtyard\(s\) do not overlap$", "풋프린트 코트야드 $1개 겹침 없음", "$1 courtyard(s) de huella sin solaparse"),
     (r"^(\d+) track\(s\) meet minimum width ([.\d]+) mm$", "트랙 $1개가 최소 폭 $2 mm 충족", "$1 pista(s) cumplen el ancho mínimo $2 mm"),

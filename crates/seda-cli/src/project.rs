@@ -243,7 +243,16 @@ pub fn save_project_no_history(ctx: &mut ProjectCtx) -> Result<SaveReport, Strin
 
 fn save_project_inner(ctx: &mut ProjectCtx, record_undo: bool) -> Result<SaveReport, String> {
     let library = load_library(ctx)?;
-    let stem = safe_stem(&ctx.project.name);
+    // Preserve the existing native file stem (e.g. a renamed/imported project file).
+    // Deriving it from project.name would create a second `<name>.seda.json` beside it.
+    let stem = ctx
+        .native_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .and_then(|n| n.strip_suffix(".seda.json"))
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| safe_stem(&ctx.project.name));
     ctx.project.updated_unix = now_unix();
     let previous_revision = ctx.project.revision.clone();
     // Revision hash over content excluding revision/timestamp.

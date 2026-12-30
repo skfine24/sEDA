@@ -3,7 +3,7 @@
   <h1>sEDA</h1>
   <p><strong>AI-first electronic design automation — schematic, BOM, PCB, routing, firmware logic and manufacturing outputs in one self-contained Rust toolkit.</strong></p>
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-0.1.74-4c9aff">
+    <img alt="Version" src="https://img.shields.io/badge/version-0.1.75-4c9aff">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-3fb950">
     <img alt="Rust" src="https://img.shields.io/badge/Rust-2021-black?logo=rust">
     <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0078d4">
@@ -30,7 +30,7 @@ import.
 | | |
 |---|---|
 | 🧠 **Agents first** | 62 MCP tools + the same typed command API used by the Web editor. AI edit proposals are validated on a project copy and applied only after explicit human approval, with undo/redo history. |
-| 🖥️ **Native Windows window** | `seda-gui.exe` hosts the Web editor in a WebView2 window with icon, VERSIONINFO and manifest — double-click to open the current folder's project or a demo project. |
+| 🖥️ **Native Windows window** | `seda-gui.exe` hosts the Web editor in a WebView2 window with icon, VERSIONINFO and manifest — double-click to open the current folder's project or a demo project.; `seda-gui.exe --project <dir|file>` opens a specific project. |
 | 🌐 **3 UI languages** | Korean, Spanish and English — switch live in the top bar (`한국어 / Español / English`), persisted per browser; `?lang=ko|es|en` override. |
 | 📐 **Schematic → PCB → fab** | Schematic capture + ERC, BOM (CSV/MD/XLSX/JLCPCB), placement/CPL, native PCB CAD with DRC, A4 PDF/PNG drawings, Gerber/Excellon, 3D isometric PNG and AP214 STEP export/import. |
 | 🧭 **sPCB-Routing built in** | `seda route` drives the [sPCB‑Routing](../sPCB-Routing) engine (plan, multi-strategy optimize, joint placement+routing, incremental rerouting), with project-level routing defaults and a full routing dialog in the editor. |
@@ -61,7 +61,7 @@ import.
 
 ### Windows release (recommended)
 
-**Installer (recommended)** — run `seda-0.1.74-setup.exe`:
+**Installer (recommended)** — run `seda-0.1.75-setup.exe`:
 
 - Default install folder: `C:\Program Files\SYUBEA\sEDA` (all users; Windows asks for
   administrator approval). Non-administrator accounts can choose *Install for me only*
@@ -72,10 +72,12 @@ import.
 - Wizard languages: English, 한국어, Español. Uninstall from Settings → Apps → sEDA.
 - The installer is not code-signed, so Windows SmartScreen may ask for confirmation.
 
-**Portable zip** — download / unpack `seda-0.1.74-win64.zip`:
+**Portable zip** — download / unpack `seda-0.1.75-win64.zip`:
 
 1. Double-click **`seda-gui.exe`** — a native window opens the project in the current folder,
    or creates a demo project at `%SEDA_HOME%\demo` (default `%USERPROFILE%\sEDA\demo`).
+   Pass `--project <dir|file>` (or a positional path) to open a specific project;
+   `--help` and `--version` are also supported.
    Microsoft Edge WebView2 Runtime is preinstalled on Windows 10/11; if it is missing, the
    editor opens in your default browser instead.
 2. Prefer the terminal? `seda.exe` is the full CLI (`seda.exe --help`, `seda.exe doctor`).
@@ -326,7 +328,7 @@ repository is versioned separately.
 
 - Single-sheet schematic; KiCad schematic import is a flat single-sheet subset.
 - Native DRC is cross-checked against KiCad; KiCad remains the authority for sign-off.
-- Routing uses the bundled sEDA-only `spcb.exe` (source subproject `sPCB-Routing/`, embedded version 0.1.74; placed next to `seda.exe` in the release package).
+- Routing uses the bundled sEDA-only `spcb.exe` (source subproject `sPCB-Routing/`, embedded version 0.1.75; placed next to `seda.exe` in the release package).
 - Optional OpenCode integration uses the bundled `opencode-bridge.exe` (subproject `opencode-bridge/`, OpenAI-compatible localhost endpoint) plus the `seda-cli` OpenCode skill; OpenCode itself is installed separately.
 - Firmware behaviors are a small reactive rule language (level/edge conditions,
   constant/toggle actions) for logic design, validation and simulation — not a full RTOS or
