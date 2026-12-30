@@ -1779,16 +1779,43 @@ fn handle_client(mut stream: TcpStream, project_dir: &Path) {
             .unwrap_or(1200)
             .clamp(240, 2048);
         let engine = query_param(qs, "engine").unwrap_or_else(|| "auto".into());
+        let qs_yaw = query_param(qs, "yaw");
+        let qs_pitch = query_param(qs, "pitch");
         let result = (|| -> Result<Vec<u8>, String> {
+            let default_yaw = 0.62_f32.to_degrees();
+            let default_pitch = 0.92_f32.to_degrees();
+            let parse_angle = |name: &str, value: Option<String>| -> Result<Option<f32>, String> {
+                match value {
+                    Some(v) => {
+                        let deg: f32 = v.parse().map_err(|_| format!("invalid {name}: expected degrees"))?;
+                        if !deg.is_finite() {
+                            return Err(format!("invalid {name}: must be finite"));
+                        }
+                        Ok(Some(deg.to_radians()))
+                    }
+                    None => Ok(None),
+                }
+            };
+            let yaw = parse_angle("yaw", qs_yaw)?;
+            let pitch = parse_angle("pitch", qs_pitch)?;
+            let view = if yaw.is_some() || pitch.is_some() {
+                Some((
+                    yaw.unwrap_or(default_yaw.to_radians()),
+                    pitch.unwrap_or(default_pitch.to_radians()),
+                ))
+            } else {
+                None
+            };
             let ctx = load_project(project_dir)?;
             let lib = load_library(&ctx)?;
-            let (bytes, _used) = crate::render3d::render_board_image(
+            let (bytes, _used) = crate::render3d::render_board_image_view(
                 &ctx.project,
                 &lib,
                 ctx.dir.as_path(),
                 width,
                 height,
                 &engine,
+                view,
             )?;
             Ok(bytes)
         })();

@@ -1129,6 +1129,18 @@ fn native_3d_renders_bottom_layers_silk_and_fallback_bodies() {
 #[test]
 fn step_export_uses_procedural_fallback_body_for_missing_parts() {
     let (lib, mut project) = fixture();
+    // Put the missing-model fallback part on the bottom side: its procedural
+    // body must mirror below the board substrate, not float above the top.
+    move_footprint(
+        &mut project,
+        "C1",
+        Some(25.0),
+        Some(20.0),
+        Some(0.0),
+        Some(Side::Bottom),
+        None,
+    )
+    .unwrap();
     if let Some(fp) = project.board.footprints.iter_mut().find(|f| f.reference == "C1") {
         fp.part_id = "missing-part".into();
         fp.footprint_id = "missing-fp".into();
@@ -1136,6 +1148,7 @@ fn step_export_uses_procedural_fallback_body_for_missing_parts() {
         fp.model = None;
         fp.height_mm = 0.0;
     }
+    let thickness = project.board.thickness_mm as f64;
     let out = board_step(&project, &lib, None, false);
     assert!(out.warnings.is_empty(), "{:?}", out.warnings);
     let (_, solids, missing) = validate_step(&out.step);
@@ -1144,7 +1157,14 @@ fn step_export_uses_procedural_fallback_body_for_missing_parts() {
     assert!(c1.len() >= 2, "fallback IC body/leads/cylinder solids: {:?}", c1.iter().map(|s| &s.name).collect::<Vec<_>>());
     assert!(c1.iter().all(|s| s.bad_edges == 0));
     let body = c1.iter().find(|s| s.name == "C1").expect("C1 body solid");
-    assert!((body.bbox[2] - 0.0).abs() < 1e-4 && (body.bbox[5] - 0.85).abs() < 1e-4, "fallback height {:?}", body.bbox);
+    assert!(
+        (body.bbox[5] + thickness).abs() < 1e-4
+            && (body.bbox[2] + thickness + 0.85).abs() < 1e-4,
+        "bottom fallback body z {:?} (thickness {thickness})",
+        body.bbox
+    );
+    let cyl = c1.iter().find(|s| s.name.contains("cyl")).expect("bottom IC pin-1 cylinder");
+    assert!(cyl.bbox[5] < -thickness, "bottom cylinder above board: {:?}", cyl.bbox);
     let mesh = parse_step_mesh(&out.step).expect("parse fallback STEP");
     assert_eq!(mesh.solids, out.solids);
 }

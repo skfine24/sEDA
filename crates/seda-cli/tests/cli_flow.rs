@@ -3805,6 +3805,23 @@ fn board_image_engine_option_native_and_invalid() {
     assert_eq!(r["engine"], "native", "{r}");
     let bytes = std::fs::read(&out).unwrap();
     assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+    let out2 = dir.join("native3d_view.png");
+    let (code, r2, err) = run(
+        Some(&project),
+        &["board", "image", "--view", "3d", "--engine", "native", "--width", "320", "--height", "240", "--yaw", "20", "--pitch", "35", "--out", out2.to_str().unwrap()],
+    );
+    assert_eq!(code, 0, "{err} {r2}");
+    assert!((r2["yaw"].as_f64().unwrap() - 20.0).abs() < 1e-3, "{r2}");
+    assert!((r2["pitch"].as_f64().unwrap() - 35.0).abs() < 1e-3, "{r2}");
+    let bytes2 = std::fs::read(&out2).unwrap();
+    assert_eq!(&bytes2[..8], b"\x89PNG\r\n\x1a\n");
+    assert_ne!(bytes, bytes2, "camera angles must change rendered output");
+    let (code, _, err) = run(
+        Some(&project),
+        &["board", "image", "--view", "3d", "--engine", "native", "--yaw", "NaN", "--out", dir.join("badview.png").to_str().unwrap()],
+    );
+    assert_ne!(code, 0, "non-finite angle must fail");
+    assert!(err.to_ascii_lowercase().contains("invalid --yaw"), "{err}");
     let (code, _, err) = run(
         Some(&project),
         &["board", "image", "--view", "3d", "--engine", "bogus", "--out", dir.join("bogus.png").to_str().unwrap()],

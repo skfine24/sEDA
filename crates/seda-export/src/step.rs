@@ -107,6 +107,23 @@ impl MeshSink for PartCollector {
     }
 }
 
+/// Mirror a procedural component body below the board for bottom-side footprints
+/// (`z -> -thickness - z`), matching the native 3D `BottomSink` and the external
+/// model transform used by `transform_model_point`.
+fn mirror_collector_below_board(collector: &mut PartCollector, thickness: f32) {
+    for (tri, _) in &mut collector.tris {
+        for v in tri.iter_mut() {
+            v[2] = -thickness - v[2];
+        }
+    }
+    for c in &mut collector.cylinders {
+        let z0 = -thickness - c.z1;
+        let z1 = -thickness - c.z0;
+        c.z0 = z0;
+        c.z1 = z1;
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Small vector helpers
 // ---------------------------------------------------------------------------
@@ -1127,6 +1144,12 @@ pub fn board_step_with_options(
                 if let Some(body) = fp_def.and_then(|f| f.body.as_ref()).or(fallback_body.as_ref()) {
                     let mut collector = PartCollector::default();
                     render_component_body(&mut collector, fp, body);
+                    if fp.side == Side::Bottom {
+                        mirror_collector_below_board(
+                            &mut collector,
+                            project.board.thickness_mm as f32,
+                        );
+                    }
                     let mut fused = false;
                     if opts.fuse_shapes {
                         // Fuse in footprint-local coordinates: better f32 precision and

@@ -573,6 +573,12 @@ enum BoardCmd {
         /// 3D render engine: native (default, STEP/STL/OBJ models), kicad (kicad-cli render), auto (KiCad when installed, else native)
         #[arg(long, default_value = "native")]
         engine: String,
+        /// Native 3D camera yaw in degrees (default 35.52; implies native for auto)
+        #[arg(long)]
+        yaw: Option<f32>,
+        /// Native 3D camera pitch/elevation in degrees (default 52.71, clamped to +-83)
+        #[arg(long)]
+        pitch: Option<f32>,
     },
     /// Export an A4 landscape component placement drawing PDF (drawing + coordinate table).
     PlacementPdf {
@@ -2551,21 +2557,41 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             width,
             height,
             engine,
+            yaw,
+            pitch,
         } => {
+            let default_yaw = 0.62_f32.to_degrees();
+            let default_pitch = 0.92_f32.to_degrees();
+            for (name, val) in [("yaw", yaw), ("pitch", pitch)] {
+                if let Some(v) = val {
+                    if !v.is_finite() {
+                        return Err(format!("invalid --{name}: must be a finite angle in degrees"));
+                    }
+                }
+            }
+            let camera = if yaw.is_some() || pitch.is_some() {
+                Some((
+                    yaw.unwrap_or(default_yaw).to_radians(),
+                    pitch.unwrap_or(default_pitch).to_radians(),
+                ))
+            } else {
+                None
+            };
             let (bytes, used_engine) = match view.to_lowercase().as_str() {
                 "2d" | "top" => (board_png_2d(&ctx.project, &library, width, height)?, "native"),
-                "3d" | "iso" | "isometric" => render3d::render_board_image(
+                "3d" | "iso" | "isometric" => render3d::render_board_image_view(
                     &ctx.project,
                     &library,
                     ctx.dir.as_path(),
                     width,
                     height,
                     &engine,
+                    camera,
                 )?,
                 other => return Err(format!("unknown image view '{other}' (2d, 3d)")),
             };
             write_bytes_file(&out, &bytes)?;
-            print_json(&json!({
+            let mut report = json!({
                 "ok": true,
                 "out": out,
                 "view": view.to_lowercase(),
@@ -2573,7 +2599,12 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
                 "width": width.clamp(64, 4096),
                 "height": height.clamp(64, 4096),
                 "bytes": bytes.len(),
-            }))?;
+            });
+            if let Some((y, p)) = camera {
+                report["yaw"] = json!(y.to_degrees());
+                report["pitch"] = json!(p.to_degrees());
+            }
+            print_json(&report)?;
             return Ok(0);
         }
         BoardCmd::PlacementPdf { out } => {

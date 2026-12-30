@@ -1518,16 +1518,32 @@ fn infer_fallback_height(fp: &seda_core::BoardFootprint) -> f32 {
 }
 
 fn build_scene(project: &Project, library: &Library, base_dir: Option<&Path>) -> Scene {
+    build_scene_view(project, library, base_dir, 0.62, 0.92)
+}
+
+fn build_scene_view(
+    project: &Project,
+    library: &Library,
+    base_dir: Option<&Path>,
+    yaw: f32,
+    pitch: f32,
+) -> Scene {
     let board = &project.board;
     let bb = board.bbox().unwrap_or([0.0, 0.0, 60.0, 40.0]);
     let (x0, y0, x1, y1) = (bb[0] as f32, bb[1] as f32, bb[2] as f32, bb[3] as f32);
     let thickness = board.thickness_mm as f32;
+    let yaw = if yaw.is_finite() { yaw } else { 0.62 };
+    let pitch = if pitch.is_finite() {
+        pitch.clamp(-1.45, 1.45)
+    } else {
+        0.92
+    };
     let mut scene = Scene {
         tris: Vec::new(),
         center_x: (x0 + x1) / 2.0,
         center_y: (y0 + y1) / 2.0,
-        yaw: 0.62,
-        pitch: 0.92,
+        yaw,
+        pitch,
         thickness,
     };
     if board.outline.len() >= 3 {
@@ -1891,12 +1907,26 @@ pub fn board_png_3d_with_base(
     width: u32,
     height: u32,
 ) -> Result<Vec<u8>, String> {
+    board_png_3d_with_base_view(project, library, base_dir, width, height, 0.62, 0.92)
+}
+
+/// Native 3D PNG render with explicit camera angles in radians (yaw around the
+/// board normal plane, pitch elevation clamped to [-1.45, 1.45] rad).
+pub fn board_png_3d_with_base_view(
+    project: &Project,
+    library: &Library,
+    base_dir: Option<&Path>,
+    width: u32,
+    height: u32,
+    yaw: f32,
+    pitch: f32,
+) -> Result<Vec<u8>, String> {
     let width = width.clamp(64, 2048);
     let height = height.clamp(64, 2048);
     if (width as u64) * (height as u64) > 3_000_000 {
         return Err("image too large for 3D preview (max ~3 megapixels)".into());
     }
-    let scene = build_scene(project, library, base_dir);
+    let scene = build_scene_view(project, library, base_dir, yaw, pitch);
     let rgb = render_scene(&scene, width, height);
     Ok(encode_png(width, height, &rgb))
 }

@@ -3465,3 +3465,56 @@
     `spcb.exe` (0.1.82) sha256 `4ade41d0093070780de78c3d15b14648c5895247895dddbe9fa95b924c176b07`;
     `opencode-bridge.exe` (0.1.82) sha256
     `aa6181228a749fedac39acbdcbaff1844b6e4d1d1f1944ae7a7f4cb3edec1f7f`.
+
+## 2026-12-31 - Build 83 / v0.1.83 - STEP bottom-side procedural bodies fix + native camera view angles
+
+- **Summary:**
+  - STEP exporter bug fix: procedural component bodies (library `body` and
+    synthesised fallback bodies) for bottom-side footprints were emitted above the
+    board top because only external models went through the bottom-side z mirror.
+    Added `mirror_collector_below_board()` (`z -> -thickness - z`, cylinder
+    `z0/z1` swapped) before fusion/solid emission when `fp.side == Bottom`,
+    matching native 3D `BottomSink` and `transform_model_point`. P3 1.0.4 has 91
+    bottom footprints (including fallback J1/J2/SW3/U5/JP1), so this fixes their
+    STEP placement.
+  - Native 3D camera angles exposed:
+    - `seda_export::board_png_3d_with_base_view(project, library, base_dir, w, h, yaw, pitch)`
+      (radians, pitch clamped to +-1.45, non-finite falls back to defaults).
+    - CLI `seda board image --view 3d --yaw <deg> --pitch <deg>` (defaults
+      35.52/52.71; non-finite rejected; JSON reports `yaw`/`pitch`).
+    - `GET /api/render3d?yaw=<deg>&pitch=<deg>` (degrees; `auto` selects native
+      when angles are supplied; invalid/non-finite returns error).
+- **Files Changed:** `crates/seda-export/src/image.rs`,
+  `crates/seda-export/src/lib.rs`, `crates/seda-export/src/step.rs`,
+  `crates/seda-export/tests/export.rs`, `crates/seda-cli/src/render3d.rs`,
+  `crates/seda-cli/src/lib.rs`, `crates/seda-cli/src/serve.rs`,
+  `crates/seda-cli/tests/cli_flow.rs`, `Cargo.toml`, `Cargo.lock`,
+  `sPCB-Routing/Cargo.toml`, `sPCB-Routing/Cargo.lock`,
+  `opencode-bridge/Cargo.toml`, `opencode-bridge/Cargo.lock`,
+  `opencode-bridge/README.md`, `opencode-bridge/src/main.rs`,
+  `scripts/seda.iss`, `README.md`, `docs/REFERENCE.md`, `log.md`.
+- **Reason:** continue feature/quality improvements: bottom-side STEP bodies
+  were on the wrong side of the board, and headless/API 3D renders could not set
+  the camera view despite the UI interactive controls.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 174 tests pass (32 suites). Updated
+    `step_export_uses_procedural_fallback_body_for_missing_parts` places the
+    fallback IC on the bottom side and asserts body z spans
+    `-thickness-0.85..-thickness` and the pin-1 cylinder stays below the board.
+    Extended `board_image_engine_option_native_and_invalid` verifies
+    `--yaw 20 --pitch 35` changes PNG bytes and JSON angles, and `--yaw NaN`
+    fails.
+  - P3 1.0.4 release 0.1.83: default native 800x600 render ~0.68 s; custom
+    `--yaw 20 --pitch 35` produces a different PNG hash; `board step` ok=true,
+    warnings=[], 21 solids, 129 surfaces, 52,509,033 bytes, ~0.78 s.
+  - `/api/render3d?engine=native&w=320&h=240`: default and `yaw=20&pitch=35`
+    both 200 PNG (230,723 bytes) with different SHA-256, ~0.14-0.15 s.
+  - Release 0.1.83 built: `dist/seda-0.1.83-win64.zip` 10,491,217 bytes sha256
+    `da765dd6f5b1c468c88708036038901a17919f994225758bd889b3ec78cba579`;
+    `dist/seda-0.1.83-setup.exe` 9,080,226 bytes sha256
+    `c88e1967b6625263fc852bca80f2efc920092127011450044491f795a92e242e`;
+    `seda.exe` sha256 `d0324226314d96d008160cf5a8ca58a6695f8e39a55e049f69002b6f97d5b40e`;
+    `seda-gui.exe` sha256 `7836933e2efe07419d475748a81aaa1468346e54e2e28d7c62ad9e1fc7e1dde2`;
+    `spcb.exe` (0.1.83) sha256 `4ed4d028083028004baf08e0c7d46bc790fa58f85fead772d7f10249369e0124`;
+    `opencode-bridge.exe` (0.1.83) sha256
+    `871c1d428eec701b3d9cbe21141b030e35816bbaa1c0f2c515a1fbf10f6e1475`.

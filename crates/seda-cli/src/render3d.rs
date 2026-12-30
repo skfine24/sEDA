@@ -11,7 +11,7 @@ use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use seda_core::Project;
-use seda_export::board_png_3d_with_base;
+use seda_export::{board_png_3d_with_base, board_png_3d_with_base_view};
 use seda_kicad::{write_kicad_pcb, write_kicad_pro};
 use seda_library::Library;
 
@@ -21,8 +21,14 @@ fn render_native(
     base_dir: &Path,
     width: u32,
     height: u32,
+    view: Option<(f32, f32)>,
 ) -> Result<Vec<u8>, String> {
-    board_png_3d_with_base(project, library, Some(base_dir), width, height)
+    match view {
+        Some((yaw, pitch)) => {
+            board_png_3d_with_base_view(project, library, Some(base_dir), width, height, yaw, pitch)
+        }
+        None => board_png_3d_with_base(project, library, Some(base_dir), width, height),
+    }
 }
 
 fn render_kicad(
@@ -104,28 +110,31 @@ fn render_kicad(
 
 /// Render a 3D PCB preview PNG. Returns `(png_bytes, engine_used)` where engine_used is
 /// `"native"` or `"kicad"`. `engine` accepts `auto`, `native` or `kicad`.
-pub(crate) fn render_board_image(
+/// Render a 3D PCB preview PNG with optional native camera angles `(yaw, pitch)`
+/// in radians. `auto` uses the native engine when angles are supplied.
+pub(crate) fn render_board_image_view(
     project: &Project,
     library: &Library,
     base_dir: &Path,
     width: u32,
     height: u32,
     engine: &str,
+    view: Option<(f32, f32)>,
 ) -> Result<(Vec<u8>, &'static str), String> {
     let width = width.clamp(64, 2048);
     let height = height.clamp(64, 2048);
     let engine = engine.trim().to_ascii_lowercase();
     match engine.as_str() {
         "auto" | "" => {
-            if crate::find_kicad_cli().is_some() {
+            if view.is_none() && crate::find_kicad_cli().is_some() {
                 if let Ok(bytes) = render_kicad(project, library, width, height) {
                     return Ok((bytes, "kicad"));
                 }
             }
-            Ok((render_native(project, library, base_dir, width, height)?, "native"))
+            Ok((render_native(project, library, base_dir, width, height, view)?, "native"))
         }
         "kicad" => Ok((render_kicad(project, library, width, height)?, "kicad")),
-        "native" => Ok((render_native(project, library, base_dir, width, height)?, "native")),
+        "native" => Ok((render_native(project, library, base_dir, width, height, view)?, "native")),
         other => Err(format!("unknown image engine '{other}' (auto, native, kicad)")),
     }
 }
