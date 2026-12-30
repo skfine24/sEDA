@@ -22,8 +22,8 @@ use seda_core::{rotate_ccw, BoardDoc, Point2, Project, Side};
 use seda_library::Library;
 
 use crate::image::{
-    fallback_body_box, load_mesh_triangles, render_component_body, resolve_model_path, MeshSink,
-    Vec3,
+    component_model_color, fallback_body_box, load_mesh_triangles, render_component_body,
+    resolve_model_path, transform_model_point, MeshSink, Vec3,
 };
 
 /// Result of a STEP export.
@@ -1085,18 +1085,16 @@ pub fn board_step_with_options(
                     match load_mesh_triangles(&path) {
                         Ok(tris) => {
                             used_external = true;
-                            let scale = fp.model_scale.unwrap_or(1.0) as f32;
+                            let color = component_model_color(fp, library);
+                            let thickness = project.board.thickness_mm as f32;
                             let tf: Vec<TriColor> = tris
                                 .iter()
                                 .map(|t| {
                                     let xf = |p: &Vec3| -> [f32; 3] {
-                                        let r = rotate_ccw(
-                                            Point2::new((p.x * scale) as f64, (p.y * scale) as f64),
-                                            fp.rotation,
-                                        );
-                                        [fp.x as f32 + r.x as f32, fp.y as f32 + r.y as f32, p.z * scale]
+                                        let q = transform_model_point(*p, fp, thickness);
+                                        [q.x, q.y, q.z]
                                     };
-                                    ([xf(&t[0]), xf(&t[1]), xf(&t[2])], [140u8, 150, 164])
+                                    ([xf(&t[0]), xf(&t[1]), xf(&t[2])], color)
                                 })
                                 .collect();
                             let parts = triangle_solids_and_surfaces(&fp.reference, &tf);

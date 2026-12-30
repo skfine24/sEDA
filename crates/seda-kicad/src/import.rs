@@ -713,16 +713,33 @@ pub fn parse_kicad_pcb(text: &str, name: &str) -> Result<(Project, KicadImportRe
         }
         let mut model_path: Option<String> = None;
         let mut model_scale: Option<f64> = None;
+        let mut model_scale_xyz: Option<[f64; 3]> = None;
+        let mut model_offset: [f64; 3] = [0.0; 3];
+        let mut model_rotation: [f64; 3] = [0.0; 3];
         if let Some(m) = fp_node.child("model") {
             if let Some(p) = m.arg(0) {
                 if !p.is_empty() {
                     model_path = Some(p.to_string());
                 }
             }
+            if let Some(off) = m.child("offset").and_then(|s| s.child("xyz")) {
+                if let (Some(x), Some(y), Some(z)) = (off.arg_f64(0), off.arg_f64(1), off.arg_f64(2)) {
+                    model_offset = [x, y, z];
+                }
+            }
+            if let Some(rot) = m.child("rotate").and_then(|s| s.child("xyz")) {
+                if let (Some(x), Some(y), Some(z)) = (rot.arg_f64(0), rot.arg_f64(1), rot.arg_f64(2)) {
+                    model_rotation = [x, y, z];
+                }
+            }
             if let Some(scale) = m.child("scale").and_then(|s| s.child("xyz")) {
                 if let (Some(x), Some(y), Some(z)) = (scale.arg_f64(0), scale.arg_f64(1), scale.arg_f64(2)) {
                     if (x - 1.0).abs() > 1e-9 || (y - 1.0).abs() > 1e-9 || (z - 1.0).abs() > 1e-9 {
-                        model_scale = Some(x);
+                        if (x - y).abs() <= 1e-9 && (x - z).abs() <= 1e-9 {
+                            model_scale = Some(x);
+                        } else {
+                            model_scale_xyz = Some([x, y, z]);
+                        }
                     }
                 }
             }
@@ -977,6 +994,9 @@ pub fn parse_kicad_pcb(text: &str, name: &str) -> Result<(Project, KicadImportRe
             height_mm: 0.0,
             model: model_path,
             model_scale,
+            model_scale_xyz,
+            model_offset,
+            model_rotation,
             silk_ref,
             board_only: true,
         });

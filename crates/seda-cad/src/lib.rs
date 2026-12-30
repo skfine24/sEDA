@@ -140,6 +140,9 @@ pub fn instantiate_footprint(
         height_mm: def.height_mm,
         model: def.model.clone(),
         model_scale: def.model_scale,
+        model_scale_xyz: def.model_scale_xyz,
+        model_offset: def.model_offset,
+        model_rotation: def.model_rotation,
         silk_ref: true,
         board_only: false,
     }

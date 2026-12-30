@@ -120,6 +120,20 @@ fn http_request(port: u16, method: &str, path: &str, body: Option<&str>) -> (u16
     (status, body)
 }
 
+fn http_request_bytes(port: u16, method: &str, path: &str) -> (u16, Vec<u8>) {
+    use std::io::Read;
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
+    let req = format!("{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+    stream.write_all(req.as_bytes()).unwrap();
+    let mut resp = Vec::new();
+    stream.read_to_end(&mut resp).unwrap();
+    let pos = resp.windows(4).position(|w| w == b"\r\n\r\n").unwrap_or(0);
+    let head = String::from_utf8_lossy(&resp[..pos]).to_string();
+    let status = head.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+    (status, resp[(pos + 4).min(resp.len())..].to_vec())
+}
+
 /// Reserves a block of `span` consecutive free TCP ports outside the OS ephemeral range.
 ///
 /// The no-argument launcher and the native GUI scan `SEDA_LAUNCH_PORT..+32` for an already
@@ -3587,10 +3601,18 @@ fn schematic_blocks_cli_render_and_serve() {
     assert_eq!(bd_names, vec!["Power", "Controller", "Indicators"]);
     let conns = bd["connections"].as_array().unwrap();
     assert!(conns.iter().any(|c| (c["from"] == "Power" && c["to"] == "Controller") || (c["from"] == "Controller" && c["to"] == "Power") || (c["from"] == "Controller" && c["to"] == "Indicators") || (c["from"] == "Indicators" && c["to"] == "Controller")), "{bd_body}");
-    // The endpoint must not modify the project (`schematic.blocks` stays empty before auto).
+    // The endpoint must not modify the project.
     let (_, state2) = http_request(port, "GET", "/api/state", None);
     let sv2: Value = serde_json::from_str(&state2).unwrap();
     assert_eq!(sv2["schematic"]["blocks"].as_array().unwrap().len(), 3, "blockdiagram must not mutate project");
+    // Interactive 3D mesh: binary header + triangle count matching payload size.
+    let (st3, mesh) = http_request_bytes(port, "GET", "/api/model3d");
+    assert_eq!(st3, 200);
+    assert!(mesh.len() >= 12, "mesh too short: {}", mesh.len());
+    assert_eq!(&mesh[..8], b"SEDA3D01");
+    let tri_count = u32::from_le_bytes(mesh[8..12].try_into().unwrap()) as usize;
+    assert!(tri_count > 0);
+    assert_eq!(mesh.len(), 12 + tri_count * 3 * 16);
     let _ = child.kill();
     let _ = child.wait();
     let _ = std::fs::remove_dir_all(&dir);
@@ -3777,5 +3799,8 @@ fn board_image_engine_option_native_and_invalid() {
     );
     assert_ne!(code, 0, "unknown engine must fail");
     assert!(err.to_ascii_lowercase().contains("unknown image engine"), "{err}");
+    let (code, mc, err) = run(Some(&project), &["board", "model-check"]);
+    assert_eq!(code, 0, "empty project has no missing models: {err} {mc}");
+    assert_eq!(mc["total"], 0, "{mc}");
     let _ = std::fs::remove_dir_all(&dir);
 }

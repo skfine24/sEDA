@@ -1799,6 +1799,23 @@ fn handle_client(mut stream: TcpStream, project_dir: &Path) {
                 respond(&mut stream, 500, "application/json; charset=utf-8", text.as_bytes());
             }
         }
+    } else if method == "GET" && path_only == "/api/model3d" {
+        let result = (|| -> Result<Vec<u8>, String> {
+            let ctx = load_project(project_dir)?;
+            let lib = load_library(&ctx)?;
+            Ok(seda_export::board_mesh3d_binary(
+                &ctx.project,
+                &lib,
+                Some(ctx.dir.as_path()),
+            ))
+        })();
+        match result {
+            Ok(bytes) => respond(&mut stream, 200, "application/octet-stream", &bytes),
+            Err(e) => {
+                let text = json!({"ok": false, "error": e}).to_string();
+                respond(&mut stream, 500, "application/json; charset=utf-8", text.as_bytes());
+            }
+        }
     } else if method == "GET" && path_only == "/api/blockdiagram" {
         let res = (|| -> Result<Value, String> {
             let ctx = load_project(project_dir)?;
@@ -2031,6 +2048,10 @@ mod routing_serve_tests {
             "open3dDialog",
             "refresh3dPreview",
             "/api/render3d",
+            "/api/model3d",
+            "initViewer3d",
+            "load3dMesh",
+            "viewer3dDraw",
             "btn-3d",
             "tab-blocks",
             "block-view",

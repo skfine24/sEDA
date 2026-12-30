@@ -3157,3 +3157,70 @@
     `spcb.exe` (0.1.76) sha256 `633abc1cfc586ea9baf393564dbd4ffecbfb42bab8787818e16082464cd158a8`;
     `opencode-bridge.exe` (0.1.76) sha256
     `cbf1f4796ad46a8606a753c8ee8936417b2fe477b4b8362b161ae0cd7c7ab4fe`.
+
+## 2026-12-30 ??Build 77 / v0.1.77 ??Standalone 3D pipeline: model transforms/coverage, native render quality, interactive WebGL viewer
+
+- **Summary:**
+  - Schema/transform: `BoardFootprint` and `FootprintDef` gained `model_offset:[f64;3]`,
+    `model_rotation:[f64;3]` and `model_scale_xyz:Option<[f64;3]>` (legacy `model_scale` kept);
+    KiCad import parses full `(model (offset)(scale)(rotate))`, KiCad export writes them,
+    native PNG/STEP renderers apply offset/rotation/scale + bottom-side mirroring
+    (`transform_model_point`).
+  - Native 3D quality: per-vertex smooth normals for external models (`add_model_mesh`),
+    two-light + specular shading, 5x7 bitmap silkscreen text on the top surface (F.SilkS
+    board texts), projected floor shadow on a light background, bottom-side procedural bodies
+    and models placed below the board (`BottomSink`), inferred package/refdes fallback
+    heights/colours for footprints without models, and project-local
+    `libs/3dmodels/<basename>` / `3dmodels/<basename>` overrides in `resolve_model_path`.
+  - Coverage check: new `seda board model-check` (and `seda_export::model_inventory`) reports
+    total/resolved/missing_file/no_model/board_only counts and a problems list (exit 2 when
+    gaps exist). P3 1.0.4: 129 resolved, 2 missing_file (J1 USB-C, SW3 msk12c02), 4 no_model
+    (F1, JP1, U5, J2), 4 board_only (H1-H4); missing parts now render via coloured inferred
+    fallback bodies in the native renderer.
+  - Interactive WebGL UI (standalone/offline, no external assets): `GET /api/model3d` returns
+    binary `SEDA3D01` vertex-color triangle mesh (u32 tri count + 16-byte vertices, Y negated
+    for right-handed Y-up WebGL); editor 3D Preview dialog now has Interactive 3D mode
+    (orbit drag, Shift/right-drag pan, wheel zoom, Iso/Top/Bottom/Front/Back/Fit presets,
+    auto-rotate, triangle stats, Revision-keyed mesh cache) alongside the existing Image
+    preview mode (engine selector/refresh/PNG download).
+  - Excluded from this pass per user decision: KiCad engine option exposure/cache (main list
+    item 4 / recommendation item 2).
+  - i18n 709 keys, 33 rules (11 new viewer strings); README/REFERENCE updated; version
+    lockstep 0.1.77.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `crates/seda-core/src/model.rs`,
+  `crates/seda-cad/src/lib.rs`, `crates/seda-kicad/src/lib.rs`,
+  `crates/seda-kicad/src/import.rs`, `crates/seda-kicad/tests/kicad.rs`,
+  `crates/seda-export/src/image.rs`, `crates/seda-export/src/step.rs`,
+  `crates/seda-export/src/lib.rs`, `crates/seda-cli/src/lib.rs`,
+  `crates/seda-cli/src/serve.rs`, `crates/seda-cli/tests/cli_flow.rs`,
+  `crates/seda-cli/assets/editor.html`, `crates/seda-cli/assets/i18n.json`,
+  `scripts/i18n_table.py`, `scripts/seda.iss`, `README.md`, `docs/REFERENCE.md`,
+  `sPCB-Routing/Cargo.toml`, `sPCB-Routing/Cargo.lock`, `opencode-bridge/Cargo.toml`,
+  `opencode-bridge/Cargo.lock`, `opencode-bridge/README.md`, `opencode-bridge/src/main.rs`,
+  `log.md`.
+- **Reason:** user approved main items 1, 2, 3 (model coverage/transforms, native renderer
+  quality, interactive WebGL viewer) for standalone sEDA, excluding KiCad engine work.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 172 tests pass (seda-kicad 7 incl. extended
+    `export_writes_footprint_3d_model_blocks` verifying offset/rotate roundtrip through
+    `parse_kicad_pcb`; cli_flow 27 incl. extended `board_image_engine_option_native_and_invalid`
+    with `board model-check` and `schematic_blocks_cli_render_and_serve` checking binary
+    `/api/model3d` header/size; seda-cli lib 41; all other suites pass).
+  - P3 1.0.4: release `seda board image --view 3d --engine native --width 1600 --height 1200`
+    -> ok, 5,761,703-byte PNG, ~0.6 s (2-light smooth shading, silkscreen labels, floor
+    shadow, bottom-side parts); `/api/model3d` -> 3,846,684 bytes, 80,139 triangles (0.51 s);
+    `board model-check` -> 129 resolved / 2 missing_file / 4 no_model / 4 board_only.
+  - In-app browser UI verification: 3D dialog opens Interactive 3D by default ("???
+    80139?", "????? 3D ???"), drag changes view, auto-rotate runs, default iso view
+    has upright silkscreen text; Image preview mode and engine selector still available;
+    Block Diagram tab still renders 6 blocks / 15 connections.
+  - `check_i18n.py`: OK (ko/es 709 keys, 33 rules, static uncovered 0, `node --check` ok).
+  - Release 0.1.77 built: `dist/seda-0.1.77-win64.zip` 10,465,064 bytes sha256
+    `6de1bf5e2665b15ab6499df102544843eaea0e7e9db93277444683de836f0a72`;
+    `dist/seda-0.1.77-setup.exe` 9,051,302 bytes sha256
+    `003ca5a64be1b21d2035b09ca41c16736042fe310f16ad1fd82dfc3cea2d124c`;
+    `seda.exe` sha256 `16d2a301a8ffe37281e4035c2022bc27464eab6097679661e962463a6581aca4`;
+    `seda-gui.exe` sha256 `c53a054f142cd568e702a0259d68ea89ad9846ef8fe84bda15b351ccef5000e6`;
+    `spcb.exe` (0.1.77) sha256 `3f45b8a43007f26109ce45e5a1c8988d0f9cc012e8631f04661820a5d465bdbc`;
+    `opencode-bridge.exe` (0.1.77) sha256
+    `2f27fd8eb65ccae7d6e920ff722646216f10bb8146e9ee13203f5b2878c95384`.

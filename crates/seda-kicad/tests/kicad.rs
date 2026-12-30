@@ -481,6 +481,8 @@ fn export_writes_footprint_3d_model_blocks() {
     let fp = project.board.footprints.iter_mut().find(|f| f.reference == "R1").unwrap();
     fp.model = Some("${KICAD10_3DMODEL_DIR}/Resistor_SMD.3dshapes/R_0603_1608Metric.step".into());
     fp.model_scale = Some(1.0);
+    fp.model_offset = [0.25, -0.5, 0.1];
+    fp.model_rotation = [0.0, 0.0, 90.0];
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
     let dir = std::env::temp_dir().join(format!("seda-kicad-model-{}-{stamp}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
@@ -488,7 +490,14 @@ fn export_writes_footprint_3d_model_blocks() {
     seda_kicad::write_kicad_pcb(&project, &lib, &pcb_path, true).unwrap();
     let pcb = std::fs::read_to_string(&pcb_path).unwrap();
     assert!(pcb.contains("(model \"${KICAD10_3DMODEL_DIR}/Resistor_SMD.3dshapes/R_0603_1608Metric.step\""), "model block missing");
+    assert!(pcb.contains("(offset (xyz 0.25 -0.5 0.1))"), "model offset missing: {pcb}");
     assert!(pcb.contains("(scale (xyz 1 1 1))"), "model scale missing");
+    assert!(pcb.contains("(rotate (xyz 0 0 90))"), "model rotate missing: {pcb}");
     assert_eq!(pcb.matches("(model ").count(), 1);
+    let (parsed, _) = seda_kicad::parse_kicad_pcb(&pcb, "model_rt").unwrap();
+    let r = parsed.board.footprints.iter().find(|f| f.reference == "R1").unwrap();
+    assert_eq!(r.model_offset, [0.25, -0.5, 0.1]);
+    assert_eq!(r.model_rotation, [0.0, 0.0, 90.0]);
+    assert!((r.model_scale.unwrap_or(1.0) - 1.0).abs() < 1e-9);
     let _ = std::fs::remove_dir_all(&dir);
 }

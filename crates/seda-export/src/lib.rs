@@ -11,7 +11,7 @@ pub mod step;
 pub mod xlsx;
 pub mod zip;
 
-pub use image::{board_png_2d, board_png_3d, board_png_3d_with_base};
+pub use image::{board_mesh3d_binary, board_png_2d, board_png_3d, board_png_3d_with_base, model_inventory};
 pub use pdf::{placement_pdf, schematic_pdf};
 pub use pos::pos_to_csv;
 pub use step::{

@@ -766,6 +766,18 @@ ROWS = [
     ("Show block diagram", "블록도 보기", "Ver diagrama de bloques"),
     ("Project not loaded", "프로젝트가 로드되지 않았습니다", "Proyecto no cargado"),
 
+    # ---------------- interactive 3D viewer ----------------
+    ("Interactive 3D", "인터랙티브 3D", "3D interactivo"),
+    ("Image preview", "이미지 미리보기", "Vista previa de imagen"),
+    ("Iso", "등각", "Iso"),
+    ("Front", "정면", "Frente"),
+    ("Back", "배면", "Atrás"),
+    ("Fit", "화면 맞춤", "Ajustar"),
+    ("Auto-rotate", "자동 회전", "Rotación automática"),
+    ("Loading 3D model...", "3D 모델 불러오는 중...", "Cargando modelo 3D..."),
+    ("WebGL is not available", "WebGL을 사용할 수 없습니다", "WebGL no está disponible"),
+    ("{n} triangles", "삼각형 {n}개", "{n} triángulos"),
+    ("Interactive 3D ready", "인터랙티브 3D 준비됨", "3D interactivo listo"),
 ]
 
 RULES = [

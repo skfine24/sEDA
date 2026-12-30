@@ -708,7 +708,18 @@
     "Block diagram failed": "블록도 생성 실패",
     "{b} block(s), {c} connection(s)": "블록 {b}개, 연결 {c}개",
     "Show block diagram": "블록도 보기",
-    "Project not loaded": "프로젝트가 로드되지 않았습니다"
+    "Project not loaded": "프로젝트가 로드되지 않았습니다",
+    "Interactive 3D": "인터랙티브 3D",
+    "Image preview": "이미지 미리보기",
+    "Iso": "등각",
+    "Front": "정면",
+    "Back": "배면",
+    "Fit": "화면 맞춤",
+    "Auto-rotate": "자동 회전",
+    "Loading 3D model...": "3D 모델 불러오는 중...",
+    "WebGL is not available": "WebGL을 사용할 수 없습니다",
+    "{n} triangles": "삼각형 {n}개",
+    "Interactive 3D ready": "인터랙티브 3D 준비됨"
   },
   "es": {
     "no project": "sin proyecto",
@@ -1408,7 +1419,18 @@
     "Block diagram failed": "Error en el diagrama de bloques",
     "{b} block(s), {c} connection(s)": "{b} bloque(s), {c} conexión(es)",
     "Show block diagram": "Ver diagrama de bloques",
-    "Project not loaded": "Proyecto no cargado"
+    "Project not loaded": "Proyecto no cargado",
+    "Interactive 3D": "3D interactivo",
+    "Image preview": "Vista previa de imagen",
+    "Iso": "Iso",
+    "Front": "Frente",
+    "Back": "Atrás",
+    "Fit": "Ajustar",
+    "Auto-rotate": "Rotación automática",
+    "Loading 3D model...": "Cargando modelo 3D...",
+    "WebGL is not available": "WebGL no está disponible",
+    "{n} triangles": "{n} triángulos",
+    "Interactive 3D ready": "3D interactivo listo"
   },
   "rules": {
     "ko": [

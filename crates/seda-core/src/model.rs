@@ -367,6 +367,15 @@ pub struct FootprintDef {
     /// Scale factor applied to the external 3D mesh (default 1.0).
     #[serde(default)]
     pub model_scale: Option<f64>,
+    /// Non-uniform 3D model scale `[x, y, z]` (overrides `model_scale` when present).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_scale_xyz: Option<[f64; 3]>,
+    /// 3D model local offset `[x, y, z]` in mm.
+    #[serde(default)]
+    pub model_offset: [f64; 3],
+    /// 3D model local rotation `[x, y, z]` in degrees.
+    #[serde(default)]
+    pub model_rotation: [f64; 3],
     /// True for schematic-import placeholder footprints (pads mirror symbol pins only);
     /// `board sync` preserves the existing board pads instead of applying these placeholders.
     #[serde(default)]
@@ -731,6 +740,15 @@ pub struct BoardFootprint {
     pub model: Option<String>,
     #[serde(default)]
     pub model_scale: Option<f64>,
+    /// Non-uniform 3D model scale `[x, y, z]` (overrides `model_scale` when present).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_scale_xyz: Option<[f64; 3]>,
+    /// 3D model local offset `[x, y, z]` in mm.
+    #[serde(default)]
+    pub model_offset: [f64; 3],
+    /// 3D model local rotation `[x, y, z]` in degrees.
+    #[serde(default)]
+    pub model_rotation: [f64; 3],
     #[serde(default = "default_true")]
     pub silk_ref: bool,
     /// True for mechanical board-only footprints (e.g. mounting holes) that are

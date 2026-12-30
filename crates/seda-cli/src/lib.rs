@@ -558,6 +558,8 @@ enum BoardCmd {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Report 3D model coverage: resolved models, missing model files and footprints without models.
+    ModelCheck,
     /// Export a 2D top view or isometric 3D PCB preview as PNG.
     Image {
         #[arg(long)]
@@ -2499,6 +2501,37 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             seda_core::write_text_atomic(&out, &svg)?;
             print_json(&json!({"ok": true, "out": out, "bytes": svg.len()}))?;
             return Ok(0);
+        }
+        BoardCmd::ModelCheck => {
+            let items = seda_export::model_inventory(&ctx.project, &library, Some(ctx.dir.as_path()));
+            let count = |status: &str| items.iter().filter(|i| i.status == status).count();
+            let resolved = count("resolved");
+            let missing_file = count("missing_file");
+            let no_model = count("no_model");
+            let board_only = count("board_only");
+            let problems: Vec<Value> = items
+                .iter()
+                .filter(|i| i.status == "missing_file" || i.status == "no_model")
+                .map(|i| {
+                    json!({
+                        "reference": i.reference,
+                        "package": i.package,
+                        "model": i.model,
+                        "status": i.status,
+                    })
+                })
+                .collect();
+            let ok = missing_file == 0 && no_model == 0;
+            print_json(&json!({
+                "ok": ok,
+                "total": items.len(),
+                "resolved": resolved,
+                "missing_file": missing_file,
+                "no_model": no_model,
+                "board_only": board_only,
+                "problems": problems,
+            }))?;
+            return Ok(if ok { 0 } else { 2 });
         }
         BoardCmd::Image {
             out,

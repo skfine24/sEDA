@@ -1,7 +1,7 @@
 //! Dependency-free PNG image export: 2D board drawing and an isometric 3D
 //! software-rendered PCB preview (z-buffer rasterizer, flat-shaded boxes).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -442,7 +442,7 @@ fn normalize(v: Vec3) -> Vec3 {
 #[derive(Clone, Copy)]
 struct Tri {
     p: [Vec3; 3],
-    color: [u8; 3],
+    colors: [[u8; 3]; 3],
 }
 
 struct Scene {
@@ -451,6 +451,69 @@ struct Scene {
     center_y: f32,
     yaw: f32,
     pitch: f32,
+    thickness: f32,
+}
+
+/// Two-light + specular colour shading used for flat faces and smooth model vertices.
+fn shade_surface(base: [u8; 3], n: Vec3) -> [u8; 3] {
+    let key = normalize(Vec3 { x: 0.35, y: -0.45, z: 0.82 });
+    let fill = normalize(Vec3 { x: -0.55, y: 0.35, z: 0.55 });
+    let view = normalize(Vec3 { x: 0.35, y: -0.55, z: 0.76 });
+    let diff = 0.42 + 0.52 * dot(n, key).abs() + 0.16 * dot(n, fill).abs();
+    let h = normalize(Vec3 { x: key.x + view.x, y: key.y + view.y, z: key.z + view.z });
+    let spec = dot(n, h).abs().powf(26.0) * 0.16;
+    let shade = |c: u8| ((c as f32 * diff + 255.0 * spec).clamp(0.0, 255.0)) as u8;
+    [shade(base[0]), shade(base[1]), shade(base[2])]
+}
+
+/// Transform a 3D model point (footprint-local model coordinates, mm) through the
+/// footprint's model offset/rotation/scale, footprint placement and board side.
+pub(crate) fn transform_model_point(
+    p: Vec3,
+    fp: &seda_core::BoardFootprint,
+    thickness: f32,
+) -> Vec3 {
+    let sc = fp.model_scale_xyz.unwrap_or_else(|| {
+        let s = fp.model_scale.unwrap_or(1.0);
+        [s, s, s]
+    });
+    let mut x = p.x as f64 * sc[0];
+    let mut y = p.y as f64 * sc[1];
+    let mut z = p.z as f64 * sc[2];
+    let rot = fp.model_rotation;
+    if rot[0] != 0.0 {
+        let a = rot[0].to_radians();
+        let (s, c) = a.sin_cos();
+        let (y2, z2) = (y * c - z * s, y * s + z * c);
+        y = y2;
+        z = z2;
+    }
+    if rot[1] != 0.0 {
+        let a = rot[1].to_radians();
+        let (s, c) = a.sin_cos();
+        let (x2, z2) = (x * c + z * s, -x * s + z * c);
+        x = x2;
+        z = z2;
+    }
+    if rot[2] != 0.0 {
+        let a = rot[2].to_radians();
+        let (s, c) = a.sin_cos();
+        let (x2, y2) = (x * c - y * s, x * s + y * c);
+        x = x2;
+        y = y2;
+    }
+    x += fp.model_offset[0];
+    y += fp.model_offset[1];
+    z += fp.model_offset[2];
+    let r = rotate_ccw(Point2::new(x, y), fp.rotation);
+    let wx = fp.x + r.x;
+    let wy = fp.y + r.y;
+    let wz = if fp.side == Side::Bottom {
+        -(thickness as f64) - z
+    } else {
+        z
+    };
+    Vec3 { x: wx as f32, y: wy as f32, z: wz as f32 }
 }
 
 fn parse_hex_color(s: &str, default: [u8; 3]) -> [u8; 3] {
@@ -611,13 +674,22 @@ impl MeshSink for Scene {
     fn tri(&mut self, p: [[f32; 3]; 3], base: [u8; 3]) {
         let pv = p.map(|q| Vec3 { x: q[0], y: q[1], z: q[2] });
         let n = normalize(cross(sub(pv[1], pv[0]), sub(pv[2], pv[0])));
-        let light = normalize(Vec3 { x: 0.35, y: -0.45, z: 0.82 });
-        let b = 0.55 + 0.45 * dot(n, light).abs();
-        let shade = |c: u8| ((c as f32 * b).clamp(0.0, 255.0)) as u8;
-        self.tris.push(Tri {
-            p: pv,
-            color: [shade(base[0]), shade(base[1]), shade(base[2])],
-        });
+        let c = shade_surface(base, n);
+        self.tris.push(Tri { p: pv, colors: [c, c, c] });
+    }
+}
+
+/// Wrapper sink used for bottom-side procedural bodies: mirrors their local z (0..h)
+/// below the board (z = -thickness - z) so bottom-side parts sit under the substrate.
+struct BottomSink<'a> {
+    inner: &'a mut Scene,
+    thickness: f32,
+}
+
+impl MeshSink for BottomSink<'_> {
+    fn tri(&mut self, p: [[f32; 3]; 3], color: [u8; 3]) {
+        let q = p.map(|v| [v[0], v[1], -self.thickness - v[2]]);
+        self.inner.tri(q, color);
     }
 }
 
@@ -692,14 +764,10 @@ pub(crate) fn mesh_cylinder<S: MeshSink + ?Sized>(
 
 impl Scene {
     fn add_quad(&mut self, p: [Vec3; 4], base: [u8; 3]) {
-        // Face normal for flat shading.
         let n = normalize(cross(sub(p[1], p[0]), sub(p[2], p[0])));
-        let light = normalize(Vec3 { x: 0.35, y: -0.45, z: 0.82 });
-        let b = 0.55 + 0.45 * dot(n, light).abs();
-        let shade = |c: u8| ((c as f32 * b).clamp(0.0, 255.0)) as u8;
-        let color = [shade(base[0]), shade(base[1]), shade(base[2])];
-        self.tris.push(Tri { p: [p[0], p[1], p[2]], color });
-        self.tris.push(Tri { p: [p[0], p[2], p[3]], color });
+        let c = shade_surface(base, n);
+        self.tris.push(Tri { p: [p[0], p[1], p[2]], colors: [c, c, c] });
+        self.tris.push(Tri { p: [p[0], p[2], p[3]], colors: [c, c, c] });
     }
     fn add_box(&mut self, x0: f32, y0: f32, x1: f32, y1: f32, z0: f32, z1: f32, top: [u8; 3], side: [u8; 3]) {
         let p000 = Vec3 { x: x0, y: y0, z: z0 };
@@ -726,27 +794,15 @@ impl Scene {
             let a = Vec3 { x: pts[0].x as f32, y: pts[0].y as f32, z };
             let b = Vec3 { x: pts[i].x as f32, y: pts[i].y as f32, z };
             let c = Vec3 { x: pts[i + 1].x as f32, y: pts[i + 1].y as f32, z };
-            // use tiny thickness for visibility in z-buffer? flat at z is fine
             let n = normalize(cross(sub(b, a), sub(c, a)));
-            let light = normalize(Vec3 { x: 0.35, y: -0.45, z: 0.82 });
-            let br = 0.6 + 0.4 * dot(n, light).abs();
-            let col = [
-                (color[0] as f32 * br).min(255.0) as u8,
-                (color[1] as f32 * br).min(255.0) as u8,
-                (color[2] as f32 * br).min(255.0) as u8,
-            ];
-            self.tris.push(Tri { p: [a, b, c], color: col });
+            let col = shade_surface(color, n);
+            self.tris.push(Tri { p: [a, b, c], colors: [col, col, col] });
         }
     }
     fn add_shaded_triangle(&mut self, p: [Vec3; 3], base: [u8; 3]) {
         let n = normalize(cross(sub(p[1], p[0]), sub(p[2], p[0])));
-        let light = normalize(Vec3 { x: 0.35, y: -0.45, z: 0.82 });
-        let b = 0.55 + 0.45 * dot(n, light).abs();
-        let shade = |c: u8| ((c as f32 * b).clamp(0.0, 255.0)) as u8;
-        self.tris.push(Tri {
-            p,
-            color: [shade(base[0]), shade(base[1]), shade(base[2])],
-        });
+        let c = shade_surface(base, n);
+        self.tris.push(Tri { p, colors: [c, c, c] });
     }
 
     fn add_board_outline(&mut self, outline: &[Point2], thickness: f32, top: [u8; 3], side: [u8; 3]) {
@@ -795,25 +851,46 @@ impl Scene {
         }
     }
 
-    fn add_mesh(
+    /// Add an external model mesh with model offset/rotation/scale transform, footprint
+    /// placement, board-side mirroring and smooth per-vertex normals (shared vertices are
+    /// merged by quantized model-space position).
+    fn add_model_mesh(
         &mut self,
         tris: &[[Vec3; 3]],
-        fx: f32,
-        fy: f32,
-        rot_deg: f32,
-        scale: f32,
+        fp: &seda_core::BoardFootprint,
         base: [u8; 3],
     ) {
-        let xf = |p: Vec3| -> Vec3 {
-            let r = rotate_ccw(Point2::new((p.x * scale) as f64, (p.y * scale) as f64), rot_deg as f64);
-            Vec3 {
-                x: fx + r.x as f32,
-                y: fy + r.y as f32,
-                z: p.z * scale,
-            }
+        let thickness = self.thickness;
+        let mut accumulated: HashMap<(i64, i64, i64), Vec3> = HashMap::new();
+        let mut positions: Vec<[Vec3; 3]> = Vec::with_capacity(tris.len());
+        let key = |v: Vec3| -> (i64, i64, i64) {
+            (
+                (v.x as f64 * 1000.0).round() as i64,
+                (v.y as f64 * 1000.0).round() as i64,
+                (v.z as f64 * 1000.0).round() as i64,
+            )
         };
         for t in tris {
-            self.add_shaded_triangle([xf(t[0]), xf(t[1]), xf(t[2])], base);
+            let q = [
+                transform_model_point(t[0], fp, thickness),
+                transform_model_point(t[1], fp, thickness),
+                transform_model_point(t[2], fp, thickness),
+            ];
+            let n = cross(sub(q[1], q[0]), sub(q[2], q[0]));
+            for v in &q {
+                let a = accumulated.entry(key(*v)).or_insert(Vec3 { x: 0.0, y: 0.0, z: 0.0 });
+                a.x += n.x;
+                a.y += n.y;
+                a.z += n.z;
+            }
+            positions.push(q);
+        }
+        for q in positions {
+            let cols = q.map(|v| {
+                let n = normalize(accumulated.get(&key(v)).copied().unwrap_or(Vec3 { x: 0.0, y: 0.0, z: 1.0 }));
+                shade_surface(base, n)
+            });
+            self.tris.push(Tri { p: q, colors: cols });
         }
     }
 
@@ -1052,12 +1129,24 @@ pub(crate) fn resolve_model_path(
             }
         }
     }
+    // Project-local override: `libs/3dmodels/<basename>` or `3dmodels/<basename>` also
+    // supplies models whose original KiCad-library path is missing.
+    if let Some(base) = base_dir {
+        if let Some(name) = Path::new(model.trim()).file_name() {
+            for sub in ["libs/3dmodels", "3dmodels"] {
+                let cand = base.join(sub).join(name);
+                if cand.is_file() {
+                    return Some(cand);
+                }
+            }
+        }
+    }
     None
 }
 
 /// Heuristic body color for a 3D model mesh (footprint body color metadata first, then
 /// package/refdes category) so STEP/STL models look like real components instead of grey clay.
-fn component_model_color(fp: &seda_core::BoardFootprint, library: &Library) -> [u8; 3] {
+pub(crate) fn component_model_color(fp: &seda_core::BoardFootprint, library: &Library) -> [u8; 3] {
     if let Some(part) = library.get(&fp.part_id) {
         if let Some(fpd) = part.footprint(&fp.footprint_id) {
             if let Some(body) = fpd.body.as_ref() {
@@ -1246,22 +1335,81 @@ pub(crate) fn fallback_body_box(fp: &seda_core::BoardFootprint) -> Option<(f32, 
         let cbb = polygon_bbox(&cy)?;
         (cbb[0] as f32, cbb[1] as f32, cbb[2] as f32, cbb[3] as f32)
     };
-    let h = if fp.height_mm > 0.15 { fp.height_mm as f32 } else { 1.2 };
+    let h = if fp.height_mm > 0.15 {
+        fp.height_mm as f32
+    } else {
+        infer_fallback_height(fp)
+    };
     Some((bx0, by0, bx1, by1, h))
+}
+
+/// Standalone-mode procedural height estimate for footprints without 3D body metadata
+/// or an external model (package/refdes heuristics).
+fn infer_fallback_height(fp: &seda_core::BoardFootprint) -> f32 {
+    let pkg = fp.package.to_ascii_lowercase();
+    let r = fp.reference.to_ascii_uppercase();
+    let prefix: String = r.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+    if pkg.contains("usb") {
+        return 3.2;
+    }
+    if pkg.contains("jst") || pkg.contains("bt2") || pkg.contains("connector") || prefix == "J" {
+        return if pkg.contains("ph") || pkg.contains("jst") { 6.0 } else { 4.5 };
+    }
+    if pkg.contains("fuse") || pkg.contains("2410") || pkg.contains("6125") {
+        return 2.4;
+    }
+    if pkg.contains("jumper") || prefix == "JP" {
+        return 0.6;
+    }
+    if pkg.contains("slide") || pkg.contains("msk12") || prefix == "SW" {
+        return 1.6;
+    }
+    if pkg.contains("qfn") || pkg.contains("dfn") || pkg.contains("lga") || pkg.contains("bga") || pkg.contains("tps63802") {
+        return 0.85;
+    }
+    if pkg.contains("sot") || pkg.contains("sod") {
+        return 1.1;
+    }
+    if pkg.contains("crystal") || prefix == "Y" {
+        return 0.8;
+    }
+    if pkg.contains("led") || prefix == "LED" {
+        return 0.5;
+    }
+    if pkg.contains("inductor") || pkg.starts_with("l_") || prefix == "L" {
+        return 0.55;
+    }
+    if pkg.contains("1210") {
+        return 1.3;
+    }
+    if pkg.contains("0805") || pkg.contains("0603") {
+        return 0.8;
+    }
+    if pkg.contains("0402") {
+        return 0.5;
+    }
+    if prefix == "U" {
+        return 1.0;
+    }
+    if prefix == "C" || prefix == "R" || prefix == "D" {
+        return 0.55;
+    }
+    1.2
 }
 
 fn build_scene(project: &Project, library: &Library, base_dir: Option<&Path>) -> Scene {
     let board = &project.board;
     let bb = board.bbox().unwrap_or([0.0, 0.0, 60.0, 40.0]);
     let (x0, y0, x1, y1) = (bb[0] as f32, bb[1] as f32, bb[2] as f32, bb[3] as f32);
+    let thickness = board.thickness_mm as f32;
     let mut scene = Scene {
         tris: Vec::new(),
         center_x: (x0 + x1) / 2.0,
         center_y: (y0 + y1) / 2.0,
         yaw: 0.62,
         pitch: 0.92,
+        thickness,
     };
-    let thickness = board.thickness_mm as f32;
     if board.outline.len() >= 3 {
         scene.add_board_outline(&board.outline, thickness, [24, 96, 65], [15, 61, 42]);
     } else {
@@ -1327,6 +1475,8 @@ fn build_scene(project: &Project, library: &Library, base_dir: Option<&Path>) ->
         let hole = circle_pts(v.x, v.y, v.drill / 2.0, 12);
         scene.add_poly_extruded_flat(&hole, 0.06, [10, 14, 18]);
     }
+    // Top silkscreen texts as flat 5x7 bitmap glyph pixels on the board surface.
+    scene.add_silkscreen_texts(&board.texts);
     // Component bodies: external STL/OBJ/STEP mesh if available (mesh parsed once per
     // unique model file), else procedural body metadata from the library footprint,
     // else pad-extent box fallback.
@@ -1342,9 +1492,8 @@ fn build_scene(project: &Project, library: &Library, base_dir: Option<&Path>) ->
                     .or_insert_with(|| load_mesh_triangles(&path).ok())
                     .clone();
                 if let Some(tris) = loaded {
-                    let scale = fp.model_scale.unwrap_or(1.0) as f32;
                     let color = component_model_color(fp, library);
-                    scene.add_mesh(&tris, fp.x as f32, fp.y as f32, fp.rotation as f32, scale, color);
+                    scene.add_model_mesh(&tris, fp, color);
                     continue;
                 }
             }
@@ -1352,22 +1501,106 @@ fn build_scene(project: &Project, library: &Library, base_dir: Option<&Path>) ->
         let part_def = library.get(&fp.part_id);
         let fp_def = part_def.and_then(|p| p.footprint(&fp.footprint_id));
         if let Some(body) = fp_def.and_then(|f| f.body.as_ref()) {
-            render_component_body(&mut scene, fp, body);
+            if fp.side == Side::Bottom {
+                let mut sink = BottomSink { inner: &mut scene, thickness };
+                render_component_body(&mut sink, fp, body);
+            } else {
+                render_component_body(&mut scene, fp, body);
+            }
             continue;
         }
-        // Fallback: pad-extent box.
+        // Fallback: pad-extent box with package/refdes height and category colour.
         let Some((bx0, by0, bx1, by1, h)) = fallback_body_box(fp) else {
             continue;
         };
-        let top = if fp.side == Side::Top { [92, 98, 110] } else { [62, 68, 80] };
-        scene.add_box(bx0, by0, bx1, by1, 0.0, h, top, [46, 51, 61]);
+        let base = component_model_color(fp, library);
+        let top = base;
+        let side = [
+            (base[0] as f32 * 0.78) as u8,
+            (base[1] as f32 * 0.78) as u8,
+            (base[2] as f32 * 0.78) as u8,
+        ];
+        if fp.side == Side::Bottom {
+            scene.add_box(bx0, by0, bx1, by1, -thickness - h, -thickness, top, side);
+        } else {
+            scene.add_box(bx0, by0, bx1, by1, 0.0, h, top, side);
+        }
     }
     scene
 }
 
+impl Scene {
+    fn add_silkscreen_texts(&mut self, texts: &[seda_core::BoardText]) {
+        for t in texts {
+            if t.layer != "F.SilkS" || t.text.trim().is_empty() {
+                continue;
+            }
+            let cell = (t.size_mm as f32 / 7.0).clamp(0.05, 0.45);
+            let mut cx = t.x as f32;
+            let cy = t.y as f32;
+            for ch in t.text.chars() {
+                if let Some(rows) = glyph(ch) {
+                    for (ry, row) in rows.iter().enumerate() {
+                        for col in 0..5u8 {
+                            if row & (1 << (4 - col)) == 0 {
+                                continue;
+                            }
+                            let px = cx + col as f32 * cell;
+                            let py = cy + ry as f32 * cell;
+                            let px1 = px + cell * 0.92;
+                            let py1 = py + cell * 0.92;
+                            let corners = [
+                                Point2::new(px as f64, py as f64),
+                                Point2::new(px1 as f64, py as f64),
+                                Point2::new(px1 as f64, py1 as f64),
+                                Point2::new(px as f64, py1 as f64),
+                            ];
+                            let anchor = Point2::new(t.x, t.y);
+                            let pts: Vec<Point2> = corners
+                                .iter()
+                                .map(|p| {
+                                    let d = p.sub(anchor);
+                                    rotate_ccw(d, t.rotation).add(anchor)
+                                })
+                                .collect();
+                            self.add_poly_extruded_flat(&pts, 0.052, [232, 236, 230]);
+                        }
+                    }
+                }
+                cx += 6.0 * cell;
+            }
+        }
+    }
+}
+
 fn render_scene(scene: &Scene, width: u32, height: u32) -> Vec<u8> {
-    let (sx_min, sx_max, sy_min, sy_max) = scene
+    // Soft projected floor shadow: project every scene triangle along a fixed light
+    // direction onto a floor plane just below the lowest geometry.
+    let mut draw_tris: Vec<Tri> = scene.tris.clone();
+    let min_z = scene
         .tris
+        .iter()
+        .flat_map(|t| t.p.iter())
+        .fold(f32::INFINITY, |m, p| m.min(p.z));
+    if min_z.is_finite() {
+        let floor_z = min_z - 0.6;
+        let shadow = [206u8, 213, 223];
+        let cast = |p: Vec3| -> Vec3 {
+            let dz = (p.z - floor_z).max(0.0);
+            Vec3 {
+                x: p.x + dz * 0.38,
+                y: p.y - dz * 0.46,
+                z: floor_z,
+            }
+        };
+        for tri in &scene.tris {
+            draw_tris.push(Tri {
+                p: [cast(tri.p[0]), cast(tri.p[1]), cast(tri.p[2])],
+                colors: [shadow, shadow, shadow],
+            });
+        }
+    }
+    let (sx_min, sx_max, sy_min, sy_max) = draw_tris
         .iter()
         .flat_map(|t| t.p.iter())
         .map(|p| {
@@ -1392,10 +1625,10 @@ fn render_scene(scene: &Scene, width: u32, height: u32) -> Vec<u8> {
     let sh = height * 2;
     let bw = sw as usize;
     let bh = sh as usize;
-    let mut color = vec![[15u8, 20u8, 26u8]; bw * bh];
+    let mut color = vec![[244u8, 247u8, 250u8]; bw * bh];
     let mut depth = vec![f32::NEG_INFINITY; bw * bh];
 
-    for tri in &scene.tris {
+    for tri in &draw_tris {
         let pts: [((f32, f32), f32); 3] = [
             proj_screen(scene, tri.p[0], scale * 2.0, ox * 2.0, oy * 2.0),
             proj_screen(scene, tri.p[1], scale * 2.0, ox * 2.0, oy * 2.0),
@@ -1424,7 +1657,14 @@ fn render_scene(scene: &Scene, width: u32, height: u32) -> Vec<u8> {
                     let idx = py as usize * bw + px as usize;
                     if d > depth[idx] {
                         depth[idx] = d;
-                        color[idx] = tri.color;
+                        let c0 = tri.colors[0];
+                        let c1 = tri.colors[1];
+                        let c2 = tri.colors[2];
+                        color[idx] = [
+                            (w0 * c0[0] as f32 + w1 * c1[0] as f32 + w2 * c2[0] as f32).clamp(0.0, 255.0) as u8,
+                            (w0 * c0[1] as f32 + w1 * c1[1] as f32 + w2 * c2[1] as f32).clamp(0.0, 255.0) as u8,
+                            (w0 * c0[2] as f32 + w1 * c1[2] as f32 + w2 * c2[2] as f32).clamp(0.0, 255.0) as u8,
+                        ];
                     }
                 }
             }
@@ -1487,4 +1727,73 @@ pub fn board_png_3d(
     height: u32,
 ) -> Result<Vec<u8>, String> {
     board_png_3d_with_base(project, library, None, width, height)
+}
+
+/// Binary triangle mesh for the WebGL interactive 3D viewer: header `SEDA3D01` +
+/// little-endian u32 triangle count, then per vertex `f32 x,y,z` + `u8 r,g,b,a`
+/// (16 bytes per vertex, 48 bytes per triangle). Colors are the renderer's shaded
+/// vertex colors so the browser viewer only needs an MVP transform.
+pub fn board_mesh3d_binary(
+    project: &Project,
+    library: &Library,
+    base_dir: Option<&Path>,
+) -> Vec<u8> {
+    let scene = build_scene(project, library, base_dir);
+    let mut out = Vec::with_capacity(12 + scene.tris.len() * 48);
+    out.extend_from_slice(b"SEDA3D01");
+    out.extend_from_slice(&(scene.tris.len() as u32).to_le_bytes());
+    for tri in &scene.tris {
+        for i in 0..3 {
+            let p = tri.p[i];
+            out.extend_from_slice(&p.x.to_le_bytes());
+            // Negate board Y (which points down in sEDA) so the WebGL viewer works in a
+            // right-handed Y-up world and silkscreen text reads upright.
+            out.extend_from_slice(&(-p.y).to_le_bytes());
+            out.extend_from_slice(&p.z.to_le_bytes());
+            let c = tri.colors[i];
+            out.extend_from_slice(&[c[0], c[1], c[2], 255]);
+        }
+    }
+    out
+}
+
+/// Per-footprint 3D model resolution entry for `seda board model-check`.
+#[derive(Debug, Clone)]
+pub struct ModelStatus {
+    pub reference: String,
+    pub package: String,
+    pub model: Option<String>,
+    pub resolved: Option<String>,
+    /// `resolved`, `missing_file`, `no_model` or `board_only`.
+    pub status: &'static str,
+}
+
+/// Inventory footprint 3D model coverage (board-only mechanical parts without a model
+/// are reported separately as `board_only`).
+pub fn model_inventory(project: &Project, library: &Library, base_dir: Option<&Path>) -> Vec<ModelStatus> {
+    let mut out = Vec::new();
+    for fp in &project.board.footprints {
+        let model = fp.model.as_deref().map(str::trim).filter(|m| !m.is_empty()).map(str::to_string);
+        let resolved = model
+            .as_deref()
+            .and_then(|m| resolve_model_path(m, base_dir, library, &fp.part_id))
+            .map(|p| p.to_string_lossy().to_string());
+        let status = if resolved.is_some() {
+            "resolved"
+        } else if model.is_some() {
+            "missing_file"
+        } else if fp.board_only {
+            "board_only"
+        } else {
+            "no_model"
+        };
+        out.push(ModelStatus {
+            reference: fp.reference.clone(),
+            package: fp.package.clone(),
+            model,
+            resolved,
+            status,
+        });
+    }
+    out
 }
