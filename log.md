@@ -3080,3 +3080,80 @@
     `spcb.exe` (0.1.75) sha256 `167feffe45ecf7714240f3ee4d097338e279d63051ce0d6ea623410cf938b736`;
     `opencode-bridge.exe` (0.1.75) sha256
     `a14c35823162285521998e3314806c778102ec91cb503dbec91106cf0a474887`.
+
+## 2026-12-30 ??Build 76 / v0.1.76 ??Realistic 3D PCB preview (STEP + KiCad renderer), 3D UI dialog and Block Diagram tab
+
+- **Summary:**
+  - KiCad `.kicad_pcb` export now writes a footprint `(model "..." (offset ...) (scale ...) (rotate ...))`
+    block for every footprint with `fp.model` (scale from `model_scale`), fixing the missing
+    model references in KiCad mirrors; P3 1.0.4 mirror save writes 131 model blocks.
+  - Native 3D PNG renderer (`seda board image --view 3d --engine native`) improvements:
+    resolves `${KIPRJMOD}` / `${KICAD*_3DMODEL_DIR}` / environment variables and auto-discovers
+    local KiCad 3dmodels directories (Program Files/KiCad/*/share/kicad/3dmodels and common
+    Linux/macOS paths); caches parsed meshes per unique model file (STEP via existing
+    `seda-export` STEP tessellator, ASCII/binary STL, OBJ); per-component body colours from
+    footprint body metadata or refdes/package heuristics (black ICs/resistors, brown ceramic
+    caps, white JST connectors, metal USB/crystals, LEDs); realistic board/track/pad/via
+    colours (green solder mask, subtle copper trace, gold pad/via finish). P3 1.0.4 native
+    render now resolves 129 STEP model files and renders in ~0.35 s (release, 1600x1200)
+    instead of procedural grey boxes.
+  - New render engine option `seda board image --view 3d --engine native|kicad|auto`
+    (default `native` to preserve exact requested PNG dimensions): `kicad` writes a temporary
+    `.kicad_pcb`/`.kicad_pro` mirror, refills zones via `kicad-cli pcb drc --refill-zones
+    --save-board`, and runs `kicad-cli pcb render --quality high --floor --perspective
+    --zoom 0.65 --rotate -45,0,45` for STEP models, silkscreen, solder mask, floor shadows
+    and perspective; `auto` prefers KiCad when installed and falls back to native. Output JSON
+    reports `engine`.
+  - Web editor: new header **3D** button opens a wide **3D Preview** dialog
+    (`open3dDialog`/`refresh3dPreview`) with engine selector (Auto / KiCad renderer / sEDA
+    native), Refresh, Download PNG and loading/ready/error status; served by new
+    `GET /api/render3d?w=&h=&engine=` (PNG or JSON error).
+  - New **Block Diagram** tab (top-bar segmented `Blocks` + center docbar `Block Diagram`) and
+    backend `GET /api/blockdiagram` backed by new non-mutating
+    `seda_schematic::blocks::block_diagram()` (custom blocks first + auto classification +
+    aggregated inter-block net connections, no symbol moves/saves). SVG diagram shows colored
+    blocks, symbol counts/refs and curved connection edges; clicking a block highlights its
+    edges and shows their net labels, plus Show net labels toggle, Refresh and Organize
+    schematic blocks (`schematic_blocks_auto` layout + reload). New `i18n` rows (698 keys,
+    33 rules per language) and command palette entries (View 3D PCB model / Show block diagram).
+  - Version lockstep 0.1.76 for sEDA, embedded sPCB-Routing and opencode-bridge; README,
+    docs/REFERENCE.md, i18n table and Inno Setup metadata updated.
+- **Files Changed:** `Cargo.toml`, `Cargo.lock`, `crates/seda-kicad/src/lib.rs`,
+  `crates/seda-kicad/tests/kicad.rs`, `crates/seda-export/src/image.rs`,
+  `crates/seda-schematic/src/blocks.rs`, `crates/seda-cli/src/render3d.rs` (new),
+  `crates/seda-cli/src/lib.rs`, `crates/seda-cli/src/serve.rs`,
+  `crates/seda-cli/tests/cli_flow.rs`, `crates/seda-cli/assets/editor.html`,
+  `crates/seda-cli/assets/i18n.json`, `scripts/i18n_table.py`, `scripts/seda.iss`,
+  `README.md`, `docs/REFERENCE.md`, `sPCB-Routing/Cargo.toml`,
+  `sPCB-Routing/Cargo.lock`, `opencode-bridge/Cargo.toml`, `opencode-bridge/Cargo.lock`,
+  `opencode-bridge/README.md`, `opencode-bridge/src/main.rs`, `log.md`.
+- **Reason:** P3 1.0.4 3D preview showed grey procedural boxes because sEDA did not resolve
+  KiCad model variables/STEP paths, the KiCad mirror omitted model blocks, and the editor had
+  no 3D preview control or system-level block diagram view.
+- **Validation:**
+  - `cargo test --workspace`: 172 tests pass (seda-cli lib 41; cli_flow 27 including new
+    `board_image_engine_option_native_and_invalid` and extended
+    `schematic_blocks_cli_render_and_serve` checking `/api/blockdiagram`; seda-kicad 7 incl.
+    `export_writes_footprint_3d_model_blocks`; seda-export/schematic/cad all pass).
+  - P3 1.0.4 copy release 0.1.76: `board image --view 3d --engine native --width 1600
+    --height 1200` -> ok, engine native, 5,761,703 bytes, ~0.35 s, real STEP component models
+    and colours (129 of 131 model refs resolve; missing J1/SW3 model files fall back);
+    `board image --engine kicad` and `/api/render3d?engine=kicad` return photorealistic PNG
+    with silkscreen/mask/shadows; saved mirror contains 131 `(model ...)` blocks.
+  - HTTP API on P3 1.0.4: `/api/blockdiagram` -> ok true, 6 blocks (Power 37, Controller 52,
+    Interface 10, Sensors 2, Connectors 30, Other 14 symbols), 15 inter-block connections,
+    0 unassigned, 0 warnings; `/api/render3d?engine=native|kicad` -> PNG 200.
+  - In-app browser UI verification: 3D button opens `3D ????`, Auto engine (KiCad)
+    displays image ("3D ???? ???"); Block Diagram tab renders 6 nodes / 15 edges
+    ("?? 6?, ?? 15?"), clicking a node gives 1 selected node, 5 highlighted edges and
+    5 net labels; Korean labels localized; `check_i18n.py` OK (698 keys, 33 rules,
+    static uncovered 0, `node --check` ok).
+  - Release 0.1.76 built: `dist/seda-0.1.76-win64.zip` 10,389,767 bytes sha256
+    `e03938121c05e02cbb62fffeb6f3e0afd58033fb5640c7606a7b7b80cb75ec01`;
+    `dist/seda-0.1.76-setup.exe` 9,002,039 bytes sha256
+    `6b74637dc6de448927e449f17077e7005cf22189ed7885123acff8bf8c2ab292`;
+    `seda.exe` sha256 `865694d533f78263883962e110a6892cf14bbcce333774a1740637125d4c1018`;
+    `seda-gui.exe` sha256 `bd51e0398a36fa40ec66d3072aa530d1df6a3057a9a8910656807bb5e2293121`;
+    `spcb.exe` (0.1.76) sha256 `633abc1cfc586ea9baf393564dbd4ffecbfb42bab8787818e16082464cd158a8`;
+    `opencode-bridge.exe` (0.1.76) sha256
+    `cbf1f4796ad46a8606a753c8ee8936417b2fe477b4b8362b161ae0cd7c7ab4fe`.

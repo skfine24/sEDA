@@ -406,6 +406,17 @@ pub fn write_kicad_pcb(
             );
             let _ = writeln!(s, "\t\t)");
         }
+        if let Some(model) = fp.model.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
+            let scale = fp.model_scale.unwrap_or(1.0);
+            let _ = writeln!(
+                s,
+                "\t\t(model \"{}\"\n\t\t\t(offset (xyz 0 0 0))\n\t\t\t(scale (xyz {} {} {}))\n\t\t\t(rotate (xyz 0 0 0))\n\t\t)",
+                escape_sexpr(model),
+                fmt_num(scale),
+                fmt_num(scale),
+                fmt_num(scale)
+            );
+        }
         let _ = writeln!(s, "\t)");
     }
 

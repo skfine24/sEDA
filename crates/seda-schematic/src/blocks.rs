@@ -1183,3 +1183,93 @@ mod tests {
         assert!(p.schematic.blocks.is_empty());
     }
 }
+
+/// Non-mutating block diagram preview: functional blocks (custom blocks first, then
+/// automatic classification) plus aggregated inter-block net connections. Used by the
+/// editor's Block Diagram tab; unlike [`auto_blocks`] it never moves symbols or writes blocks.
+pub fn block_diagram(project: &Project, library: &Library) -> Value {
+    let mut warnings = Vec::new();
+    let plans = plan_blocks(project, library, false, &mut warnings);
+    let existing: BTreeSet<&str> = project.schematic.symbols.iter().map(|s| s.reference.as_str()).collect();
+    let mut blocks_json: Vec<Value> = Vec::new();
+    let mut ref_to_block: HashMap<String, String> = HashMap::new();
+    for (i, plan) in plans.iter().enumerate() {
+        let refs: Vec<String> = plan
+            .refs
+            .iter()
+            .filter(|r| existing.contains(r.as_str()))
+            .cloned()
+            .collect();
+        if refs.is_empty() {
+            continue;
+        }
+        let color = plan.color.clone().unwrap_or_else(|| palette_color(i).to_string());
+        for r in &refs {
+            ref_to_block.insert(r.clone(), plan.name.clone());
+        }
+        blocks_json.push(json!({
+            "id": if plan.id.is_empty() { format!("blk-{}", slug(&plan.name)) } else { plan.id.clone() },
+            "name": plan.name,
+            "color": color,
+            "custom": plan.custom,
+            "symbols": refs,
+            "count": refs.len(),
+        }));
+    }
+    let mut unassigned: Vec<String> = project
+        .schematic
+        .symbols
+        .iter()
+        .map(|s| s.reference.clone())
+        .filter(|r| !ref_to_block.contains_key(r))
+        .collect();
+    unassigned.sort_by(|a, b| ref_sort_key(a).cmp(&ref_sort_key(b)));
+    let netlist = extract_netlist(project, library);
+    let mut edge_map: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
+    for net in &netlist.nets {
+        if net.name.trim().is_empty() {
+            continue;
+        }
+        let mut bset: BTreeSet<String> = BTreeSet::new();
+        for pin in &net.pins {
+            if let Some(blk) = ref_to_block.get(&pin.reference) {
+                bset.insert(blk.clone());
+            }
+        }
+        if bset.len() < 2 {
+            continue;
+        }
+        let names: Vec<String> = bset.into_iter().collect();
+        for i in 0..names.len() {
+            for j in (i + 1)..names.len() {
+                let (a, b) = if names[i] <= names[j] {
+                    (names[i].clone(), names[j].clone())
+                } else {
+                    (names[j].clone(), names[i].clone())
+                };
+                edge_map.entry((a, b)).or_default().insert(net.name.clone());
+            }
+        }
+    }
+    let connections: Vec<Value> = edge_map
+        .into_iter()
+        .map(|((a, b), nets)| {
+            let nets: Vec<String> = nets.into_iter().collect();
+            json!({"from": a, "to": b, "nets": nets, "count": nets.len()})
+        })
+        .collect();
+    let block_count = blocks_json.len();
+    let connection_count = connections.len();
+    json!({
+        "ok": true,
+        "blocks": blocks_json,
+        "connections": connections,
+        "unassigned": unassigned,
+        "warnings": warnings,
+        "stats": {
+            "blocks": block_count,
+            "connections": connection_count,
+            "symbols": project.schematic.symbols.len(),
+        },
+    })
+}

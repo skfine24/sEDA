@@ -12,7 +12,7 @@ and quick start.
 > Build 64 (v0.1.64) adds a Windows installer (Inno Setup 6): `seda-<version>-setup.exe`
 > installs to `C:\Program Files\SYUBEA\sEDA` with Start Menu/desktop shortcuts, an optional
 > PATH entry and an uninstaller (`scripts/seda.iss`, `scripts/make_installer.ps1`).
-> Build 75 (v0.1.75) fixes native file-name handling on save (renamed `.seda.json` files are updated in place instead of creating a duplicate `<project.name>.seda.json`), adds `seda-gui.exe` command-line options (`--project <dir|file>` / positional path / `--help` / `--version`), reports the complete native DRC finding list without 40-item truncation so waivers and `waived_count` cover every finding, and treats courtyard-only edge-mounted footprint overhangs as allowed warnings while still failing when copper pads extend outside the board outline. Build 74 (v0.1.74) adds a manufacturing-package DRC quality gate: `seda package` runs native DRC first and refuses to build a package when any check fails (via-in-pad, clearance, connectivity, isolated copper, etc.) unless `--allow-drc-errors` is explicitly passed; manifest/output always record `drc` status and failed check names. Build 73 (v0.1.73) added a native `via_in_pad` DRC check (via drill hole overlapping SMD pad copper, solder-wicking risk; mirrors the sPCB validation check and lists via net/coordinates/drill and pad id/net; audited DRC waivers apply). Build 72 (v0.1.72) added background startup update checking (top-bar highlight + status-bar link), a Release selector for downloading/reinstalling/rolling back any published release, and `seda update --list` / `--release <version>`. Build 71 (v0.1.71) added the Web/GUI update dialog (top-bar Update button, command-palette entry, `POST /api/update` check/download with SHA-256 verification). Build 70 (v0.1.70) added release version checks and self-update (`seda update`, SHA-256 verified download/extract/install) from the SYUBEA `/seda` release directory. Build 69 (v0.1.69) added `opencode-bridge --init-project`. Build 68 (v0.1.68) maps OpenCode tool progress events to the AI panel; Build 67 added the AI/Console panel CLI console (`/api/cli`, streaming NDJSON command output/progress) and embeds opencode-bridge. Build 66 added live external-change sync to the embedded Web editor: the editor polls a cheap `/api/revision` file stamp every 600 ms and refreshes state automatically after CLI/external saves (skipping active drag/draw/command operations). Build 65 resolved the schematic block limitations: blocks are written into the
+> Build 76 (v0.1.76) upgrades realistic 3D PCB previews and adds the editor UI views: KiCad `.kicad_pcb` export now writes footprint `(model ...)` blocks; `seda board image --view 3d --engine native|kicad|auto` resolves `${KIPRJMOD}` / `${KICAD*_3DMODEL_DIR}` and local KiCad 3D-model directories, tessellates/caches STEP/STL/OBJ component models and applies realistic component/board/pad colours (native), or renders through `kicad-cli pcb render` with STEP models, solder mask, silkscreen, floor shadows and perspective (kicad; auto prefers KiCad and falls back to native); the Web editor gains a **3D** top-bar button/modal preview (engine selector, refresh, PNG download, `/api/render3d`) and a **Block Diagram** tab (non-mutating auto-classified functional blocks + inter-block net connections via `/api/blockdiagram`, SVG diagram, click-to-highlight edges, net-label toggle, refresh and Organize schematic blocks). Build 75 (v0.1.75) fixes native file-name handling on save (renamed `.seda.json` files are updated in place instead of creating a duplicate `<project.name>.seda.json`), adds `seda-gui.exe` command-line options (`--project <dir|file>` / positional path / `--help` / `--version`), reports the complete native DRC finding list without 40-item truncation so waivers and `waived_count` cover every finding, and treats courtyard-only edge-mounted footprint overhangs as allowed warnings while still failing when copper pads extend outside the board outline. Build 74 (v0.1.74) adds a manufacturing-package DRC quality gate: `seda package` runs native DRC first and refuses to build a package when any check fails (via-in-pad, clearance, connectivity, isolated copper, etc.) unless `--allow-drc-errors` is explicitly passed; manifest/output always record `drc` status and failed check names. Build 73 (v0.1.73) added a native `via_in_pad` DRC check (via drill hole overlapping SMD pad copper, solder-wicking risk; mirrors the sPCB validation check and lists via net/coordinates/drill and pad id/net; audited DRC waivers apply). Build 72 (v0.1.72) added background startup update checking (top-bar highlight + status-bar link), a Release selector for downloading/reinstalling/rolling back any published release, and `seda update --list` / `--release <version>`. Build 71 (v0.1.71) added the Web/GUI update dialog (top-bar Update button, command-palette entry, `POST /api/update` check/download with SHA-256 verification). Build 70 (v0.1.70) added release version checks and self-update (`seda update`, SHA-256 verified download/extract/install) from the SYUBEA `/seda` release directory. Build 69 (v0.1.69) added `opencode-bridge --init-project`. Build 68 (v0.1.68) maps OpenCode tool progress events to the AI panel; Build 67 added the AI/Console panel CLI console (`/api/cli`, streaming NDJSON command output/progress) and embeds opencode-bridge. Build 66 added live external-change sync to the embedded Web editor: the editor polls a cheap `/api/revision` file stamp every 600 ms and refreshes state automatically after CLI/external saves (skipping active drag/draw/command operations). Build 65 resolved the schematic block limitations: blocks are written into the
 > `.kicad_sch` mirror, classification uses library category/tags (Interface / Sensors) and
 > preserves custom blocks (`--reset` rebuilds), layout works with wires (netlist-verified,
 > safe fallback) and moves free texts near symbols.
@@ -503,7 +503,12 @@ stdout; diagnostics go to stderr.
   bold `text` titles above the top-left corner (KiCad 9/10 parse and render them);
   `sch describe` / `/api/state` expose `blocks`. HTTP:
   `{cmd:"schematic_blocks_auto", layout?, reset?}`, `{cmd:"schematic_blocks_clear"}`; Web
-  palette commands organize/clear; MCP `seda_schematic_blocks` (`action`:
+  palette commands organize/clear. Web **Block Diagram** tab (top-bar Blocks / center Block
+  Diagram doc tab) renders an SVG block diagram from `GET /api/blockdiagram` (custom blocks
+  first, then automatic classification, plus aggregated inter-block net connections, no
+  project mutation); click a block to highlight connected edges and show their net labels,
+  toggle Show net labels, Refresh, or Organize schematic blocks (runs `schematic_blocks_auto`
+  with layout and reloads the diagram). MCP `seda_schematic_blocks` (`action`:
   auto|add|remove|clear; `layout`, `reset`).
 
 ## Independent component library
@@ -1073,7 +1078,7 @@ and are cross-platform.
 - **2D PCB image — `seda board image --view 2d --out board_2d.png [--width 1200 --height 900]`**:
   top-down RGB PNG with board outline/cutouts, copper tracks (layer colours), pads (SMD/THT),
   vias, courtyard outlines, 5×7 bitmap reference designators and board texts.
-- **3D PCB preview image — `seda board image --view 3d --out board_3d.png`** (build 4+):
+- **3D PCB preview image — `seda board image --view 3d [--engine native|kicad|auto] --out board_3d.png`** (build 4+, STEP/colour/KiCad renderer build 76):
   isometric RGB PNG rendered by an in-house z-buffer rasterizer (2× supersampling, flat-shaded
   faces). Board substrate is the actual board outline polygon extruded to board thickness
   (ear-clipping triangulation for convex/concave outlines; cutouts shown as dark overlays),
@@ -1081,10 +1086,23 @@ and are cross-platform.
   procedural component 3D bodies: SMD chips/LEDs with metallic end caps and LED lens, ICs with
   raised lead/solder boxes and pin-1 dimple, pin headers with dark plastic base + gold posts,
   USB-C metal shell with dark opening slot, cylinders, and generic boxes; footprint `body`
-  metadata supplies dimensions/offset/colour. If a footprint has an external STL/OBJ `model`
-  file (STL, OBJ or STEP), its triangles are rendered in footprint-local coordinates (scale via `model_scale`)
-  instead of the procedural body. Fallback for footprints without metadata is a pad-extent
-  box. Bottom-side footprints render in darker colours; silkscreen text is not rendered in 3D.
+  metadata supplies dimensions/offset/colour. If a footprint has an external `model` file
+  (STL ASCII/binary, OBJ or STEP), its triangles are rendered in footprint-local coordinates
+  (scale via `model_scale`) instead of the procedural body; `${KIPRJMOD}` and
+  `${KICAD*_3DMODEL_DIR}` variables are expanded (environment value or the local KiCad
+  3dmodels directory discovered under Program Files) and each unique model file is parsed
+  once per render (P3 1.0.4 resolves 129 STEP models). Component meshes use footprint body
+  colours or reference/package category colours (black ICs/resistors, brown ceramic caps,
+  white JST connectors, metal USB/crystals, LEDs); board/track/pad/via colours approximate
+  green solder mask with exposed gold finish. Fallback for footprints without metadata is
+  a pad-extent box. Bottom-side footprints render in darker colours; silkscreen text is not
+  rendered in the native 3D PNG. Engines: `native` (default) is the pure-Rust renderer;
+  `kicad` writes a temporary `.kicad_pcb` mirror (including `(model ...)` blocks), refills
+  zones with `kicad-cli pcb drc --refill-zones --save-board` and runs
+  `kicad-cli pcb render --quality high --floor --perspective --zoom 0.65 --rotate -45,0,45`
+  for STEP models, silkscreen, mask and shadows; `auto` uses KiCad when installed and falls
+  back to native. The Web editor 3D Preview dialog uses `GET /api/render3d?w=&h=&engine=`
+  (PNG response) with an engine selector, refresh and PNG download.
 - **Excel BOM — `seda bom --format xlsx [--out bom.xlsx]`** (also `out/bom.xlsx` on save):
   real `.xlsx` workbook (stored-entry ZIP + SpreadsheetML, no external dependency) with
   **BOM** sheet (Item, Quantity, References, Value, MPN, LCSC, Manufacturer, Package,
@@ -1206,7 +1224,9 @@ and are cross-platform.
 
 - `seda serve` binds loopback `127.0.0.1:8765` by default, serves the embedded single-file
   editor and `/api/state`, `/api/command`, `/api/health`, `/api/library` (GET `?query=&board=1&limit=`
-  board-part library search for the Add Footprint UI), `/api/ai/config` (GET redacted summary /
+  board-part library search for the Add Footprint UI), `/api/render3d` (GET
+  `?w=&h=&engine=auto|native|kicad` returns a 3D preview PNG), `/api/blockdiagram` (GET
+  non-mutating functional blocks + inter-block net connections), `/api/ai/config` (GET redacted summary /
   POST settings patch), `/api/ai/models` (GET upstream model ids), `/api/ai/chat` (POST
   `{messages}` or `{prompt}`; add `"stream": true` for chunked SSE deltas). Each HTTP
   connection runs on its own thread so a long AI call does not block editor refreshes; project
@@ -1218,10 +1238,11 @@ and are cross-platform.
   `contains`, `reason`; deterministic `w-...` id, saved) and `waiver_remove` (`id`, saved) in
   addition to the CAD/schematic tools.
 - **Studio layout (build 27+)**: the embedded single-file editor is organised like a desktop EDA
-  application: a top bar (project name, revision, save state, PCB/Schematic segmented switch,
-  Undo/Redo, Sync, Route, Check, Save and AI toggle), a left vertical tool rail (PCB: Select,
+  application: a top bar (project name, revision, save state, PCB/Schematic/Blocks segmented switch,
+  Undo/Redo, Sync, Route, Check, 3D, Save and AI toggle), a left vertical tool rail (PCB: Select,
   Track, Via, Zone, Delete; Schematic: Select, Wire, Label, Junction, NC), a centre document tab
-  bar with project statistics and the canvas viewport, a resizable right dock with five tabs
+  bar with PCB Layout / Schematic / Block Diagram tabs, project statistics and the canvas viewport,
+  a resizable right dock with five tabs
   (Inspect, Layers, Library, Rules, Check), the resizable AI Assistant panel, and a status bar
   (message, active tool, live cursor mm, grid, zoom, last check badge, undo/redo depth). All
   controls use system fonts with monospace numeric fields and inline SVG icons; there are no
@@ -1351,7 +1372,7 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) + seda-gui(.exe) (v0.1.75, build 75)
+cargo build --release        # target/release/seda(.exe) + seda-gui(.exe) (v0.1.76, build 76)
 cargo test --workspace       # 150 tests
 ```
 
@@ -1387,7 +1408,7 @@ cargo test --workspace       # 150 tests
   `MinVersion=10.0`, `SetupLogging=yes`. The installer is not code-signed.
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 75 = `0.1.75`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 76 = `0.1.76`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -2164,7 +2185,7 @@ cargo test --workspace       # 150 tests
 
 ## OpenCode bridge (`opencode-bridge.exe`)
 
-sEDA 0.1.75 bundles `opencode-bridge.exe`, a local OpenAI-compatible HTTP adapter
+sEDA 0.1.76 bundles `opencode-bridge.exe`, a local OpenAI-compatible HTTP adapter
 (`/health`, `/v1/models`, `/v1/chat/completions`) that delegates prompts to OpenCode
 (`opencode run --format json --agent <agent>`). Configure sEDA AI Settings with Base URL
 `http://127.0.0.1:8790/v1`, Model `opencode/seda`, Path `/chat/completions`. The bundled

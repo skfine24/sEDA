@@ -13,6 +13,7 @@ mod mcp;
 mod netclass;
 mod ops;
 pub mod project;
+mod render3d;
 mod route_opts;
 mod route_req;
 pub mod serve;
@@ -567,6 +568,9 @@ enum BoardCmd {
         width: u32,
         #[arg(long, default_value_t = 900)]
         height: u32,
+        /// 3D render engine: native (default, STEP/STL/OBJ models), kicad (kicad-cli render), auto (KiCad when installed, else native)
+        #[arg(long, default_value = "native")]
+        engine: String,
     },
     /// Export an A4 landscape component placement drawing PDF (drawing + coordinate table).
     PlacementPdf {
@@ -1410,7 +1414,7 @@ pub(crate) fn find_spcb(override_path: Option<&Path>) -> Option<PathBuf> {
     None
 }
 
-fn find_kicad_cli() -> Option<PathBuf> {
+pub(crate) fn find_kicad_cli() -> Option<PathBuf> {
     let exe = if cfg!(windows) { "kicad-cli.exe" } else { "kicad-cli" };
     let mut candidates = Vec::new();
     if let Ok(v) = std::env::var("KICAD_CLI") {
@@ -2501,12 +2505,18 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             view,
             width,
             height,
+            engine,
         } => {
-            let bytes = match view.to_lowercase().as_str() {
-                "2d" | "top" => board_png_2d(&ctx.project, &library, width, height)?,
-                "3d" | "iso" | "isometric" => {
-                    board_png_3d_with_base(&ctx.project, &library, Some(ctx.dir.as_path()), width, height)?
-                }
+            let (bytes, used_engine) = match view.to_lowercase().as_str() {
+                "2d" | "top" => (board_png_2d(&ctx.project, &library, width, height)?, "native"),
+                "3d" | "iso" | "isometric" => render3d::render_board_image(
+                    &ctx.project,
+                    &library,
+                    ctx.dir.as_path(),
+                    width,
+                    height,
+                    &engine,
+                )?,
                 other => return Err(format!("unknown image view '{other}' (2d, 3d)")),
             };
             write_bytes_file(&out, &bytes)?;
@@ -2514,6 +2524,7 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
                 "ok": true,
                 "out": out,
                 "view": view.to_lowercase(),
+                "engine": used_engine,
                 "width": width.clamp(64, 4096),
                 "height": height.clamp(64, 4096),
                 "bytes": bytes.len(),

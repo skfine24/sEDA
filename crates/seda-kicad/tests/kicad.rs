@@ -474,3 +474,21 @@ fn via_kinds_and_spans_roundtrip_through_kicad_mirror() {
     assert_eq!(kinds[3], (seda_core::ViaKind::Micro, vec![0, 1]));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn export_writes_footprint_3d_model_blocks() {
+    let (lib, mut project) = fixture();
+    let fp = project.board.footprints.iter_mut().find(|f| f.reference == "R1").unwrap();
+    fp.model = Some("${KICAD10_3DMODEL_DIR}/Resistor_SMD.3dshapes/R_0603_1608Metric.step".into());
+    fp.model_scale = Some(1.0);
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("seda-kicad-model-{}-{stamp}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let pcb_path = dir.join("model.kicad_pcb");
+    seda_kicad::write_kicad_pcb(&project, &lib, &pcb_path, true).unwrap();
+    let pcb = std::fs::read_to_string(&pcb_path).unwrap();
+    assert!(pcb.contains("(model \"${KICAD10_3DMODEL_DIR}/Resistor_SMD.3dshapes/R_0603_1608Metric.step\""), "model block missing");
+    assert!(pcb.contains("(scale (xyz 1 1 1))"), "model scale missing");
+    assert_eq!(pcb.matches("(model ").count(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}

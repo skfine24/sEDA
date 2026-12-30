@@ -3577,6 +3577,20 @@ fn schematic_blocks_cli_render_and_serve() {
     let bnames: Vec<&str> = sv["schematic"]["blocks"].as_array().unwrap().iter().map(|b| b["name"].as_str().unwrap()).collect();
     assert_eq!(bnames, vec!["Power", "Controller", "Indicators"]);
     assert_eq!(sv["schematic"]["blocks"][0]["custom"], false, "{state}");
+    // Block Diagram tab API: non-mutating blocks + inter-block net connections.
+    let (st, bd_body) = http_request(port, "GET", "/api/blockdiagram", None);
+    assert_eq!(st, 200);
+    let bd: Value = serde_json::from_str(&bd_body).unwrap();
+    assert_eq!(bd["ok"], true, "{bd_body}");
+    assert_eq!(bd["stats"]["blocks"], 3, "{bd_body}");
+    let bd_names: Vec<&str> = bd["blocks"].as_array().unwrap().iter().map(|b| b["name"].as_str().unwrap()).collect();
+    assert_eq!(bd_names, vec!["Power", "Controller", "Indicators"]);
+    let conns = bd["connections"].as_array().unwrap();
+    assert!(conns.iter().any(|c| (c["from"] == "Power" && c["to"] == "Controller") || (c["from"] == "Controller" && c["to"] == "Power") || (c["from"] == "Controller" && c["to"] == "Indicators") || (c["from"] == "Indicators" && c["to"] == "Controller")), "{bd_body}");
+    // The endpoint must not modify the project (`schematic.blocks` stays empty before auto).
+    let (_, state2) = http_request(port, "GET", "/api/state", None);
+    let sv2: Value = serde_json::from_str(&state2).unwrap();
+    assert_eq!(sv2["schematic"]["blocks"].as_array().unwrap().len(), 3, "blockdiagram must not mutate project");
     let _ = child.kill();
     let _ = child.wait();
     let _ = std::fs::remove_dir_all(&dir);
@@ -3738,5 +3752,30 @@ fn gui_binary_project_argument_opens_explicit_project() {
     );
     let status = status.expect("seda-gui did not exit after SEDA_GUI_AUTO_CLOSE_MS");
     assert!(status.success(), "seda-gui exit status: {status:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn board_image_engine_option_native_and_invalid() {
+    let dir = temp_dir("imgengine");
+    let project = dir.join("p");
+    let project_s = project.to_string_lossy().to_string();
+    let (code, _, err) = run(None, &["new", &project_s, "--name", "img"]);
+    assert_eq!(code, 0, "{err}");
+    let out = dir.join("native3d.png");
+    let (code, r, err) = run(
+        Some(&project),
+        &["board", "image", "--view", "3d", "--engine", "native", "--width", "320", "--height", "240", "--out", out.to_str().unwrap()],
+    );
+    assert_eq!(code, 0, "{err} {r}");
+    assert_eq!(r["engine"], "native", "{r}");
+    let bytes = std::fs::read(&out).unwrap();
+    assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+    let (code, _, err) = run(
+        Some(&project),
+        &["board", "image", "--view", "3d", "--engine", "bogus", "--out", dir.join("bogus.png").to_str().unwrap()],
+    );
+    assert_ne!(code, 0, "unknown engine must fail");
+    assert!(err.to_ascii_lowercase().contains("unknown image engine"), "{err}");
     let _ = std::fs::remove_dir_all(&dir);
 }

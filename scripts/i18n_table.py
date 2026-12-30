@@ -741,6 +741,31 @@ ROWS = [
     ('Release', '릴리스', 'Versión'),
     # ---------------- via-in-pad ----------------
     ('via_in_pad', '비아-인-패드', 'Vía en pad'),
+    # ---------------- 3D preview + block diagram ----------------
+    ("Block diagram", "블록도", "Diagrama de bloques"),
+    ("Blocks", "블록도", "Bloques"),
+    ("Block Diagram", "블록도", "Diagrama de bloques"),
+    ("View 3D PCB model", "3D PCB 모델 보기", "Ver modelo PCB 3D"),
+    ("Refresh", "새로고침", "Actualizar"),
+    ("Organize schematic blocks", "회로도 블록 정리", "Organizar bloques del esquemático"),
+    ("Show net labels", "네트 라벨 표시", "Mostrar etiquetas de red"),
+    ("No blocks found. Run Organize schematic blocks or add schematic blocks.", "블록이 없습니다. 회로도 블록 정리를 실행하거나 블록을 추가하세요.", "No se encontraron bloques. Ejecute Organizar bloques del esquemático o añada bloques."),
+    ("Engine", "엔진", "Motor"),
+    ("Auto", "자동", "Automático"),
+    ("KiCad renderer", "KiCad 렌더러", "Renderizador KiCad"),
+    ("sEDA native", "sEDA 네이티브", "sEDA nativo"),
+    ("Download PNG", "PNG 다운로드", "Descargar PNG"),
+    ("3D Preview", "3D 미리보기", "Vista previa 3D"),
+    ("Rendering 3D preview...", "3D 미리보기 생성 중...", "Generando vista previa 3D..."),
+    ("3D preview ready", "3D 미리보기 준비됨", "Vista previa 3D lista"),
+    ("3D preview failed", "3D 미리보기 실패", "Error en la vista previa 3D"),
+    ("{n} symbols", "심볼 {n}개", "{n} símbolos"),
+    ("Loading block diagram...", "블록도 불러오는 중...", "Cargando diagrama de bloques..."),
+    ("Block diagram failed", "블록도 생성 실패", "Error en el diagrama de bloques"),
+    ("{b} block(s), {c} connection(s)", "블록 {b}개, 연결 {c}개", "{b} bloque(s), {c} conexión(es)"),
+    ("Show block diagram", "블록도 보기", "Ver diagrama de bloques"),
+    ("Project not loaded", "프로젝트가 로드되지 않았습니다", "Proyecto no cargado"),
+
 ]
 
 RULES = [

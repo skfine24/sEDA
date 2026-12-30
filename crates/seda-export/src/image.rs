@@ -1,7 +1,9 @@
 //! Dependency-free PNG image export: 2D board drawing and an isometric 3D
 //! software-rendered PCB preview (z-buffer rasterizer, flat-shaded boxes).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use seda_cad::collect_pads;
 use seda_core::{
@@ -921,33 +923,175 @@ fn circle_pts(cx: f64, cy: f64, r: f64, n: usize) -> Vec<Point2> {
         .collect()
 }
 
+/// Standard KiCad 3D model directories discovered from the local installation.
+fn kicad_3dmodels_dirs() -> &'static Vec<PathBuf> {
+    static DIRS: OnceLock<Vec<PathBuf>> = OnceLock::new();
+    DIRS.get_or_init(|| {
+        let mut out: Vec<PathBuf> = Vec::new();
+        if let Ok(pf) = std::env::var("ProgramFiles") {
+            let root = Path::new(&pf).join("KiCad");
+            if let Ok(entries) = std::fs::read_dir(&root) {
+                let mut vers: Vec<PathBuf> = entries
+                    .filter_map(|e| e.ok().map(|e| e.path()))
+                    .filter(|p| p.is_dir())
+                    .collect();
+                let version_key = |p: &Path| -> (u64, u64) {
+                    let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+                    let mut it = name.split(|c: char| !c.is_ascii_digit());
+                    let a = it.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+                    let b = it.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+                    (a, b)
+                };
+                vers.sort_by(|a, b| version_key(b).cmp(&version_key(a)));
+                for v in vers {
+                    let d = v.join("share").join("kicad").join("3dmodels");
+                    if d.is_dir() {
+                        out.push(d);
+                    }
+                }
+            }
+        }
+        for p in [
+            "/usr/share/kicad/3dmodels",
+            "/usr/local/share/kicad/3dmodels",
+            "/Applications/KiCad/KiCad.app/Contents/SharedSupport/3dmodels",
+        ] {
+            let d = PathBuf::from(p);
+            if d.is_dir() && !out.contains(&d) {
+                out.push(d);
+            }
+        }
+        out
+    })
+}
+
+/// Expand `${VAR}` tokens in a KiCad 3D model path (`KIPRJMOD` = project dir,
+/// `KICAD*_3DMODEL_DIR` = environment value or local KiCad 3D model directory).
+fn expand_model_candidates(model: &str, base_dir: Option<&Path>) -> Vec<String> {
+    let mut candidates = vec![model.trim().to_string()];
+    for _ in 0..6 {
+        let mut changed = false;
+        let mut next: Vec<String> = Vec::new();
+        for cur in candidates.drain(..) {
+            if let Some(pos) = cur.find("${") {
+                if let Some(rel_end) = cur[pos + 2..].find('}') {
+                    let end = pos + 2 + rel_end;
+                    let name = &cur[pos + 2..end];
+                    let mut vals: Vec<String> = Vec::new();
+                    if name == "KIPRJMOD" {
+                        if let Some(d) = base_dir {
+                            vals.push(d.to_string_lossy().to_string());
+                        }
+                    } else {
+                        if let Ok(v) = std::env::var(name) {
+                            if !v.trim().is_empty() {
+                                vals.push(v);
+                            }
+                        }
+                        if vals.is_empty() && name.to_ascii_uppercase().contains("3DMODEL_DIR") {
+                            for d in kicad_3dmodels_dirs() {
+                                vals.push(d.to_string_lossy().to_string());
+                            }
+                        }
+                    }
+                    for v in vals {
+                        let v = v.trim_end_matches(['/', '\\']);
+                        next.push(format!("{}{}{}", &cur[..pos], v, &cur[end + 1..]));
+                        changed = true;
+                    }
+                    if !changed {
+                        next.push(cur);
+                    }
+                } else {
+                    next.push(cur);
+                }
+            } else {
+                next.push(cur);
+            }
+        }
+        candidates = next;
+        if !changed || candidates.iter().all(|c| !c.contains("${")) {
+            break;
+        }
+    }
+    candidates
+}
+
 pub(crate) fn resolve_model_path(
     model: &str,
     base_dir: Option<&Path>,
     library: &Library,
     part_id: &str,
 ) -> Option<PathBuf> {
-    let p = Path::new(model);
-    if p.is_absolute() {
-        return p.is_file().then(|| p.to_path_buf());
-    }
-    if let Some(d) = base_dir {
-        let cand = d.join(p);
-        if cand.is_file() {
-            return Some(cand);
+    let origin_dir: Option<PathBuf> = library.origin.get(part_id).and_then(|origin| {
+        origin
+            .strip_prefix("library:")
+            .and_then(|file| Path::new(file).parent().map(|d| d.to_path_buf()))
+    });
+    for expanded in expand_model_candidates(model, base_dir) {
+        if expanded.contains("${") || expanded.trim().is_empty() {
+            continue;
         }
-    }
-    if let Some(origin) = library.origin.get(part_id) {
-        if let Some(file) = origin.strip_prefix("library:") {
-            if let Some(dir) = Path::new(file).parent() {
-                let cand = dir.join(p);
-                if cand.is_file() {
-                    return Some(cand);
-                }
+        let p = Path::new(expanded.trim());
+        if p.is_absolute() {
+            if p.is_file() {
+                return Some(p.to_path_buf());
+            }
+            continue;
+        }
+        if let Some(d) = base_dir {
+            let cand = d.join(p);
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+        if let Some(dir) = &origin_dir {
+            let cand = dir.join(p);
+            if cand.is_file() {
+                return Some(cand);
             }
         }
     }
     None
+}
+
+/// Heuristic body color for a 3D model mesh (footprint body color metadata first, then
+/// package/refdes category) so STEP/STL models look like real components instead of grey clay.
+fn component_model_color(fp: &seda_core::BoardFootprint, library: &Library) -> [u8; 3] {
+    if let Some(part) = library.get(&fp.part_id) {
+        if let Some(fpd) = part.footprint(&fp.footprint_id) {
+            if let Some(body) = fpd.body.as_ref() {
+                if let Some(c) = body.color.as_deref() {
+                    return parse_hex_color(c, [140, 150, 164]);
+                }
+            }
+        }
+    }
+    let r = fp.reference.to_ascii_uppercase();
+    let pkg = fp.package.to_ascii_lowercase();
+    let prefix: String = r.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+    if pkg.contains("usb") {
+        return [150, 156, 166];
+    }
+    match prefix.as_str() {
+        "R" => [34, 36, 40],
+        "C" => {
+            if pkg.contains("1210") || pkg.contains("1206") || pkg.contains("0805") {
+                [150, 104, 68]
+            } else {
+                [164, 134, 94]
+            }
+        }
+        "L" => [55, 60, 68],
+        "LED" => [226, 220, 188],
+        "D" => [36, 38, 42],
+        "Y" => [170, 175, 180],
+        "U" => [30, 32, 36],
+        "SW" => [48, 50, 56],
+        "J" => [205, 205, 200],
+        "JP" | "F" => [70, 75, 82],
+        _ => [120, 130, 142],
+    }
 }
 
 pub(crate) fn render_component_body<S: MeshSink + ?Sized>(
@@ -1119,9 +1263,9 @@ fn build_scene(project: &Project, library: &Library, base_dir: Option<&Path>) ->
     };
     let thickness = board.thickness_mm as f32;
     if board.outline.len() >= 3 {
-        scene.add_board_outline(&board.outline, thickness, [24, 92, 63], [15, 61, 42]);
+        scene.add_board_outline(&board.outline, thickness, [24, 96, 65], [15, 61, 42]);
     } else {
-        scene.add_box(x0, y0, x1, y1, -thickness, 0.0, [24, 92, 63], [15, 61, 42]);
+        scene.add_box(x0, y0, x1, y1, -thickness, 0.0, [24, 96, 65], [15, 61, 42]);
     }
     // Cutouts shown as dark flat overlays on the board top.
     for cut in &board.cutouts {
@@ -1136,7 +1280,7 @@ fn build_scene(project: &Project, library: &Library, base_dir: Option<&Path>) ->
         if !on_top {
             continue;
         }
-        let color = if p.smd { [201, 79, 61] } else { [212, 160, 23] };
+        let color = if p.smd { [204, 170, 76] } else { [212, 176, 78] };
         if p.is_circle {
             let pts = circle_pts(p.center.x, p.center.y, p.radius, 16);
             scene.add_poly_extruded_flat(&pts, 0.03, color);
@@ -1169,31 +1313,38 @@ fn build_scene(project: &Project, library: &Library, base_dir: Option<&Path>) ->
                 Point2::new(b.x + nx as f64, b.y + ny as f64),
                 Point2::new(a.x + nx as f64, a.y + ny as f64),
             ];
-            scene.add_poly_extruded_flat(&pts, 0.025, [201, 79, 61]);
+            scene.add_poly_extruded_flat(&pts, 0.018, [39, 107, 77]);
             let c1 = circle_pts(a.x, a.y, hw as f64, 8);
-            scene.add_poly_extruded_flat(&c1, 0.025, [201, 79, 61]);
+            scene.add_poly_extruded_flat(&c1, 0.018, [39, 107, 77]);
             let c2 = circle_pts(b.x, b.y, hw as f64, 8);
-            scene.add_poly_extruded_flat(&c2, 0.025, [201, 79, 61]);
+            scene.add_poly_extruded_flat(&c2, 0.018, [39, 107, 77]);
         }
     }
     // Vias
     for v in &board.vias {
         let pts = circle_pts(v.x, v.y, v.diameter / 2.0, 16);
-        scene.add_poly_extruded_flat(&pts, 0.04, [192, 198, 208]);
+        scene.add_poly_extruded_flat(&pts, 0.04, [186, 164, 92]);
         let hole = circle_pts(v.x, v.y, v.drill / 2.0, 12);
         scene.add_poly_extruded_flat(&hole, 0.06, [10, 14, 18]);
     }
-    // Component bodies: external STL/OBJ mesh if available, else procedural
-    // body metadata from the library footprint, else pad-extent box fallback.
+    // Component bodies: external STL/OBJ/STEP mesh if available (mesh parsed once per
+    // unique model file), else procedural body metadata from the library footprint,
+    // else pad-extent box fallback.
+    let mut mesh_cache: BTreeMap<PathBuf, Option<Vec<[Vec3; 3]>>> = BTreeMap::new();
     for fp in &board.footprints {
         if fp.board_only {
             continue;
         }
         if let Some(model) = &fp.model {
             if let Some(path) = resolve_model_path(model, base_dir, library, &fp.part_id) {
-                if let Ok(tris) = load_mesh_triangles(&path) {
+                let loaded = mesh_cache
+                    .entry(path.clone())
+                    .or_insert_with(|| load_mesh_triangles(&path).ok())
+                    .clone();
+                if let Some(tris) = loaded {
                     let scale = fp.model_scale.unwrap_or(1.0) as f32;
-                    scene.add_mesh(&tris, fp.x as f32, fp.y as f32, fp.rotation as f32, scale, [140, 150, 164]);
+                    let color = component_model_color(fp, library);
+                    scene.add_mesh(&tris, fp.x as f32, fp.y as f32, fp.rotation as f32, scale, color);
                     continue;
                 }
             }

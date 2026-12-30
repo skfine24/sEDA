@@ -1768,6 +1768,50 @@ fn handle_client(mut stream: TcpStream, project_dir: &Path) {
     } else if method == "GET" && path_only == "/api/library" {
         let res = handle_library_query(project_dir, &path);
         respond(&mut stream, 200, "application/json; charset=utf-8", res.to_string().as_bytes());
+    } else if method == "GET" && path_only == "/api/render3d" {
+        let qs = path.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let width = query_param(qs, "w")
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(1600)
+            .clamp(320, 2048);
+        let height = query_param(qs, "h")
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(1200)
+            .clamp(240, 2048);
+        let engine = query_param(qs, "engine").unwrap_or_else(|| "auto".into());
+        let result = (|| -> Result<Vec<u8>, String> {
+            let ctx = load_project(project_dir)?;
+            let lib = load_library(&ctx)?;
+            let (bytes, _used) = crate::render3d::render_board_image(
+                &ctx.project,
+                &lib,
+                ctx.dir.as_path(),
+                width,
+                height,
+                &engine,
+            )?;
+            Ok(bytes)
+        })();
+        match result {
+            Ok(bytes) => respond(&mut stream, 200, "image/png", &bytes),
+            Err(e) => {
+                let text = json!({"ok": false, "error": e}).to_string();
+                respond(&mut stream, 500, "application/json; charset=utf-8", text.as_bytes());
+            }
+        }
+    } else if method == "GET" && path_only == "/api/blockdiagram" {
+        let res = (|| -> Result<Value, String> {
+            let ctx = load_project(project_dir)?;
+            let lib = load_library(&ctx)?;
+            let mut v = seda_schematic::blocks::block_diagram(&ctx.project, &lib);
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("project".into(), json!(ctx.project.name));
+                obj.insert("revision".into(), json!(ctx.project.revision));
+            }
+            Ok(v)
+        })()
+        .unwrap_or_else(|e| json!({"ok": false, "error": e}));
+        respond(&mut stream, 200, "application/json; charset=utf-8", res.to_string().as_bytes());
     } else if method == "POST" && path_only == "/api/cli" {
         let loopback = stream.peer_addr().map(|a| a.ip().is_loopback()).unwrap_or(false);
         if !loopback {
@@ -1979,6 +2023,25 @@ mod routing_serve_tests {
         assert!(EDITOR_HTML.contains("checkUpdateQuiet"));
         assert!(EDITOR_HTML.contains("update-release-sel"));
         assert!(EDITOR_HTML.contains("sb-update"));
+    }
+
+    #[test]
+    fn editor_html_has_3d_preview_and_block_diagram_ui() {
+        for needle in [
+            "open3dDialog",
+            "refresh3dPreview",
+            "/api/render3d",
+            "btn-3d",
+            "tab-blocks",
+            "block-view",
+            "block-svg",
+            "loadBlockDiagram",
+            "renderBlockDiagram",
+            "applyBlockDiagram",
+            "/api/blockdiagram",
+        ] {
+            assert!(EDITOR_HTML.contains(needle), "editor missing {needle}");
+        }
     }
 
     #[test]
