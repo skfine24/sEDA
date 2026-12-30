@@ -1359,6 +1359,43 @@ fn cmd_apply_actions(
 // Doctor / info / new
 // ---------------------------------------------------------------------------
 
+/// JSON report of footprint 3D model coverage, shared by `board model-check` and
+/// the Web UI `/api/modelcheck` endpoint.
+pub(crate) fn model_check_report(
+    project: &Project,
+    library: &Library,
+    base_dir: &Path,
+) -> Value {
+    let items = seda_export::model_inventory(project, library, Some(base_dir));
+    let count = |status: &str| items.iter().filter(|i| i.status == status).count();
+    let resolved = count("resolved");
+    let missing_file = count("missing_file");
+    let no_model = count("no_model");
+    let board_only = count("board_only");
+    let problems: Vec<Value> = items
+        .iter()
+        .filter(|i| i.status == "missing_file" || i.status == "no_model")
+        .map(|i| {
+            json!({
+                "reference": i.reference,
+                "package": i.package,
+                "model": i.model,
+                "status": i.status,
+            })
+        })
+        .collect();
+    let ok = missing_file == 0 && no_model == 0;
+    json!({
+        "ok": ok,
+        "total": items.len(),
+        "resolved": resolved,
+        "missing_file": missing_file,
+        "no_model": no_model,
+        "board_only": board_only,
+        "problems": problems,
+    })
+}
+
 pub(crate) fn find_spcb(override_path: Option<&Path>) -> Option<PathBuf> {
     if let Some(p) = override_path {
         if p.is_file() {
@@ -2503,34 +2540,9 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             return Ok(0);
         }
         BoardCmd::ModelCheck => {
-            let items = seda_export::model_inventory(&ctx.project, &library, Some(ctx.dir.as_path()));
-            let count = |status: &str| items.iter().filter(|i| i.status == status).count();
-            let resolved = count("resolved");
-            let missing_file = count("missing_file");
-            let no_model = count("no_model");
-            let board_only = count("board_only");
-            let problems: Vec<Value> = items
-                .iter()
-                .filter(|i| i.status == "missing_file" || i.status == "no_model")
-                .map(|i| {
-                    json!({
-                        "reference": i.reference,
-                        "package": i.package,
-                        "model": i.model,
-                        "status": i.status,
-                    })
-                })
-                .collect();
-            let ok = missing_file == 0 && no_model == 0;
-            print_json(&json!({
-                "ok": ok,
-                "total": items.len(),
-                "resolved": resolved,
-                "missing_file": missing_file,
-                "no_model": no_model,
-                "board_only": board_only,
-                "problems": problems,
-            }))?;
+            let report = model_check_report(&ctx.project, &library, ctx.dir.as_path());
+            let ok = report.get("ok").and_then(Value::as_bool).unwrap_or(false);
+            print_json(&report)?;
             return Ok(if ok { 0 } else { 2 });
         }
         BoardCmd::Image {

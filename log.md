@@ -3413,3 +3413,55 @@
     `spcb.exe` (0.1.81) sha256 `3b88f04f952ec145f6cfd177ac1c46b5302e9fdb4a2c0a70d2c61ff6eee993bb`;
     `opencode-bridge.exe` (0.1.81) sha256
     `abd14c0de3ad13ac76f01b7253ed7de8d66bea4d97b9ee18d955b5d1fdfc489e`.
+
+## 2026-12-30 - Build 82 / v0.1.82 - 3D model coverage API/UI and Save view PNG
+
+- **Summary:**
+  - Shared `model_check_report()` helper in `seda-cli` (used by CLI `board
+    model-check` and new `GET /api/modelcheck`); endpoint returns the same
+    `ok/total/resolved/missing_file/no_model/board_only/problems` JSON plus
+    `project` and `revision`.
+  - 3D Preview dialog shows a model coverage line fetched from `/api/modelcheck`
+    (e.g. P3 1.0.4: `?? 129/139 ? ?? ??: F1, JP1, U5, J1, J2, SW3`), with a
+    hover title listing reference, package and status (`missing_file`/`no_model`)
+    for each fallback footprint; hidden when empty/error.
+  - Interactive WebGL toolbar gains **Save view PNG** (`viewer3dPngDataUrl()`,
+    `viewer3dSavePng()`): redraws the current camera and exports the preserved
+    WebGL canvas as `board_3d_view.png` (download link created and clicked).
+  - New UI strings localized ko/es: `Models {resolved}/{total}`,
+    `Fallback bodies: {refs}`, `Save view PNG` (714 keys).
+- **Files Changed:** `crates/seda-cli/src/lib.rs`, `crates/seda-cli/src/serve.rs`,
+  `crates/seda-cli/tests/cli_flow.rs`,
+  `crates/seda-cli/assets/editor.html`,
+  `crates/seda-cli/assets/i18n.json`, `scripts/i18n_table.py`,
+  `Cargo.toml`, `Cargo.lock`, `sPCB-Routing/Cargo.toml`,
+  `sPCB-Routing/Cargo.lock`, `opencode-bridge/Cargo.toml`,
+  `opencode-bridge/Cargo.lock`, `opencode-bridge/README.md`,
+  `opencode-bridge/src/main.rs`, `scripts/seda.iss`, `README.md`,
+  `docs/REFERENCE.md`, `log.md`.
+- **Reason:** continue feature improvements: surface model coverage status in
+  the 3D UI instead of CLI-only, and let users capture the current interactive
+  camera view as PNG.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 174 tests pass (32 suites); cli_flow
+    `schematic_blocks_cli_render_and_serve` extended to verify `/api/modelcheck`
+    count partition; serve static UI markers include `loadModelCheck`,
+    `/api/modelcheck`, `viewer3dSavePng`, `viewer3dPngDataUrl`,
+    `preview3d-models`.
+  - `check_i18n.py`: OK (ko/es 714 keys, 33 rules, static uncovered 0,
+    node --check ok).
+  - Release 0.1.82 in-app browser on P3 1.0.4: model line shows
+    `?? 129/139 ? ?? ??: F1, JP1, U5, J1, J2, SW3`, hover title contains
+    each footprint status; `/api/modelcheck` returns total 139 = 129 resolved +
+    2 missing_file + 4 no_model + 4 board_only, 6 problems; `viewer3dPngDataUrl()`
+    returns a 426,802-char `data:image/png;base64,...` capture of the current
+    view; Save view PNG button present.
+  - Release 0.1.82 built: `dist/seda-0.1.82-win64.zip` 10,483,843 bytes sha256
+    `25d13d199583f854c594e927b49fc0cb5cf660977208099fbb78ad7124023092`;
+    `dist/seda-0.1.82-setup.exe` 9,064,288 bytes sha256
+    `e32be4e33e322b5ce400fd2b97c1e55f034a2447572af249bc98b423e0ccaf00`;
+    `seda.exe` sha256 `ef292a95624bbe0e6033659504dc909f1268c4983505b6d1025676e4d00b37b3`;
+    `seda-gui.exe` sha256 `3879504ba7bed769206ee72a0cb00ec2c2a134391c69ea833e20429e3517bcc3`;
+    `spcb.exe` (0.1.82) sha256 `4ade41d0093070780de78c3d15b14648c5895247895dddbe9fa95b924c176b07`;
+    `opencode-bridge.exe` (0.1.82) sha256
+    `aa6181228a749fedac39acbdcbaff1844b6e4d1d1f1944ae7a7f4cb3edec1f7f`.

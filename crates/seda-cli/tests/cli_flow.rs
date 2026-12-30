@@ -3613,6 +3613,18 @@ fn schematic_blocks_cli_render_and_serve() {
     let tri_count = u32::from_le_bytes(mesh[8..12].try_into().unwrap()) as usize;
     assert!(tri_count > 0);
     assert_eq!(mesh.len(), 12 + tri_count * 3 * 16);
+    // Model coverage API: totals must partition all board footprints.
+    let (st4, mc_body) = http_request(port, "GET", "/api/modelcheck", None);
+    assert_eq!(st4, 200);
+    let mc: Value = serde_json::from_str(&mc_body).unwrap();
+    let total = mc["total"].as_u64().unwrap();
+    assert!(total > 0, "{mc_body}");
+    let sum = ["resolved", "missing_file", "no_model", "board_only"]
+        .iter()
+        .map(|k| mc[*k].as_u64().unwrap())
+        .sum::<u64>();
+    assert_eq!(sum, total, "{mc_body}");
+    assert!(mc["problems"].is_array(), "{mc_body}");
     let _ = child.kill();
     let _ = child.wait();
     let _ = std::fs::remove_dir_all(&dir);

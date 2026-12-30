@@ -3,7 +3,7 @@
   <h1>sEDA</h1>
   <p><strong>AI-first electronic design automation — schematic, BOM, PCB, routing, firmware logic and manufacturing outputs in one self-contained Rust toolkit.</strong></p>
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-0.1.81-4c9aff">
+    <img alt="Version" src="https://img.shields.io/badge/version-0.1.82-4c9aff">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-3fb950">
     <img alt="Rust" src="https://img.shields.io/badge/Rust-2021-black?logo=rust">
     <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0078d4">
@@ -61,7 +61,7 @@ import.
 
 ### Windows release (recommended)
 
-**Installer (recommended)** — run `seda-0.1.81-setup.exe`:
+**Installer (recommended)** — run `seda-0.1.82-setup.exe`:
 
 - Default install folder: `C:\Program Files\SYUBEA\sEDA` (all users; Windows asks for
   administrator approval). Non-administrator accounts can choose *Install for me only*
@@ -72,7 +72,7 @@ import.
 - Wizard languages: English, 한국어, Español. Uninstall from Settings → Apps → sEDA.
 - The installer is not code-signed, so Windows SmartScreen may ask for confirmation.
 
-**Portable zip** — download / unpack `seda-0.1.81-win64.zip`:
+**Portable zip** — download / unpack `seda-0.1.82-win64.zip`:
 
 1. Double-click **`seda-gui.exe`** — a native window opens the project in the current folder,
    or creates a demo project at `%SEDA_HOME%\demo` (default `%USERPROFILE%\sEDA\demo`).
@@ -196,7 +196,9 @@ routing/invalid firmware), `1` usage or runtime error.
   mode (left-drag orbit, Shift/right/middle-drag pan, wheel zoom, double-click fit,
   Iso/Top/Bottom/Front/Back/Fit presets, auto-rotate, `/api/model3d`) plus Image preview
   (engine selector, refresh, PNG download, `/api/render3d`; dragging the image also rotates
-  the view by switching to Interactive 3D).
+  the view by switching to Interactive 3D). The dialog reports 3D model coverage from
+  `/api/modelcheck` (resolved/total plus fallback footprint references with details on hover)
+  and the WebGL toolbar has **Save view PNG** to export the current interactive camera view.
   `seda board model-check` reports missing/no-model footprints. KiCad `.kicad_pcb` export
   writes footprint `(model (offset)(scale)(rotate))` blocks.
 - Native DRC: outline, footprint fit, schematic parity, courtyard overlap, track width, via
@@ -346,7 +348,7 @@ repository is versioned separately.
 
 - Single-sheet schematic; KiCad schematic import is a flat single-sheet subset.
 - Native DRC is cross-checked against KiCad; KiCad remains the authority for sign-off.
-- Routing uses the bundled sEDA-only `spcb.exe` (source subproject `sPCB-Routing/`, embedded version 0.1.81; placed next to `seda.exe` in the release package).
+- Routing uses the bundled sEDA-only `spcb.exe` (source subproject `sPCB-Routing/`, embedded version 0.1.82; placed next to `seda.exe` in the release package).
 - Optional OpenCode integration uses the bundled `opencode-bridge.exe` (subproject `opencode-bridge/`, OpenAI-compatible localhost endpoint) plus the `seda-cli` OpenCode skill; OpenCode itself is installed separately.
 - Firmware behaviors are a small reactive rule language (level/edge conditions,
   constant/toggle actions) for logic design, validation and simulation — not a full RTOS or

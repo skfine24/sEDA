@@ -721,7 +721,10 @@
     "{n} triangles": "삼각형 {n}개",
     "Interactive 3D ready": "인터랙티브 3D 준비됨",
     "Drag image to rotate view": "이미지를 드래그하여 시야 회전",
-    "Drag: rotate · Wheel: zoom · Shift/right-drag: pan": "드래그: 회전 · 휠: 확대/축소 · Shift/우클릭: 이동"
+    "Drag: rotate · Wheel: zoom · Shift/right-drag: pan": "드래그: 회전 · 휠: 확대/축소 · Shift/우클릭: 이동",
+    "Models {resolved}/{total}": "모델 {resolved}/{total}",
+    "Fallback bodies: {refs}": "대체 본체: {refs}",
+    "Save view PNG": "현재 뷰 PNG 저장"
   },
   "es": {
     "no project": "sin proyecto",
@@ -1434,7 +1437,10 @@
     "{n} triangles": "{n} triángulos",
     "Interactive 3D ready": "3D interactivo listo",
     "Drag image to rotate view": "Arrastra la imagen para girar la vista",
-    "Drag: rotate · Wheel: zoom · Shift/right-drag: pan": "Arrastrar: girar · Rueda: zoom · Shift/botón derecho: desplazar"
+    "Drag: rotate · Wheel: zoom · Shift/right-drag: pan": "Arrastrar: girar · Rueda: zoom · Shift/botón derecho: desplazar",
+    "Models {resolved}/{total}": "Modelos {resolved}/{total}",
+    "Fallback bodies: {refs}": "Cuerpos de respaldo: {refs}",
+    "Save view PNG": "Guardar vista PNG"
   },
   "rules": {
     "ko": [

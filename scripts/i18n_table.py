@@ -781,6 +781,10 @@ ROWS = [
     # ---------------- 3D viewer mouse controls ----------------
     ("Drag image to rotate view", "이미지를 드래그하여 시야 회전", "Arrastra la imagen para girar la vista"),
     ("Drag: rotate · Wheel: zoom · Shift/right-drag: pan", "드래그: 회전 · 휠: 확대/축소 · Shift/우클릭: 이동", "Arrastrar: girar · Rueda: zoom · Shift/botón derecho: desplazar"),
+    # ---------------- model coverage + view export ----------------
+    ("Models {resolved}/{total}", "모델 {resolved}/{total}", "Modelos {resolved}/{total}"),
+    ("Fallback bodies: {refs}", "대체 본체: {refs}", "Cuerpos de respaldo: {refs}"),
+    ("Save view PNG", "현재 뷰 PNG 저장", "Guardar vista PNG"),
 ]
 
 RULES = [

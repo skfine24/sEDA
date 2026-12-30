@@ -1816,6 +1816,19 @@ fn handle_client(mut stream: TcpStream, project_dir: &Path) {
                 respond(&mut stream, 500, "application/json; charset=utf-8", text.as_bytes());
             }
         }
+    } else if method == "GET" && path_only == "/api/modelcheck" {
+        let res = (|| -> Result<Value, String> {
+            let ctx = load_project(project_dir)?;
+            let lib = load_library(&ctx)?;
+            let mut v = crate::model_check_report(&ctx.project, &lib, ctx.dir.as_path());
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("project".into(), json!(ctx.project.name));
+                obj.insert("revision".into(), json!(ctx.project.revision));
+            }
+            Ok(v)
+        })()
+        .unwrap_or_else(|e| json!({"ok": false, "error": e}));
+        respond(&mut stream, 200, "application/json; charset=utf-8", res.to_string().as_bytes());
     } else if method == "GET" && path_only == "/api/blockdiagram" {
         let res = (|| -> Result<Value, String> {
             let ctx = load_project(project_dir)?;
@@ -2056,6 +2069,11 @@ mod routing_serve_tests {
             "bindImage3dDrag",
             "viewer3d-hint",
             "preview3d-drag-hint",
+            "viewer3dSavePng",
+            "viewer3dPngDataUrl",
+            "loadModelCheck",
+            "/api/modelcheck",
+            "preview3d-models",
             "btn-3d",
             "tab-blocks",
             "block-view",
