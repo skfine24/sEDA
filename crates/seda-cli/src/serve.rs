@@ -2227,6 +2227,8 @@ mod routing_serve_tests {
             "preview3d-drag-hint",
             "viewer3dSavePng",
             "viewer3dPngDataUrl",
+            "viewer3dBuildGrid",
+            "viewer3d-grid",
             "loadModelCheck",
             "/api/modelcheck",
             "preview3d-models",

@@ -3714,3 +3714,50 @@
     `opencode-bridge.exe` (0.1.87) sha256
     `f4af82ba4d7270be06b6206330a03b56614c126563417f904d527259a54b52ed`.
   - GitHub push intentionally skipped per user instruction; local commit only.
+
+## 2026-12-31 - Build 88 / v0.1.88 - 3D viewer floor grid and AI set_model action
+
+- **Summary:**
+  - Interactive WebGL viewer adds a subtle floor grid for orientation: after a mesh
+    loads, `viewer3dBuildGrid(v, minz)` builds an 11x11 line grid (44 vertices)
+    on the floor plane `minz - max(0.6, radius*0.06)` centered on the mesh
+    bounds; `viewer3dDraw()` draws it (GL_LINES) before mesh triangles with depth
+    testing, hidden when the camera is at/below the board center or floor edge.
+    Toolbar adds a **Grid** checkbox (`#viewer3d-grid`, default on,
+    `onchange=viewer3dDraw()`); existing `Grid` translation reused.
+  - `apply_actions` / MCP `seda_apply_actions` now accepts `type: "set_model"`
+    (`reference`, `model`, `offset`/`rotation`/`scale` as `[x,y,z]` or
+    `"x,y,z"`, `clear`) with the same validation as CLI/Web/MCP direct tools;
+    updates `seda_apply_actions` tool description list.
+- **Files Changed:** `crates/seda-cli/assets/editor.html`,
+  `crates/seda-cli/src/actions.rs`, `crates/seda-cli/src/mcp.rs`,
+  `crates/seda-cli/src/serve.rs`, `Cargo.toml`, `Cargo.lock`,
+  `sPCB-Routing/Cargo.toml`, `sPCB-Routing/Cargo.lock`,
+  `opencode-bridge/Cargo.toml`, `opencode-bridge/Cargo.lock`,
+  `opencode-bridge/README.md`, `opencode-bridge/src/main.rs`,
+  `scripts/seda.iss`, `README.md`, `docs/REFERENCE.md`, `log.md`.
+- **Reason:** continue UI/AI improvements: add spatial orientation to the
+  interactive 3D viewer and let AI edit proposals assign models via the shared
+  action pipeline.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 176 tests pass (32 suites; new
+    `actions::tests::set_model_action_validates_and_applies` verifies set_model
+    model/offset/rotation/scale, negative-scale and clear-conflict rejection, and
+    clear resets; serve static markers include `viewer3dBuildGrid`,
+    `viewer3d-grid`).
+  - `check_i18n.py`: OK (ko/es 731 keys, 33 rules, static uncovered 0,
+    node --check ok).
+  - In-app browser on a P3 1.0.4 copy: Grid checkbox present/default checked,
+    `viewer3d.gridCount = 44`, floorZ -8.894; toggling Grid off/on produces
+    different captured PNG data (426,142 vs 490,162 chars); screenshot shows the
+    subtle floor grid around the board without covering it.
+  - Release 0.1.88 built: `dist/seda-0.1.88-win64.zip` 10,530,306 bytes sha256
+    `645b25851c56c021c5a351b1fadebf98ae383a5dae0872992dd847fbdfb17d91`;
+    `dist/seda-0.1.88-setup.exe` 9,094,292 bytes sha256
+    `b07c6ce1ba7b7b86f7644fe65d7ee5a26f952ca0fe7b6c5859c5b9267dc89eae`;
+    `seda.exe` sha256 `03c09b94cd4f02044301e15182d0d7f940dcc4269f80316eb9bcb8e70f286937`;
+    `seda-gui.exe` sha256 `68a3678a70c7eeb3cae6ff9f6a0e73800e8b194d6a3786b8a5dbfcbcea51771f`;
+    `spcb.exe` (0.1.88) sha256 `08e1cc089ec0c49db46de54dbf8c4c1920657711c8d5d7c992dcf0583e540f5b`;
+    `opencode-bridge.exe` (0.1.88) sha256
+    `b3f77b17ee55f59994d2428d1b9c0b71d71119444c94d045f1d139b276ee1570`.
+  - GitHub push intentionally skipped per user instruction; local commit only.

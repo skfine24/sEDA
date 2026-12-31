@@ -7,7 +7,8 @@
 use serde_json::{json, Value};
 use seda_cad::{
     add_board_footprint, add_track, add_via, add_zone, move_footprint, remove_footprint,
-    remove_track, remove_via, set_copper_layers, set_footprint_fields, set_outline_rect,
+    remove_track, remove_via, set_copper_layers, set_footprint_fields, set_footprint_model,
+    set_outline_rect,
 };
 use seda_core::{Point2, Project, Side};
 use seda_library::Library;
@@ -38,6 +39,35 @@ fn opt_bool(action: &Value, key: &str) -> Result<Option<bool>, String> {
             .as_bool()
             .map(Some)
             .ok_or_else(|| format!("'{key}' must be a boolean")),
+    }
+}
+
+fn opt_vec3(action: &Value, key: &str) -> Result<Option<[f64; 3]>, String> {
+    match action.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Array(a)) if a.len() == 3 => {
+            let mut out = [0.0f64; 3];
+            for (i, v) in a.iter().enumerate() {
+                let n = v.as_f64().ok_or_else(|| format!("'{key}' must contain numbers"))?;
+                if !n.is_finite() {
+                    return Err(format!("'{key}' must be finite"));
+                }
+                out[i] = n;
+            }
+            Ok(Some(out))
+        }
+        Some(Value::String(text)) => {
+            let vals: Vec<f64> = text
+                .split(',')
+                .map(|s| s.trim().parse::<f64>())
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|_| format!("'{key}' must be three comma-separated numbers"))?;
+            if vals.len() != 3 || vals.iter().any(|v| !v.is_finite()) {
+                return Err(format!("'{key}' must be three finite numbers (x,y,z)"));
+            }
+            Ok(Some([vals[0], vals[1], vals[2]]))
+        }
+        Some(_) => Err(format!("'{key}' must be an array [x,y,z] or 'x,y,z'")),
     }
 }
 
@@ -111,6 +141,37 @@ pub fn apply_edit_action(
                 set_footprint_fields(project, reference, value, mpn)?;
             }
             Ok(json!({"ok": true, "type": typ, "reference": reference}))
+        }
+        "set_model" => {
+            let reference = opt_str(action, "reference").ok_or("missing reference")?;
+            let clear = opt_bool(action, "clear")?.unwrap_or(false);
+            let model = opt_str(action, "model");
+            let offset = opt_vec3(action, "offset")?;
+            let rotation = opt_vec3(action, "rotation")?;
+            let scale = opt_vec3(action, "scale")?;
+            if clear && (model.is_some() || offset.is_some() || rotation.is_some() || scale.is_some()) {
+                return Err("clear cannot be combined with model/offset/rotation/scale".into());
+            }
+            if !clear && model.is_none() && offset.is_none() && rotation.is_none() && scale.is_none() {
+                return Err("set_model requires model, offset, rotation, scale or clear".into());
+            }
+            set_footprint_model(project, reference, model, offset, rotation, scale, clear)?;
+            let fp = project
+                .board
+                .footprints
+                .iter()
+                .find(|f| f.reference == reference)
+                .ok_or("reference not found")?;
+            let scale_out = fp
+                .model_scale_xyz
+                .map(|s| vec![s[0], s[1], s[2]])
+                .or_else(|| fp.model_scale.map(|s| vec![s, s, s]))
+                .unwrap_or_else(|| vec![1.0, 1.0, 1.0]);
+            Ok(json!({
+                "ok": true, "type": typ, "reference": reference,
+                "model": fp.model, "offset": fp.model_offset,
+                "rotation": fp.model_rotation, "scale": scale_out,
+            }))
         }
         "add_footprint" => {
             let part = opt_str(action, "part")
@@ -474,5 +535,55 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("action[0]") && err.contains("unknown library part"), "{err}");
+    }
+
+    #[test]
+    fn set_model_action_validates_and_applies() {
+        let lib = Library::builtin();
+        let mut project = Project::new("modelact");
+        apply_edit_action(
+            &mut project,
+            &lib,
+            &json!({"type": "add_footprint", "part": "MountingHole_3.2mm", "reference": "H1", "x": 10, "y": 10}),
+        )
+        .unwrap();
+        let res = apply_edit_action(
+            &mut project,
+            &lib,
+            &json!({"type": "set_model", "reference": "H1", "model": "libs/3dmodels/h.step",
+                    "offset": [0.1, -0.2, 0.3], "rotation": "0,0,90", "scale": [2, 1, 1]}),
+        )
+        .unwrap();
+        assert_eq!(res["model"], "libs/3dmodels/h.step", "{res}");
+        assert_eq!(res["offset"], json!([0.1, -0.2, 0.3]), "{res}");
+        assert_eq!(res["rotation"], json!([0.0, 0.0, 90.0]), "{res}");
+        assert_eq!(res["scale"], json!([2.0, 1.0, 1.0]), "{res}");
+        let fp = project.board.footprints.iter().find(|f| f.reference == "H1").unwrap();
+        assert_eq!(fp.model_scale, None);
+        assert_eq!(fp.model_scale_xyz, Some([2.0, 1.0, 1.0]));
+        let err = apply_edit_action(
+            &mut project,
+            &lib,
+            &json!({"type": "set_model", "reference": "H1", "scale": [-1, 1, 1]}),
+        )
+        .unwrap_err();
+        assert!(err.contains("positive"), "{err}");
+        let err = apply_edit_action(
+            &mut project,
+            &lib,
+            &json!({"type": "set_model", "reference": "H1", "clear": true, "offset": [1, 2, 3]}),
+        )
+        .unwrap_err();
+        assert!(err.contains("clear"), "{err}");
+        let res = apply_edit_action(
+            &mut project,
+            &lib,
+            &json!({"type": "set_model", "reference": "H1", "clear": true}),
+        )
+        .unwrap();
+        assert!(res["model"].is_null(), "{res}");
+        assert_eq!(res["offset"], json!([0.0, 0.0, 0.0]), "{res}");
+        assert_eq!(res["rotation"], json!([0.0, 0.0, 0.0]), "{res}");
+        assert_eq!(res["scale"], json!([1.0, 1.0, 1.0]), "{res}");
     }
 }

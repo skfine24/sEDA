@@ -4501,6 +4501,7 @@ function open3dDialog() {
     + '<button class="btn mini" onclick="viewer3dFit()">' + escapeHtmlText(tr('Fit')) + '</button>'
     + '<button class="btn mini" onclick="viewer3dSavePng()"><svg class="ico ico-sm"><use href="#i-download"/></svg>' + escapeHtmlText(tr('Save view PNG')) + '</button>'
     + '<label class="block-check"><input type="checkbox" id="viewer3d-autorotate" onchange="viewer3dAutoToggle()">' + escapeHtmlText(tr('Auto-rotate')) + '</label>'
+    + '<label class="block-check"><input type="checkbox" id="viewer3d-grid" checked onchange="viewer3dDraw()">' + escapeHtmlText(tr('Grid')) + '</label>'
     + '<span id="viewer3d-hint" class="statusline">' + escapeHtmlText(tr('Drag: rotate · Wheel: zoom · Shift/right-drag: pan')) + '</span>'
     + '<span id="viewer3d-stats" class="statusline grow"></span>'
     + '</div>'
@@ -4719,6 +4720,7 @@ function initViewer3d() {
   }
   viewer3d = {
     canvas, gl, prog, buf: gl.createBuffer(), count: 0,
+    gridBuf: gl.createBuffer(), gridCount: 0, floorZ: 0,
     aPos: gl.getAttribLocation(prog, 'aPos'), aCol: gl.getAttribLocation(prog, 'aCol'),
     uMvp: gl.getUniformLocation(prog, 'uMvp'),
     yaw: -2.19, pitch: 0.72, dist: 100, center: [0, 0, 0], radius: 50, meshKey: null,
@@ -4895,12 +4897,52 @@ function viewer3dDraw() {
   const view = m4LookAt(eye, v.center, [0, 0, 1]);
   const proj = m4Perspective(Math.PI / 5, w / Math.max(1, h), Math.max(0.1, v.dist - v.radius * 2.5), v.dist + v.radius * 3.5);
   gl.uniformMatrix4fv(v.uMvp, false, m4Mul(proj, view));
+  const showGrid = $('viewer3d-grid') ? $('viewer3d-grid').checked : true;
+  if (showGrid && v.gridCount && eye[2] >= v.center[2] - 1e-3 && eye[2] > v.floorZ + 0.01) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, v.gridBuf);
+    gl.enableVertexAttribArray(v.aPos);
+    gl.vertexAttribPointer(v.aPos, 3, gl.FLOAT, false, 16, 0);
+    gl.enableVertexAttribArray(v.aCol);
+    gl.vertexAttribPointer(v.aCol, 4, gl.UNSIGNED_BYTE, true, 16, 12);
+    gl.drawArrays(gl.LINES, 0, v.gridCount);
+  }
   gl.bindBuffer(gl.ARRAY_BUFFER, v.buf);
   gl.enableVertexAttribArray(v.aPos);
   gl.vertexAttribPointer(v.aPos, 3, gl.FLOAT, false, 16, 0);
   gl.enableVertexAttribArray(v.aCol);
   gl.vertexAttribPointer(v.aCol, 4, gl.UNSIGNED_BYTE, true, 16, 12);
   gl.drawArrays(gl.TRIANGLES, 0, v.count);
+}
+function viewer3dBuildGrid(v, minz) {
+  const gl = v.gl;
+  const floorZ = minz - Math.max(0.6, v.radius * 0.06);
+  v.floorZ = floorZ;
+  const half = v.radius * 2.2;
+  const step = v.radius * 0.44;
+  const verts = 11 * 2 * 2;
+  const arr = new ArrayBuffer(verts * 16);
+  const dv = new DataView(arr);
+  let o = 0;
+  const put = (x, y, z) => {
+    dv.setFloat32(o, x, true);
+    dv.setFloat32(o + 4, y, true);
+    dv.setFloat32(o + 8, z, true);
+    dv.setUint8(o + 12, 202);
+    dv.setUint8(o + 13, 211);
+    dv.setUint8(o + 14, 224);
+    dv.setUint8(o + 15, 255);
+    o += 16;
+  };
+  for (let i = -5; i <= 5; i++) {
+    const off = i * step;
+    put(v.center[0] - half, v.center[1] + off, floorZ);
+    put(v.center[0] + half, v.center[1] + off, floorZ);
+    put(v.center[0] + off, v.center[1] - half, floorZ);
+    put(v.center[0] + off, v.center[1] + half, floorZ);
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, v.gridBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(arr), gl.STATIC_DRAW);
+  v.gridCount = verts;
 }
 async function load3dMesh() {
   const v = viewer3d; if (!v) return;
@@ -4943,6 +4985,7 @@ async function load3dMesh() {
     v.radius = Math.max(1, 0.5 * Math.sqrt(dx * dx + dy * dy + dz * dz));
     v.dist = v.radius * 2.4;
     v.meshKey = key;
+    viewer3dBuildGrid(v, minz);
     if (loading) loading.hidden = true;
     if (stats) stats.textContent = tr('{n} triangles', { n: triCount });
     if (status) { status.className = 'statusline grow ok'; status.textContent = tr('Interactive 3D ready'); }
