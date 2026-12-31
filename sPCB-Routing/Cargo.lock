@@ -578,7 +578,7 @@ dependencies = [
 
 [[package]]
 name = "spcb-cli"
-version = "0.1.84"
+version = "0.1.85"
 dependencies = [
  "clap",
  "rayon",
@@ -593,7 +593,7 @@ dependencies = [
 
 [[package]]
 name = "spcb-core"
-version = "0.1.84"
+version = "0.1.85"
 dependencies = [
  "parry3d",
  "serde",
@@ -602,7 +602,7 @@ dependencies = [
 
 [[package]]
 name = "spcb-kicad"
-version = "0.1.84"
+version = "0.1.85"
 dependencies = [
  "serde",
  "serde_json",
@@ -613,7 +613,7 @@ dependencies = [
 
 [[package]]
 name = "spcb-place"
-version = "0.1.84"
+version = "0.1.85"
 dependencies = [
  "serde",
  "spcb-core",
@@ -622,7 +622,7 @@ dependencies = [
 
 [[package]]
 name = "spcb-route"
-version = "0.1.84"
+version = "0.1.85"
 dependencies = [
  "rayon",
  "serde",
@@ -634,7 +634,7 @@ dependencies = [
 
 [[package]]
 name = "spcb-validate"
-version = "0.1.84"
+version = "0.1.85"
 dependencies = [
  "serde",
  "spcb-core",

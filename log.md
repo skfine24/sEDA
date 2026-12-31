@@ -3563,3 +3563,46 @@
     `42374cc852c6d347df20880b2167f918315c1a9b397471605b78a37d97bce247`.
   - GitHub push intentionally skipped per user instruction (push only when
     requested); local commit only.
+
+## 2026-12-31 - Build 85 / v0.1.85 - MCP parity for 3D model assignment, coverage and camera angles
+
+- **Summary:**
+  - New MCP tools:
+    - `seda_board_set_model` ? same validation/behavior as CLI `board set-model`
+      and Web `set_model` (model path, offset/rotation/scale as `[x,y,z]` arrays
+      or `"x,y,z"` strings, `clear`, positive/finite validation, auto-save).
+    - `seda_model_check` ? returns `model_check_report` JSON (total/resolved/
+      missing_file/no_model/board_only/problems).
+  - `seda_render` target `pcb_3d` now accepts `engine` (`native`/`kicad`/`auto`)
+    and native camera `yaw`/`pitch` in degrees (same defaults/clamping/validation
+    as CLI/API), using `render_board_image_view` and
+    `board_png_3d_with_base_view`.
+  - MCP tool count 63 -> 65. Docs cleaned: `board set-model`/`model-check`, image
+    `--engine/--yaw/--pitch`, and the stale native 3D paragraph now describes
+    bottom copper/silk, footprint references and fallback bodies.
+- **Files Changed:** `crates/seda-cli/src/mcp.rs`,
+  `crates/seda-cli/tests/cli_flow.rs`, `Cargo.toml`, `Cargo.lock`,
+  `sPCB-Routing/Cargo.toml`, `sPCB-Routing/Cargo.lock`,
+  `opencode-bridge/Cargo.toml`, `opencode-bridge/Cargo.lock`,
+  `opencode-bridge/README.md`, `opencode-bridge/src/main.rs`,
+  `scripts/seda.iss`, `README.md`, `docs/REFERENCE.md`, `log.md`.
+- **Reason:** continue AI-first feature parity: CLI/API gained 3D model
+  assignment, coverage report and camera angles in builds 82-84 but MCP tools
+  did not expose them yet.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 175 tests pass (32 suites). Extended
+    `mcp_stdio_lists_tools_and_returns_structured_result` (29 responses, 65
+    tools) to verify `seda_board_set_model` on H1 (model/offset/rotation/scale),
+    `seda_model_check` (total 1, missing_file 1, problem H1) and `seda_render`
+    `pcb_3d` with `engine=native, yaw=20, pitch=35` writes a valid PNG.
+  - Release 0.1.85 `--version` -> `seda 0.1.85`.
+  - Release 0.1.85 built: `dist/seda-0.1.85-win64.zip` 10,505,051 bytes sha256
+    `4b51f6e94927bb539408dedcf92e590b738f52dde5b0c17062717a19a3c199bd`;
+    `dist/seda-0.1.85-setup.exe` 9,086,482 bytes sha256
+    `cc2d847d40133cb7b3288adfb2044c032b7ec3aca63fe932af43c509889aa1ec`;
+    `seda.exe` sha256 `6f06de152b0691e41278bf6ba8fb7d11bf6078d88e36d0cb409dd959d83637a3`;
+    `seda-gui.exe` sha256 `019409c01a1fee19344131ec45c307e5dc129a6e3c10d225922b231e42d9c01a`;
+    `spcb.exe` (0.1.85) sha256 `1f9798638201e2748e836e517ff25fdc2163cec0b46764bd9302577f55ff6c97`;
+    `opencode-bridge.exe` (0.1.85) sha256
+    `aead48ec5316d60a872ee4de788cfa44ae166e12c678063519ef8e374384398c`.
+  - GitHub push intentionally skipped per user instruction; local commit only.

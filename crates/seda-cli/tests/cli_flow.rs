@@ -865,6 +865,10 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         json!({"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"name":"seda_render","arguments":{"project": project_s, "target": "step"}}}),
         json!({"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"seda_step_import","arguments":{"file": project.join("out").join("step.step").to_string_lossy().to_string(), "out": dir.join("mcp_mesh.stl").to_string_lossy().to_string()}}}),
         json!({"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"seda_render","arguments":{"project": project_s, "target": "step", "fuse_shapes": true, "copper": true, "silkscreen": true, "drill_holes": true, "timestamp": "2026-01-02T03:04:05", "out": dir.join("mcp_step_ts.step").to_string_lossy().to_string()}}}),
+        json!({"jsonrpc":"2.0","id":26,"method":"tools/call","params":{"name":"seda_board_add_footprint","arguments":{"project": project_s, "part": "MountingHole_3.2mm", "reference": "H1", "x": 50, "y": 30}}}),
+        json!({"jsonrpc":"2.0","id":27,"method":"tools/call","params":{"name":"seda_board_set_model","arguments":{"project": project_s, "reference": "H1", "model": "${KIPRJMOD}/libs/3dmodels/hole.step", "offset": [0.1, -0.2, 0.3], "rotation": "0,0,90", "scale": [2, 1, 1]}}}),
+        json!({"jsonrpc":"2.0","id":28,"method":"tools/call","params":{"name":"seda_model_check","arguments":{"project": project_s}}}),
+        json!({"jsonrpc":"2.0","id":29,"method":"tools/call","params":{"name":"seda_render","arguments":{"project": project_s, "target": "pcb_3d", "engine": "native", "yaw": 20, "pitch": 35, "width": 160, "height": 120, "out": dir.join("mcp_3d.png").to_string_lossy().to_string()}}}),
     ];
     for req in &requests {
         writeln!(stdin, "{req}").unwrap();
@@ -880,7 +884,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     }
     let status = child.wait().unwrap();
     assert!(status.success());
-    assert_eq!(responses.len(), 25, "notification must not get a response");
+    assert_eq!(responses.len(), 29, "notification must not get a response");
     assert_eq!(responses[0]["result"]["serverInfo"]["name"], "seda");
     let tools = responses[1]["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
@@ -894,6 +898,8 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
         "seda_board_add_zone",
         "seda_board_add_footprint",
         "seda_board_set",
+        "seda_board_set_model",
+        "seda_model_check",
         "seda_board_rules",
         "seda_board_netclass",
         "seda_board_waivers",
@@ -921,7 +927,7 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     ] {
         assert!(names.contains(&expected), "missing tool {expected}");
     }
-    assert_eq!(tools.len(), 63, "MCP tool count");
+    assert_eq!(tools.len(), 65, "MCP tool count");
     assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));
     assert_eq!(responses[2]["result"]["isError"], false);
     assert_eq!(responses[2]["result"]["structuredContent"]["ok"], true);
@@ -1042,6 +1048,25 @@ fn mcp_stdio_lists_tools_and_returns_structured_result() {
     let ts_path = responses[24]["result"]["structuredContent"]["output"]["out"].as_str().unwrap();
     let ts_text = std::fs::read_to_string(ts_path).unwrap();
     assert!(ts_text.contains("'2026-01-02T03:04:05'"));
+    // MCP model assignment + coverage + native 3D render with camera angles.
+    assert_eq!(responses[25]["result"]["isError"], false, "{:?}", responses[25]);
+    assert_eq!(responses[25]["result"]["structuredContent"]["output"]["reference"], "H1");
+    assert_eq!(responses[26]["result"]["isError"], false, "{:?}", responses[26]);
+    let set_model = &responses[26]["result"]["structuredContent"]["output"];
+    assert_eq!(set_model["model"], "${KIPRJMOD}/libs/3dmodels/hole.step", "{set_model}");
+    assert_eq!(set_model["offset"], json!([0.1, -0.2, 0.3]), "{set_model}");
+    assert_eq!(set_model["rotation"], json!([0.0, 0.0, 90.0]), "{set_model}");
+    assert_eq!(set_model["scale"], json!([2.0, 1.0, 1.0]), "{set_model}");
+    assert_eq!(responses[27]["result"]["isError"], false, "{:?}", responses[27]);
+    let mc = &responses[27]["result"]["structuredContent"]["output"];
+    assert_eq!(mc["total"], 1, "{mc}");
+    assert_eq!(mc["missing_file"], 1, "{mc}");
+    assert_eq!(mc["problems"][0]["reference"], "H1", "{mc}");
+    assert_eq!(responses[28]["result"]["isError"], false, "{:?}", responses[28]);
+    let mut png3d = std::fs::File::open(dir.join("mcp_3d.png")).unwrap();
+    let mut magic = [0u8; 8];
+    std::io::Read::read_exact(&mut png3d, &mut magic).unwrap();
+    assert_eq!(&magic, b"\x89PNG\r\n\x1a\n");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

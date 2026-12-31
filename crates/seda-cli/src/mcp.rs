@@ -16,12 +16,13 @@ use seda_bom::{bom_to_csv, bom_to_jlc_csv, build_bom, BomOptions};
 use seda_cad::{
     add_board_footprint, add_board_text, add_track, add_via, add_zone, board_stats, move_footprint,
     remove_footprint, render_board_svg, remove_track, remove_via, run_drc, set_copper_layers,
-    set_footprint_fields, set_outline_rect, sync_board,
+    set_footprint_fields, set_footprint_model, set_outline_rect, sync_board,
 };
 use seda_core::Project;
 use seda_export::{
-    board_png_2d, board_png_3d_with_base, board_step_with_options, bom_to_xlsx, load_step_mesh,
-    mesh_to_ascii_stl, mesh_to_obj, placement_pdf, pos_to_csv, schematic_pdf, StepOptions,
+    board_png_2d, board_png_3d_with_base_view, board_step_with_options, bom_to_xlsx,
+    load_step_mesh, mesh_to_ascii_stl, mesh_to_obj, placement_pdf, pos_to_csv, schematic_pdf,
+    StepOptions,
 };
 use seda_gerber::{export_gerber_with_options, GerberOptions};
 use seda_library::Library;
@@ -347,6 +348,24 @@ fn tools() -> Value {
             }), &["reference"])
         },
         {
+            "name": "seda_board_set_model",
+            "description": "Assign or clear a footprint's external 3D model path and local offset/rotation/scale (STEP/STL/OBJ; model paths may use ${KIPRJMOD}/${KICAD*_3DMODEL_DIR}). Validates finite transforms and positive scale; clear resets model and transforms.",
+            "inputSchema": schema(json!({
+                "project": project,
+                "reference": {"type": "string"},
+                "model": {"type": "string"},
+                "offset": {"description": "Footprint-local model offset [x,y,z] or \"x,y,z\" (mm)"},
+                "rotation": {"description": "Footprint-local model rotation [x,y,z] or \"x,y,z\" (degrees)"},
+                "scale": {"description": "Model scale [x,y,z] or \"x,y,z\" (positive)"},
+                "clear": {"type": "boolean"}
+            }), &["reference"])
+        },
+        {
+            "name": "seda_model_check",
+            "description": "Report 3D model coverage for board footprints: total/resolved/missing_file/no_model/board_only counts and a problems list (missing_file/no_model) with reference, package and model path.",
+            "inputSchema": schema(json!({"project": project}), &[])
+        },
+        {
             "name": "seda_board_remove_footprint",
             "description": "Remove a footprint from the board by reference. Locked footprints must be unlocked first; schematic symbols are kept (board sync can re-add the footprint).",
             "inputSchema": schema(json!({
@@ -439,6 +458,9 @@ fn tools() -> Value {
                 "out": {"type": "string"},
                 "width": {"type": "integer", "description": "PNG width for pcb_2d/pcb_3d (default 1200)"},
                 "height": {"type": "integer", "description": "PNG height for pcb_2d/pcb_3d (default 900)"},
+                "engine": {"type": "string", "enum": ["native", "kicad", "auto"], "description": "pcb_3d render engine (default native)"},
+                "yaw": {"type": "number", "description": "pcb_3d native camera yaw in degrees (default 35.52; implies native for auto)"},
+                "pitch": {"type": "number", "description": "pcb_3d native camera pitch in degrees (default 52.71, clamped +-83)"},
                 "format": {"type": "string", "enum": ["detailed", "jlc"], "description": "POS CSV format for pos_csv target (default detailed)"},
                 "smd_only": {"type": "boolean", "description": "POS CSV: only footprints with SMD pads"},
                 "board_only": {"type": "boolean", "description": "STEP: only the board substrate (skip components)"},
@@ -661,6 +683,34 @@ fn int_arg(args: &Value, key: &str) -> Option<i64> {
 }
 fn bool_arg(args: &Value, key: &str) -> Option<bool> {
     args.get(key).and_then(|v| v.as_bool())
+}
+fn vec3_arg(args: &Value, key: &str) -> Result<Option<[f64; 3]>, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Array(a)) if a.len() == 3 => {
+            let mut out = [0.0f64; 3];
+            for (i, v) in a.iter().enumerate() {
+                let n = v.as_f64().ok_or_else(|| format!("{key} must contain numbers"))?;
+                if !n.is_finite() {
+                    return Err(format!("{key} must be finite"));
+                }
+                out[i] = n;
+            }
+            Ok(Some(out))
+        }
+        Some(Value::String(text)) => {
+            let vals: Vec<f64> = text
+                .split(',')
+                .map(|s| s.trim().parse::<f64>())
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|_| format!("{key} must be three comma-separated numbers"))?;
+            if vals.len() != 3 || vals.iter().any(|v| !v.is_finite()) {
+                return Err(format!("{key} must be three finite numbers (x,y,z)"));
+            }
+            Ok(Some([vals[0], vals[1], vals[2]]))
+        }
+        Some(_) => Err(format!("{key} must be an array [x,y,z] or 'x,y,z'")),
+    }
 }
 fn project_path(args: &Value) -> PathBuf {
     PathBuf::from(str_arg(args, "project").unwrap_or_else(|| ".".into()))
@@ -1175,6 +1225,56 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
             set_footprint_fields(&mut ctx.project, &reference, value.as_deref(), mpn.as_deref())?;
             Ok(ok_result(finish(&mut ctx, json!({"ok": true, "reference": reference}), true)?))
         }
+        "seda_board_set_model" => {
+            let (mut ctx, _) = open(args)?;
+            let reference = str_arg(args, "reference").ok_or("missing reference")?;
+            let clear = bool_arg(args, "clear").unwrap_or(false);
+            let model = str_arg(args, "model");
+            let offset = vec3_arg(args, "offset")?;
+            let rotation = vec3_arg(args, "rotation")?;
+            let scale = vec3_arg(args, "scale")?;
+            if clear && (model.is_some() || offset.is_some() || rotation.is_some() || scale.is_some()) {
+                return Err("clear cannot be combined with model/offset/rotation/scale".into());
+            }
+            if !clear && model.is_none() && offset.is_none() && rotation.is_none() && scale.is_none() {
+                return Err("seda_board_set_model requires model, offset, rotation, scale or clear".into());
+            }
+            set_footprint_model(
+                &mut ctx.project,
+                &reference,
+                model.as_deref(),
+                offset,
+                rotation,
+                scale,
+                clear,
+            )?;
+            let fp = ctx
+                .project
+                .board
+                .footprints
+                .iter()
+                .find(|f| f.reference == reference)
+                .ok_or("reference not found")?;
+            let scale_out = fp
+                .model_scale_xyz
+                .map(|s| vec![s[0], s[1], s[2]])
+                .or_else(|| fp.model_scale.map(|s| vec![s, s, s]))
+                .unwrap_or_else(|| vec![1.0, 1.0, 1.0]);
+            let value = json!({
+                "ok": true,
+                "reference": reference,
+                "model": fp.model,
+                "offset": fp.model_offset,
+                "rotation": fp.model_rotation,
+                "scale": scale_out,
+            });
+            Ok(ok_result(finish(&mut ctx, value, true)?))
+        }
+        "seda_model_check" => {
+            let (ctx, lib) = open(args)?;
+            let report = crate::model_check_report(&ctx.project, &lib, ctx.dir.as_path());
+            Ok(ok_result(report))
+        }
         "seda_board_remove_footprint" => {
             let (mut ctx, _) = open(args)?;
             let reference = str_arg(args, "reference").ok_or("missing reference")?;
@@ -1306,13 +1406,57 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                     int_arg(args, "width").unwrap_or(1200) as u32,
                     int_arg(args, "height").unwrap_or(900) as u32,
                 )?,
-                "pcb_3d" => board_png_3d_with_base(
-                    &ctx.project,
-                    &lib,
-                    Some(ctx.dir.as_path()),
-                    int_arg(args, "width").unwrap_or(1200) as u32,
-                    int_arg(args, "height").unwrap_or(900) as u32,
-                )?,
+                "pcb_3d" => {
+                    let width = int_arg(args, "width").unwrap_or(1200) as u32;
+                    let height = int_arg(args, "height").unwrap_or(900) as u32;
+                    let engine = str_arg(args, "engine").unwrap_or_else(|| "native".into());
+                    let default_yaw = 0.62_f32.to_degrees();
+                    let default_pitch = 0.92_f32.to_degrees();
+                    let yaw_deg = num_arg(args, "yaw");
+                    let pitch_deg = num_arg(args, "pitch");
+                    for (name, val) in [("yaw", yaw_deg), ("pitch", pitch_deg)] {
+                        if let Some(v) = val {
+                            if !v.is_finite() {
+                                return Err(format!("invalid {name}: must be a finite angle in degrees"));
+                            }
+                        }
+                    }
+                    if yaw_deg.is_some() || pitch_deg.is_some() {
+                        let yaw = (yaw_deg.unwrap_or(default_yaw as f64) as f32).to_radians();
+                        let pitch = (pitch_deg.unwrap_or(default_pitch as f64) as f32).to_radians();
+                        let (bytes, _used) = crate::render3d::render_board_image_view(
+                            &ctx.project,
+                            &lib,
+                            ctx.dir.as_path(),
+                            width,
+                            height,
+                            &engine,
+                            Some((yaw, pitch)),
+                        )?;
+                        bytes
+                    } else if engine.eq_ignore_ascii_case("native") || engine.is_empty() {
+                        board_png_3d_with_base_view(
+                            &ctx.project,
+                            &lib,
+                            Some(ctx.dir.as_path()),
+                            width,
+                            height,
+                            0.62,
+                            0.92,
+                        )?
+                    } else {
+                        let (bytes, _used) = crate::render3d::render_board_image_view(
+                            &ctx.project,
+                            &lib,
+                            ctx.dir.as_path(),
+                            width,
+                            height,
+                            &engine,
+                            None,
+                        )?;
+                        bytes
+                    }
+                }
                 "schematic_pdf" => schematic_pdf(&ctx.project, &lib)?,
                 "placement_pdf" => placement_pdf(&ctx.project, &lib)?,
                 "pos_csv" => {

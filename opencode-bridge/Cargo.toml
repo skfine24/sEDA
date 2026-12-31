@@ -1,6 +1,6 @@
 [package]
 name = "opencode-bridge"
-version = "0.1.84"
+version = "0.1.85"
 edition = "2021"
 license = "MIT"
 description = "OpenAI-compatible bridge from sEDA to OpenCode"
