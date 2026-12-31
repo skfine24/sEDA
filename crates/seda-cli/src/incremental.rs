@@ -248,6 +248,36 @@ pub fn run_incremental_route(
     }))
 }
 
+/// Unrouted net names and reasons from an sPCB route plan JSON.
+pub fn read_plan_unrouted(plan_path: &Path) -> Result<Vec<(String, String)>, String> {
+    let text = seda_core::read_text_bom(plan_path)?;
+    let plan: Value = serde_json::from_str(&text)
+        .map_err(|e| format!("invalid sPCB route plan {}: {e}", plan_path.display()))?;
+    let mut out: Vec<(String, String)> = Vec::new();
+    if let Some(list) = plan.get("unrouted").and_then(|u| u.as_array()) {
+        for u in list {
+            let net = u
+                .get("net")
+                .and_then(|n| n.as_str())
+                .or_else(|| u.as_str())
+                .unwrap_or("")
+                .to_string();
+            if net.is_empty() {
+                continue;
+            }
+            let reason = u
+                .get("reason")
+                .and_then(|r| r.as_str())
+                .unwrap_or("")
+                .to_string();
+            if !out.iter().any(|(n, _)| n == &net) {
+                out.push((net, reason));
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Metrics parsed from an sPCB route plan JSON.
 #[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 pub struct PlanMetrics {
@@ -316,4 +346,26 @@ pub fn read_plan_metrics(plan_path: &Path) -> Result<PlanMetrics, String> {
 /// completion dominates, then via count, then copper length.
 pub fn routing_score(m: &PlanMetrics) -> f64 {
     m.unrouted as f64 * 1_000_000.0 + m.vias as f64 * 5.0 + m.length_mm
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_plan_unrouted_extracts_nets_and_reasons() {
+        let dir = std::env::temp_dir().join(format!("seda-unrouted-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("plan.route.json");
+        std::fs::write(
+            &p,
+            r#"{"tracks":[],"vias":[],"unrouted":[{"net":"A","reason":"congestion"},{"net":"B","reason":""},{"net":"A","reason":"dup"}]}"#,
+        )
+        .unwrap();
+        let list = read_plan_unrouted(&p).unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0], ("A".to_string(), "congestion".to_string()));
+        assert_eq!(list[1].0, "B");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

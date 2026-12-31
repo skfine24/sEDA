@@ -3938,3 +3938,51 @@
     `opencode-bridge.exe` (0.1.92) sha256
     `db8579e56c42724dc75ddd1bd66d186cb5672ea3243b32c8a168ae3cdf0b7a3d`.
   - GitHub push intentionally skipped per user instruction; local commit only.
+
+## 2026-12-31 - Build 93 / v0.1.93 - Routing dialog controls and unrouted-net reasons
+
+- **Summary:**
+  - Web Routing dialog now exposes previously CLI/MCP-only options:
+    `Include nets (optional)`, `Exclude nets (optional)`, `Net weights
+    (NET=weight)` (comma list -> `net_weights` array), `Neck-down width (mm)`,
+    `Placement candidates` (joint) and `Refine evaluations` (joint), forwarded
+    through `/api/command route` payload (`include_nets`, `exclude_nets`,
+    `net_weights`, `neck_down_width`, `place_candidates`, `refine`).
+  - New `incremental::read_plan_unrouted(plan_path)` parses sPCB route plan
+    `unrouted` entries into deduplicated `(net, reason)` pairs; normal and
+    incremental `seda route` summaries now include `unrouted_details`
+    (`[{net, reason}]`), and the Web route result dialog lists each unrouted net
+    with its reason (`.route-unrouted`) below the existing summary/unrouted line.
+  - Added 6 ko/en/es labels (746 keys / 33 rules) and unit test for the plan
+    parser.
+- **Files Changed:** `crates/seda-cli/src/incremental.rs`,
+  `crates/seda-cli/src/lib.rs`, `crates/seda-cli/assets/editor.html`,
+  `crates/seda-cli/assets/i18n.json`, `scripts/i18n_table.py`, `Cargo.toml`,
+  `Cargo.lock`, `sPCB-Routing/Cargo.toml`, `sPCB-Routing/Cargo.lock`,
+  `opencode-bridge/Cargo.toml`, `opencode-bridge/Cargo.lock`,
+  `opencode-bridge/README.md`, `opencode-bridge/src/main.rs`,
+  `scripts/seda.iss`, `README.md`, `docs/REFERENCE.md`, `log.md`.
+- **Reason:** user asked about routing functionality; improve route control
+  parity and diagnostics so unrouted nets are actionable with reasons.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 178 tests pass (32 suites); new
+    `incremental::tests::read_plan_unrouted_extracts_nets_and_reasons` verifies
+    net/reason extraction + dedup.
+  - `check_i18n.py`: OK (ko/es 746 keys, 33 rules, static uncovered 0,
+    node --check ok).
+  - In-app browser on P3 1.0.4 copy: route dialog has all 6 new inputs (labels
+    `?? ?? (??)`, `?? ??? (NET=???)`, etc.); `readRouteDialog`/
+    `routePayloadFromForm` produce include `USB_*, +3V3`, exclude `GND`,
+    net_weights `["RF=4","GND=2"]`, neck_down_width 0.15, place_candidates 3,
+    refine 4; synthetic summary `routeSummaryFrom` copies `unrouted_details` and
+    `routeResultHtml` renders both net reasons (`congestion cleanup...`, `blocked`).
+  - Release 0.1.93 built: `dist/seda-0.1.93-win64.zip` 10,534,372 bytes sha256
+    `2c591697aac9d05e7a6aab80b65d36411f2cd2ace9ff5f51d6f7c0afba2f7de4`;
+    `dist/seda-0.1.93-setup.exe` 9,092,232 bytes sha256
+    `b5d20f438815487b864fe745df64ec393199c486d41fd2154c96b8fab19efa29`;
+    `seda.exe` sha256 `5a91ea5361818c1fcdb45192c717690e0bfa60d62b990996d3fbe11fdbe10e7c`;
+    `seda-gui.exe` sha256 `aaf7281bf9e63f6ba1a44da36caf6e63213a3e6e0c5d5e183b190faf5ee38c35`;
+    `spcb.exe` (0.1.93) sha256 `d2c00035efcf98e295ec9f0f0301ea6114c0da8bdbef2b052db0a78ae4583066`;
+    `opencode-bridge.exe` (0.1.93) sha256
+    `19580fdd812b08502c2c6d72ec96f78f39fdbdbd7b462f3eeb8c49fd8969a518`.
+  - GitHub push intentionally skipped per user instruction; local commit only.

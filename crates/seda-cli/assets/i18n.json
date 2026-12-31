@@ -750,7 +750,13 @@
     "Min text thickness": "최소 텍스트 두께",
     "Locate": "위치 보기",
     "Locate on PCB": "PCB에서 위치 보기",
-    "Located: {x}, {y} mm": "위치: {x}, {y} mm"
+    "Located: {x}, {y} mm": "위치: {x}, {y} mm",
+    "Include nets (optional)": "포함 네트 (선택)",
+    "Exclude nets (optional)": "제외 네트 (선택)",
+    "Net weights (NET=weight)": "네트 가중치 (NET=가중치)",
+    "Neck-down width (mm)": "네크다운 폭 (mm)",
+    "Placement candidates": "배치 후보 수",
+    "Refine evaluations": "개선 평가 횟수"
   },
   "es": {
     "no project": "sin proyecto",
@@ -1492,7 +1498,13 @@
     "Min text thickness": "Grosor mínimo de texto",
     "Locate": "Ubicar",
     "Locate on PCB": "Ubicar en PCB",
-    "Located: {x}, {y} mm": "Ubicado: {x}, {y} mm"
+    "Located: {x}, {y} mm": "Ubicado: {x}, {y} mm",
+    "Include nets (optional)": "Redes a incluir (opcional)",
+    "Exclude nets (optional)": "Redes a excluir (opcional)",
+    "Net weights (NET=weight)": "Pesos de red (NET=peso)",
+    "Neck-down width (mm)": "Ancho de reducción (mm)",
+    "Placement candidates": "Candidatos de colocación",
+    "Refine evaluations": "Evaluaciones de refinamiento"
   },
   "rules": {
     "ko": [

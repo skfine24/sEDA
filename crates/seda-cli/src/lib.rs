@@ -3163,6 +3163,15 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
             .and_then(|i| i.get("unrouted"))
             .cloned()
             .unwrap_or(json!([]));
+        let inc_details: Vec<Value> = report
+            .get("plan")
+            .and_then(|p| p.as_str())
+            .map(PathBuf::from)
+            .and_then(|p| incremental::read_plan_unrouted(&p).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(net, reason)| json!({"net": net, "reason": reason}))
+            .collect();
         let inc_summary = json!({
             "mode": "incremental",
             "tracks": report.get("tracks").cloned().unwrap_or(json!(0)),
@@ -3170,6 +3179,7 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
             "length_mm": report.get("length_mm").cloned().unwrap_or(json!(0.0)),
             "unrouted_count": report.get("unrouted").cloned().unwrap_or(json!(0)),
             "unrouted_nets": inc_unrouted,
+            "unrouted_details": inc_details,
             "nets": report.get("nets").cloned().unwrap_or(json!([])),
         });
         if let Some(o) = report.as_object_mut() {
@@ -3405,6 +3415,15 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         .as_ref()
         .map(|r| r.unrouted.clone())
         .unwrap_or_default();
+    let unrouted_details: Vec<Value> = if route_path.is_file() {
+        incremental::read_plan_unrouted(&route_path)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(net, reason)| json!({"net": net, "reason": reason}))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let best_name = spcb_summary
         .as_ref()
         .and_then(|s| s.get("best"))
@@ -3417,6 +3436,7 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         "length_mm": plan_metrics.as_ref().map(|m| (m.length_mm * 1000.0).round() / 1000.0).unwrap_or(0.0),
         "unrouted_count": plan_metrics.as_ref().map(|m| m.unrouted).unwrap_or(unrouted_nets.len()),
         "unrouted_nets": unrouted_nets,
+        "unrouted_details": unrouted_details,
         "best": best_name,
     });
     let report = json!({

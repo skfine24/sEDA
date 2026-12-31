@@ -816,6 +816,13 @@ ROWS = [
     ("Locate", "위치 보기", "Ubicar"),
     ("Locate on PCB", "PCB에서 위치 보기", "Ubicar en PCB"),
     ("Located: {x}, {y} mm", "위치: {x}, {y} mm", "Ubicado: {x}, {y} mm"),
+    # ---------------- routing dialog extras ----------------
+    ("Include nets (optional)", "포함 네트 (선택)", "Redes a incluir (opcional)"),
+    ("Exclude nets (optional)", "제외 네트 (선택)", "Redes a excluir (opcional)"),
+    ("Net weights (NET=weight)", "네트 가중치 (NET=가중치)", "Pesos de red (NET=peso)"),
+    ("Neck-down width (mm)", "네크다운 폭 (mm)", "Ancho de reducción (mm)"),
+    ("Placement candidates", "배치 후보 수", "Candidatos de colocación"),
+    ("Refine evaluations", "개선 평가 횟수", "Evaluaciones de refinamiento"),
 ]
 
 RULES = [
