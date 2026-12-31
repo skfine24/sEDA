@@ -3606,3 +3606,58 @@
     `opencode-bridge.exe` (0.1.85) sha256
     `aead48ec5316d60a872ee4de788cfa44ae166e12c678063519ef8e374384398c`.
   - GitHub push intentionally skipped per user instruction; local commit only.
+
+## 2026-12-31 - Build 86 / v0.1.86 - Web 3D model editor in the 3D Preview dialog
+
+- **Summary:**
+  - `board describe` / `/api/state` footprints now expose `model`, `model_scale`,
+    `model_scale_xyz`, `model_offset` and `model_rotation`, so the Web UI can edit
+    the same data as the CLI/API.
+  - 3D Preview dialog model bar shows model coverage plus **Edit 3D model...**
+    (`openModelEditor()`); the modal has a footprint selector (all board
+    footprints, defaults to the first fallback reference from `/api/modelcheck`),
+    model path input, offset/rotation/scale `x,y,z` text fields pre-filled from
+    the footprint's current values, and a hint that an empty path clears the
+    model/transforms and uses the fallback body.
+  - Apply sends `/api/command` `set_model` (empty path -> `clear: true`), shows
+    validation errors via toast (finite-number check), saves/refreshes state and
+    reopens the 3D Preview dialog; Cancel returns to the 3D Preview. Reopening
+    resets the mesh cache via the new state revision.
+  - Added 11 ko/en/es UI strings (`Edit 3D model...`, `3D Model`, `Footprint`,
+    `Model path`, `Offset x,y,z (mm)`, `Rotation x,y,z (deg)`, `Scale x,y,z`,
+    fallback/empty-path hint, finite-number error, assignment toast, no
+    footprints message); i18n now 725 keys / 33 rules.
+- **Files Changed:** `crates/seda-cli/src/ops.rs`,
+  `crates/seda-cli/src/serve.rs`, `crates/seda-cli/assets/editor.html`,
+  `crates/seda-cli/assets/i18n.json`, `scripts/i18n_table.py`,
+  `Cargo.toml`, `Cargo.lock`, `sPCB-Routing/Cargo.toml`,
+  `sPCB-Routing/Cargo.lock`, `opencode-bridge/Cargo.toml`,
+  `opencode-bridge/Cargo.lock`, `opencode-bridge/README.md`,
+  `opencode-bridge/src/main.rs`, `scripts/seda.iss`, `README.md`,
+  `docs/REFERENCE.md`, `log.md`.
+- **Reason:** continue UI improvement: users could see fallback references but
+  could only assign models via CLI/API/MCP; now the 3D Preview dialog edits model
+  path/transform directly.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 175 tests pass (32 suites); serve static
+    markers extended with `openModelEditor`, `modelEditFill`,
+    `preview3d-model-edit`.
+  - `check_i18n.py`: OK (ko/es 725 keys, 33 rules, static uncovered 0,
+    node --check ok).
+  - In-app browser on a P3 1.0.4 copy: dialog model bar shows coverage + edit
+    button; editor opens with 139 footprint options and defaults to F1 (first
+    fallback); selecting J1 fills its existing model path/offset/rotation/scale;
+    applying path `libs/3dmodels/test.step`, offset `0.5,-0.25,0.1`, rotation
+    `0,0,90`, scale `2,1,1` persists state (`scale` [2,1,1], `model_scale` null)
+    and reopens the preview; reopening and clearing the path resets
+    model/offset/rotation/scale to null/[0,0,0]/null.
+  - Release 0.1.86 built: `dist/seda-0.1.86-win64.zip` 10,510,275 bytes sha256
+    `5f4b0d2cb4a259f2321a0c20728db811cb66d2fabb2a4dd81ea81aca34df504a`;
+    `dist/seda-0.1.86-setup.exe` 9,079,626 bytes sha256
+    `add89ad3b52fb2c0ce308464aef33239f8df37ff911a79188c5459bd656414ca`;
+    `seda.exe` sha256 `1453cfc2b748826330995bc0a779bee8f4dfa3a6aa426b8af6ac50a169a5ea51`;
+    `seda-gui.exe` sha256 `f7f8874d239c084f84c84e15b72c10b6995ac1bcade0fff16f86de0b44224376`;
+    `spcb.exe` (0.1.86) sha256 `607b7d2a4562d4dd766d9037af8bcd82a9d5bbfa9fdb5890665e942aeca364c7`;
+    `opencode-bridge.exe` (0.1.86) sha256
+    `de04608a94799014f8a5e08fc47e85dd3410ec5bcf53a65c60fcc858dcdc3a23`.
+  - GitHub push intentionally skipped per user instruction; local commit only.

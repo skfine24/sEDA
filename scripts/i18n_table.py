@@ -785,6 +785,18 @@ ROWS = [
     ("Models {resolved}/{total}", "모델 {resolved}/{total}", "Modelos {resolved}/{total}"),
     ("Fallback bodies: {refs}", "대체 본체: {refs}", "Cuerpos de respaldo: {refs}"),
     ("Save view PNG", "현재 뷰 PNG 저장", "Guardar vista PNG"),
+    # ---------------- 3D model editor ----------------
+    ("Edit 3D model...", "3D 모델 편집...", "Editar modelo 3D..."),
+    ("3D Model", "3D 모델", "Modelo 3D"),
+    ("Footprint", "풋프린트", "Huella"),
+    ("Model path", "모델 경로", "Ruta del modelo"),
+    ("Offset x,y,z (mm)", "오프셋 x,y,z (mm)", "Desplazamiento x,y,z (mm)"),
+    ("Rotation x,y,z (deg)", "회전 x,y,z (도)", "Rotación x,y,z (grados)"),
+    ("Scale x,y,z", "배율 x,y,z", "Escala x,y,z"),
+    ("Leave the path empty to clear the model and use the fallback body.", "경로를 비우면 모델을 지우고 대체 본체를 사용합니다.", "Deje la ruta vacía para borrar el modelo y usar el cuerpo de respaldo."),
+    ("Model transform values must be finite numbers", "모델 변환 값은 유한한 숫자여야 합니다", "Los valores de transformación del modelo deben ser números finitos"),
+    ("Model assignment applied", "모델 지정이 적용되었습니다", "Asignación de modelo aplicada"),
+    ("No footprints on board", "보드에 풋프린트가 없습니다", "No hay huellas en la placa"),
 ]
 
 RULES = [
