@@ -847,6 +847,10 @@ ROWS = [
     ("Cancelling routing...", "라우팅 취소 중...", "Cancelando ruteo..."),
     ("Routing cancelled", "라우팅이 취소되었습니다", "Ruteo cancelado"),
     ("Cancel request failed: {err}", "취소 요청 실패: {err}", "Error en la solicitud de cancelación: {err}"),
+    # ---------------- silkscreen DRC ----------------
+    ("Silk to pad", "실크-패드 간격", "Seda a pad"),
+    ("silkscreen_text", "실크스크린 텍스트", "Texto de serigrafía"),
+    ("silkscreen_over_pad", "실크-패드 겹침", "Seda sobre pad"),
 ]
 
 RULES = [

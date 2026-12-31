@@ -4324,3 +4324,59 @@
     `opencode-bridge.exe` sha256 `77b1ab6842cefff18406f04982d49127a246d6484f6314bc1df414e2169d9535`.
   - P3 1.0.4 native/PCB/schematic files untouched.
   - GitHub push intentionally skipped per user instruction; local commit only.
+
+## 2026-12-31 - Build 100 / v0.1.100 - PCB design quality: silkscreen text and silk-to-pad DRC
+
+- **Summary:**
+  - New native DRC check `silkscreen_text`: checks board silkscreen texts (F.SilkS/B.SilkS)
+    and visible footprint reference labels (fixed 0.9 mm height / 0.15 mm thickness matching
+    KiCad/STEP/Gerber silk export) against the existing `design_rules.min_text_height`
+    (default 0.8 mm) and `min_text_thickness` (default 0.06 mm). Reports text id/reference,
+    layer and actual vs minimum dimensions.
+  - New opt-in native DRC check `silkscreen_over_pad`: `design_rules.silk_pad_clearance_mm`
+    (serde default 0 = disabled, older projects unchanged). Uses 5x7 bitmap glyph ink run
+    rectangles (same glyph set as Gerber/STEP export, rotated/mirrored per side and matching
+    the exported reference-label pose) and checks them against exposed pad copper
+    (SMD/THT pads on the same outer side) with bbox prefiltering and shape distance; reports
+    silkscreen text/reference, layer, gap, required clearance and pad reference/pin/net.
+  - Rule exposed through `board rules --silk-pad-clearance <mm>`, `update_rules` HTTP/action
+    (`silk_pad_clearance_mm`, arrays now 13 fields), MCP `seda_board_rules`
+    (`silk_pad_clearance`), AI proposal schema, and Web Rules form (`Silk to pad` input
+    `rule-silk-pad-clearance`); DRC check names added to the datalist. 3 new ko/en/es labels
+    (769 keys, 33 rules).
+- **Files Changed:** `crates/seda-core/src/model.rs`, `crates/seda-cad/src/drc.rs`,
+  `crates/seda-cli/src/lib.rs`, `crates/seda-cli/src/serve.rs`, `crates/seda-cli/src/actions.rs`,
+  `crates/seda-cli/src/mcp.rs`, `crates/seda-cli/src/ai.rs`,
+  `crates/seda-cli/assets/editor.html`, `crates/seda-cli/assets/i18n.json`,
+  `scripts/i18n_table.py`, `Cargo.toml`, `Cargo.lock`, `sEDA-Routing/{Cargo.toml,Cargo.lock}`,
+  `opencode-bridge/{Cargo.toml,Cargo.lock,README.md,src/main.rs}`, `scripts/seda.iss`,
+  `README.md`, `docs/REFERENCE.md`, `log.md`.
+- **Reason:** user asked for improvements that raise PCB design quality; min text rules were
+  exported to KiCad but never checked natively, and silkscreen ink overlapping exposed pads
+  (assembly/legibility risk) had no DRC coverage.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 186 tests pass (32 suites), including new
+    `drc::tests::silkscreen_checks_detect_small_text_and_pad_overlap` (tiny text failure,
+    opt-in default disabled, top pad overlap at 0.2 mm, bottom silk not matched against top
+    pads, strict min_text_height flags the fixed 0.9 mm reference label) and extended
+    `actions` test asserting `update_rules silk_pad_clearance_mm`.
+  - `python scripts/check_i18n.py`: OK (769 keys, 33 rules, static uncovered 0, node --check ok).
+  - CLI E2E debug (blinky copy): default `board check` ok=true with `silkscreen_text` ok
+    (7 texts, 0.80/0.06 mm) and `silkscreen_over_pad` disabled; `board rules
+    --silk-pad-clearance 0.2` saved; `board add-text A` centered on pad U1.1 made
+    `silkscreen_over_pad` fail (3 violations incl. `silkscreen text 'A' ... clearance 0.000
+    mm < required 0.200 mm to pad U1.1 (net GND)`); setting rule back to 0 restored ok=true;
+    fresh copy with `--size 0.4` text failed `silkscreen_text` with height 0.400 mm < 0.800.
+  - Packaged release check: `dist/seda-0.1.100-win64/seda.exe board check` exit 0, ok=true,
+    26 checks, `silkscreen_text` ok, `silkscreen_over_pad` disabled.
+  - Release 0.1.100 built: `dist/seda-0.1.100-win64.zip` 10,626,700 bytes sha256
+    `e2149f1e0fb3fc6dd5fa1f6ee71e44e8ed595d45e0f2e9b937ebed34ab981b75`;
+    `dist/seda-0.1.100-setup.exe` 9,082,501 bytes sha256
+    `05a76fc2fa822632f7958fdfff53866721992c0a8f01cf8b4cb25b439d3c37f1`;
+    `seda.exe` sha256 `a45251865d115feccd7e5663334bb2f3d910f1c005a8e06175be2f2f16c47a4e`;
+    `seda-gui.exe` sha256 `37aaa6f654ca8b318d220ebb5b5c154dbf09a8a5766dab70c77efda9d37a068a`;
+    `seda-routing.exe` (sEDA-Routing 0.1.100) sha256
+    `0c51ac549bc8cfc3df0d8a67c9a0897b059ad90682620f5f0e47368b6c63c8b3`;
+    `opencode-bridge.exe` sha256 `b66dfd8164f9a5a0c92d658950786261505d24612e6213abe384e6d1551a367f`.
+  - P3 1.0.4 native/PCB/schematic files untouched.
+  - GitHub push intentionally skipped per user instruction; local commit only.

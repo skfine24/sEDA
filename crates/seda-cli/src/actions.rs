@@ -374,7 +374,7 @@ pub fn apply_edit_action(
         "update_rules" => {
             let mut rules = project.design_rules.clone();
             let mut changed = false;
-            let fields: [(&str, &mut f64); 12] = [
+            let fields: [(&str, &mut f64); 13] = [
                 ("min_track_width", &mut rules.min_track_width),
                 ("min_clearance", &mut rules.min_clearance),
                 ("min_via_diameter", &mut rules.min_via_diameter),
@@ -385,6 +385,7 @@ pub fn apply_edit_action(
                 ("hole_to_board_edge", &mut rules.hole_to_board_edge),
                 ("solder_mask_web_mm", &mut rules.solder_mask_web_mm),
                 ("via_smd_clearance_mm", &mut rules.via_smd_clearance_mm),
+                ("silk_pad_clearance_mm", &mut rules.silk_pad_clearance_mm),
                 ("min_text_height", &mut rules.min_text_height),
                 ("min_text_thickness", &mut rules.min_text_thickness),
             ];
@@ -782,6 +783,13 @@ mod tests {
         apply_edit_action(&mut project, &lib, &json!({"type": "remove_zone", "id": zone_id})).unwrap();
         assert!(project.board.zones.is_empty());
 
+        let res = apply_edit_action(
+            &mut project,
+            &lib,
+            &json!({"type": "update_rules", "silk_pad_clearance_mm": 0.15}),
+        )
+        .unwrap();
+        assert_eq!(res["design_rules"]["silk_pad_clearance_mm"], 0.15, "{res}");
         let err = apply_edit_action(&mut project, &lib, &json!({"type": "update_routing"})).unwrap_err();
         assert!(err.contains("at least one routing field"), "{err}");
         let err = apply_edit_action(&mut project, &lib, &json!({"type": "update_routing", "grid_mm": 0})).unwrap_err();

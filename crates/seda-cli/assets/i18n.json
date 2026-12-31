@@ -776,7 +776,10 @@
     "sEDA-Routing optimizing...": "sEDA-Routing 최적화 중...",
     "Cancelling routing...": "라우팅 취소 중...",
     "Routing cancelled": "라우팅이 취소되었습니다",
-    "Cancel request failed: {err}": "취소 요청 실패: {err}"
+    "Cancel request failed: {err}": "취소 요청 실패: {err}",
+    "Silk to pad": "실크-패드 간격",
+    "silkscreen_text": "실크스크린 텍스트",
+    "silkscreen_over_pad": "실크-패드 겹침"
   },
   "es": {
     "no project": "sin proyecto",
@@ -1544,7 +1547,10 @@
     "sEDA-Routing optimizing...": "Optimizando con sEDA-Routing...",
     "Cancelling routing...": "Cancelando ruteo...",
     "Routing cancelled": "Ruteo cancelado",
-    "Cancel request failed: {err}": "Error en la solicitud de cancelación: {err}"
+    "Cancel request failed: {err}": "Error en la solicitud de cancelación: {err}",
+    "Silk to pad": "Seda a pad",
+    "silkscreen_text": "Texto de serigrafía",
+    "silkscreen_over_pad": "Seda sobre pad"
   },
   "rules": {
     "ko": [

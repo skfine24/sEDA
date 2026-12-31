@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use seda_core::{
     dist, point_in_polygon, point_polygon_distance, point_seg_distance, polygon_area,
-    polygon_polygon_distance, seg_polygon_distance, seg_seg_distance, segments_intersect,
-    Point2, Project,
+    polygon_bbox, polygon_polygon_distance, rotate_ccw, seg_polygon_distance, seg_seg_distance,
+    segments_intersect, Side, Point2, Project,
 };
 use seda_library::Library;
 
@@ -358,6 +358,213 @@ fn fill_regions_touching(shape: &Shape, fill: &ZoneFillLayer) -> BTreeSet<usize>
         }
     }
     out
+}
+
+/// Minimal 5x7 dot-matrix glyph used by the native silkscreen renderers/Gerber export
+/// (same shapes as `seda-gerber::text_flashes` and the STEP image exporter).
+fn silk_glyph(ch: char) -> Option<[u8; 7]> {
+    let c = ch.to_ascii_uppercase();
+    let rows: [u8; 7] = match c {
+        'A' => [0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
+        'B' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110],
+        'C' => [0b01110, 0b10001, 0b10000, 0b10000, 0b10000, 0b10001, 0b01110],
+        'D' => [0b11110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11110],
+        'E' => [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111],
+        'F' => [0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000],
+        'G' => [0b01110, 0b10001, 0b10000, 0b10111, 0b10001, 0b10001, 0b01111],
+        'H' => [0b10001, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],
+        'I' => [0b01110, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
+        'J' => [0b00111, 0b00010, 0b00010, 0b00010, 0b00010, 0b10010, 0b01100],
+        'K' => [0b10001, 0b10010, 0b10100, 0b11000, 0b10100, 0b10010, 0b10001],
+        'L' => [0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b10000, 0b11111],
+        'M' => [0b10001, 0b11011, 0b10101, 0b10101, 0b10001, 0b10001, 0b10001],
+        'N' => [0b10001, 0b11001, 0b10101, 0b10011, 0b10001, 0b10001, 0b10001],
+        'O' => [0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
+        'P' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000, 0b10000],
+        'Q' => [0b01110, 0b10001, 0b10001, 0b10001, 0b10101, 0b10010, 0b01101],
+        'R' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001],
+        'S' => [0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110],
+        'T' => [0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100],
+        'U' => [0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110],
+        'V' => [0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01010, 0b00100],
+        'W' => [0b10001, 0b10001, 0b10001, 0b10101, 0b10101, 0b11011, 0b10001],
+        'X' => [0b10001, 0b10001, 0b01010, 0b00100, 0b01010, 0b10001, 0b10001],
+        'Y' => [0b10001, 0b10001, 0b01010, 0b00100, 0b00100, 0b00100, 0b00100],
+        'Z' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b10000, 0b11111],
+        '0' => [0b01110, 0b10001, 0b10011, 0b10101, 0b11001, 0b10001, 0b01110],
+        '1' => [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
+        '2' => [0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0b01000, 0b11111],
+        '3' => [0b11110, 0b00001, 0b00001, 0b01110, 0b00001, 0b00001, 0b11110],
+        '4' => [0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010],
+        '5' => [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110],
+        '6' => [0b01110, 0b10000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110],
+        '7' => [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000],
+        '8' => [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110],
+        '9' => [0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00001, 0b01110],
+        '-' => [0b00000, 0b00000, 0b00000, 0b11111, 0b00000, 0b00000, 0b00000],
+        '_' => [0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b11111],
+        '.' => [0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b01100, 0b01100],
+        '+' => [0b00000, 0b00100, 0b00100, 0b11111, 0b00100, 0b00100, 0b00000],
+        '/' => [0b00001, 0b00010, 0b00010, 0b00100, 0b01000, 0b01000, 0b10000],
+        ':' => [0b00000, 0b01100, 0b01100, 0b00000, 0b01100, 0b01100, 0b00000],
+        ' ' => [0; 7],
+        _ => return None,
+    };
+    Some(rows)
+}
+
+/// Ink rectangles (world-space polygons) for a 5x7 bitmap text line centred at `center`.
+fn silk_text_ink_shapes(
+    text: &str,
+    center: Point2,
+    size_mm: f64,
+    rot_deg: f64,
+    mirror_x: bool,
+) -> Vec<Shape> {
+    let size = if size_mm.is_finite() && size_mm > 0.05 {
+        size_mm
+    } else {
+        1.0
+    };
+    let cell = (size / 7.0).max(0.05);
+    let box_h = 7.0 * cell;
+    let n = text.chars().count().max(1) as f64;
+    let total_w = (n * 6.0 - 1.0) * cell;
+    let mut out = Vec::new();
+    for (ci, ch) in text.chars().enumerate() {
+        let Some(rows) = silk_glyph(ch) else { continue };
+        for (ry, row) in rows.iter().enumerate() {
+            let mut col = 0usize;
+            while col < 5 {
+                if row & (1 << (4 - col)) == 0 {
+                    col += 1;
+                    continue;
+                }
+                let start = col;
+                while col < 5 && row & (1 << (4 - col)) != 0 {
+                    col += 1;
+                }
+                let end = col;
+                let lx0 = (ci as f64 * 6.0 + start as f64) * cell - total_w / 2.0;
+                let lx1 = (ci as f64 * 6.0 + end as f64) * cell - total_w / 2.0;
+                let (sx0, sx1) = if mirror_x { (-lx1, -lx0) } else { (lx0, lx1) };
+                let ly0 = ry as f64 * cell - box_h / 2.0;
+                let ly1 = (ry as f64 + 1.0) * cell - box_h / 2.0;
+                let pts = [(sx0, ly0), (sx1, ly0), (sx1, ly1), (sx0, ly1)]
+                    .iter()
+                    .map(|(lx, ly)| rotate_ccw(Point2::new(*lx, *ly), rot_deg).add(center))
+                    .collect();
+                out.push(Shape::Poly { pts });
+            }
+        }
+    }
+    out
+}
+
+struct SilkTextItem {
+    label: String,
+    text: String,
+    layer: String,
+    top: bool,
+    center: Point2,
+    size_mm: f64,
+    thickness_mm: f64,
+    rotation: f64,
+    mirror_x: bool,
+}
+
+/// World-space reference label pose matching the KiCad/STEP/Gerber silk export:
+/// local `(0, courtyard_min_y - 0.8)` rotated with the footprint.
+fn silk_ref_pose(fp: &seda_core::BoardFootprint) -> (Point2, f64) {
+    let cy_bb = polygon_bbox(&fp.courtyard).unwrap_or_else(|| {
+        let mut bb: Option<[f64; 4]> = None;
+        for p in &fp.pads {
+            let x0 = p.x - p.width / 2.0;
+            let x1 = p.x + p.width / 2.0;
+            let y0 = p.y - p.height / 2.0;
+            let y1 = p.y + p.height / 2.0;
+            bb = Some(match bb {
+                Some([a, b, c, d]) => [a.min(x0), b.min(y0), c.max(x1), d.max(y1)],
+                None => [x0, y0, x1, y1],
+            });
+        }
+        bb.unwrap_or([-2.0, -2.0, 2.0, 2.0])
+    });
+    let ref_y = cy_bb[1] - 0.8;
+    let anchor = rotate_ccw(Point2::new(0.0, ref_y), fp.rotation)
+        .add(Point2::new(fp.x, fp.y));
+    (anchor, fp.rotation)
+}
+
+/// Collect board silkscreen texts and visible footprint reference labels.
+fn silk_text_items(project: &Project) -> Vec<SilkTextItem> {
+    let board = &project.board;
+    let mut items = Vec::new();
+    for t in &board.texts {
+        if t.text.trim().is_empty() {
+            continue;
+        }
+        let (top, layer) = match t.layer.as_str() {
+            "F.SilkS" | "F.Silkscreen" => (true, t.layer.clone()),
+            "B.SilkS" | "B.Silkscreen" => (false, t.layer.clone()),
+            _ => continue,
+        };
+        let size = if t.size_mm.is_finite() && t.size_mm > 0.05 {
+            t.size_mm
+        } else {
+            1.0
+        };
+        let cell = (size / 7.0).max(0.05);
+        let box_h = 7.0 * cell;
+        let center = Point2::new(t.x, t.y - box_h / 2.0);
+        items.push(SilkTextItem {
+            label: format!("text '{}' (id {})", t.text, t.id),
+            text: t.text.clone(),
+            layer,
+            top,
+            center,
+            size_mm: t.size_mm,
+            thickness_mm: t.thickness_mm,
+            rotation: t.rotation,
+            mirror_x: !top,
+        });
+    }
+    for fp in &board.footprints {
+        if !fp.silk_ref || fp.reference.trim().is_empty() {
+            continue;
+        }
+        let top = fp.side == Side::Top;
+        let layer = if top { "F.SilkS" } else { "B.SilkS" }.to_string();
+        let size = 0.9_f64;
+        let cell = (size / 7.0).max(0.05);
+        let box_h = 7.0 * cell;
+        let (anchor, rotation) = silk_ref_pose(fp);
+        items.push(SilkTextItem {
+            label: format!("reference {}", fp.reference),
+            text: fp.reference.clone(),
+            layer,
+            top,
+            center: Point2::new(anchor.x, anchor.y - box_h / 2.0),
+            size_mm: size,
+            thickness_mm: 0.15,
+            rotation,
+            mirror_x: !top,
+        });
+    }
+    items
+}
+
+fn drc_pad_shape(p: &crate::PadCopper) -> Shape {
+    if p.is_circle {
+        Shape::Circle {
+            c: p.center,
+            r: p.radius,
+        }
+    } else {
+        Shape::Poly {
+            pts: p.polygon.clone(),
+        }
+    }
 }
 
 pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
@@ -810,6 +1017,118 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
                 )
             } else {
                 format!("{} via-to-SMD-pad clearance violation(s)", items.len())
+            },
+            items,
+        });
+    }
+
+    // 4d. Silkscreen text legibility (minimum height/thickness from design rules).
+    {
+        let silk_items = silk_text_items(project);
+        let min_h = project.design_rules.min_text_height;
+        let min_t = project.design_rules.min_text_thickness;
+        let mut items: Vec<String> = Vec::new();
+        for s in &silk_items {
+            let size_bad = !s.size_mm.is_finite() || s.size_mm + 1e-9 < min_h;
+            let thick_bad = !s.thickness_mm.is_finite() || s.thickness_mm + 1e-9 < min_t;
+            if size_bad || thick_bad {
+                items.push(format!(
+                    "silkscreen {} on {}: height {:.3} mm (min {:.3}), thickness {:.3} mm (min {:.3})",
+                    s.label, s.layer, s.size_mm, min_h, s.thickness_mm, min_t
+                ));
+            }
+        }
+        let ok = items.is_empty();
+        checks.push(DrcCheck {
+            name: "silkscreen_text".into(),
+            ok,
+            detail: if ok {
+                format!(
+                    "{} silkscreen text(s) meet minimum height/thickness ({:.2}/{:.2} mm)",
+                    silk_items.len(),
+                    min_h,
+                    min_t
+                )
+            } else {
+                format!("{} silkscreen text violation(s)", items.len())
+            },
+            items,
+        });
+    }
+
+    // 4e. Silkscreen ink to exposed pad clearance (opt-in silk_pad_clearance_mm > 0).
+    {
+        let rule = project.design_rules.silk_pad_clearance_mm;
+        let mut items: Vec<String> = Vec::new();
+        let silk_items = if rule > 0.0 {
+            silk_text_items(project)
+        } else {
+            Vec::new()
+        };
+        if rule > 0.0 {
+            let pads = collect_pads(project, library);
+            let copper_count = board.copper_count();
+            let top_idx = 0usize;
+            let bot_idx = copper_count.saturating_sub(1);
+            // [top side pads, bottom side pads]
+            let mut side_pads: [Vec<(String, [f64; 4], Shape)>; 2] = [Vec::new(), Vec::new()];
+            for p in &pads {
+                let shape = drc_pad_shape(p);
+                let bb = shape_bbox(&shape);
+                let label = format!(
+                    "pad {}.{} (net {})",
+                    p.reference,
+                    p.number,
+                    if p.net.is_empty() { "<no net>" } else { &p.net }
+                );
+                if p.layers.contains(&top_idx) {
+                    side_pads[0].push((label.clone(), bb, shape.clone()));
+                }
+                if bot_idx != top_idx && p.layers.contains(&bot_idx) {
+                    side_pads[1].push((label, bb, shape));
+                }
+            }
+            let mut seen: BTreeSet<(String, String)> = BTreeSet::new();
+            for s in &silk_items {
+                let side_idx = if s.top { 0 } else { 1 };
+                if side_pads[side_idx].is_empty() {
+                    continue;
+                }
+                let ink = silk_text_ink_shapes(&s.text, s.center, s.size_mm, s.rotation, s.mirror_x);
+                for shape in &ink {
+                    let sbb = shape_bbox(shape);
+                    for (pad_label, pbb, pshape) in &side_pads[side_idx] {
+                        if !bbox_intersects(sbb, *pbb, rule) {
+                            continue;
+                        }
+                        let gap = shape_distance(shape, pshape).max(0.0);
+                        if gap + 1e-9 < rule {
+                            let key = (s.label.clone(), pad_label.clone());
+                            if seen.insert(key) {
+                                items.push(format!(
+                                    "silkscreen {} on {} clearance {:.3} mm < required {:.3} mm to {}",
+                                    s.label, s.layer, gap, rule, pad_label
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let ok = items.is_empty();
+        checks.push(DrcCheck {
+            name: "silkscreen_over_pad".into(),
+            ok,
+            detail: if rule <= 0.0 {
+                "disabled (silk_pad_clearance_mm = 0)".into()
+            } else if ok {
+                format!(
+                    "{} silkscreen text(s) clear of exposed pads by {:.3} mm",
+                    silk_items.len(),
+                    rule
+                )
+            } else {
+                format!("{} silkscreen-to-pad clearance violation(s)", items.len())
             },
             items,
         });
@@ -2295,5 +2614,91 @@ mod tests {
         assert_eq!(regions[2], regions[4]);
         assert_ne!(regions[0], regions[2], "same-row runs separated by a blocked gap stay separate");
         assert_ne!(regions[0], regions[5], "a far row does not connect");
+    }
+
+    #[test]
+    fn silkscreen_checks_detect_small_text_and_pad_overlap() {
+        let lib = Library::builtin();
+        let mut project = Project::new("silk");
+        crate::set_outline_rect(&mut project, 0.0, 0.0, 40.0, 30.0).unwrap();
+        crate::add_board_footprint(
+            &mut project,
+            &lib,
+            "R_0603",
+            Some("R1"),
+            10.0,
+            10.0,
+            0.0,
+            None,
+            false,
+        )
+        .unwrap();
+        crate::add_board_text(&mut project, "X", 30.0, 25.0, Some("F.SilkS"), Some(0.4)).unwrap();
+        let report = run_drc(&project, &lib);
+        let text_check = report
+            .checks
+            .iter()
+            .find(|c| c.name == "silkscreen_text")
+            .unwrap();
+        assert!(!text_check.ok, "{text_check:?}");
+        assert!(
+            text_check.items.iter().any(|i| i.contains("height 0.400")),
+            "{:?}",
+            text_check.items
+        );
+        let over = report
+            .checks
+            .iter()
+            .find(|c| c.name == "silkscreen_over_pad")
+            .unwrap();
+        assert!(over.ok, "disabled by default: {over:?}");
+        assert!(over.detail.contains("disabled"), "{}", over.detail);
+
+        // Enable the opt-in rule and place text directly on the R_0603 pads.
+        project.design_rules.silk_pad_clearance_mm = 0.2;
+        crate::add_board_text(&mut project, "A", 10.0, 11.0, Some("F.SilkS"), Some(1.0)).unwrap();
+        let report = run_drc(&project, &lib);
+        let over = report
+            .checks
+            .iter()
+            .find(|c| c.name == "silkscreen_over_pad")
+            .unwrap();
+        assert!(!over.ok, "{over:?}");
+        assert!(
+            over.items
+                .iter()
+                .any(|i| i.contains("silkscreen text 'A'") && i.contains("pad R1.")),
+            "{:?}",
+            over.items
+        );
+
+        // Bottom-side silk must not be checked against top-side pads.
+        let mut bottom = project.clone();
+        bottom.board.texts.clear();
+        crate::add_board_text(&mut bottom, "A", 10.0, 11.0, Some("B.SilkS"), Some(1.0)).unwrap();
+        let r = run_drc(&bottom, &lib);
+        let over_bottom = r
+            .checks
+            .iter()
+            .find(|c| c.name == "silkscreen_over_pad")
+            .unwrap();
+        assert!(over_bottom.ok, "{:?}", over_bottom.items);
+
+        // Raising min_text_height flags the fixed 0.9 mm footprint reference label.
+        let mut strict = project.clone();
+        strict.board.texts.clear();
+        strict.design_rules.silk_pad_clearance_mm = 0.0;
+        strict.design_rules.min_text_height = 1.0;
+        let r = run_drc(&strict, &lib);
+        let t = r
+            .checks
+            .iter()
+            .find(|c| c.name == "silkscreen_text")
+            .unwrap();
+        assert!(
+            !t.ok && t.items.iter().any(|i| i.contains("reference R1")),
+            "{:?}",
+            t.items
+        );
     }
 }

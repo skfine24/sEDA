@@ -1182,6 +1182,10 @@ pub struct DesignRules {
     /// outer layer (mm). 0 disables the check (via-to-SMD-pad solder-wicking risk DRC).
     #[serde(default)]
     pub via_smd_clearance_mm: f64,
+    /// Minimum clearance between silkscreen text ink and exposed pad copper on the same
+    /// outer side (mm). 0 disables the check (silkscreen-to-pad DRC).
+    #[serde(default)]
+    pub silk_pad_clearance_mm: f64,
 }
 
 fn default_min_text_height() -> f64 {
@@ -1206,6 +1210,7 @@ impl Default for DesignRules {
             min_text_thickness: default_min_text_thickness(),
             solder_mask_web_mm: 0.0,
             via_smd_clearance_mm: 0.0,
+            silk_pad_clearance_mm: 0.0,
         }
     }
 }
