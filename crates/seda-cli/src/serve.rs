@@ -331,6 +331,202 @@ fn run_route_subprocess(project_dir: &Path, route_args: &[String]) -> Result<Val
     }
 }
 
+/// Streaming Web route endpoint (`POST /api/route`): spawns `seda route --progress` and
+/// forwards `@@SEDA_PROGRESS@@` stderr lines as NDJSON `progress` events, then emits the
+/// same route payload as `POST /api/command {cmd:"route"}` (type `result`) and a `done` event.
+fn stream_route(stream: &mut TcpStream, project_dir: &Path, req: &Value) {
+    let write_event = |stream: &mut TcpStream, ev: &Value| -> bool {
+        let mut line = ev.to_string();
+        line.push('\n');
+        stream.write_all(line.as_bytes()).is_ok() && stream.flush().is_ok()
+    };
+    let route_args = match route_cli_args(req) {
+        Ok(a) => a,
+        Err(e) => {
+            let text = json!({"ok": false, "error": e}).to_string();
+            respond(stream, 400, "application/json; charset=utf-8", text.as_bytes());
+            return;
+        }
+    };
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
+    if stream.write_all(head.as_bytes()).is_err() || stream.flush().is_err() {
+        return;
+    }
+    let started = Instant::now();
+    let exe = match cli_executable() {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = write_event(stream, &json!({"type": "error", "message": e}));
+            let _ = write_event(stream, &json!({"type": "done", "ok": false, "exit_code": Value::Null, "elapsed_ms": started.elapsed().as_millis() as u64}));
+            return;
+        }
+    };
+    let dir = std::fs::canonicalize(project_dir).unwrap_or_else(|_| project_dir.to_path_buf());
+    let mut args: Vec<String> = vec!["--project".into(), dir.to_string_lossy().to_string()];
+    args.extend(route_args.iter().cloned());
+    args.push("--progress".into());
+    let mut cmd = Command::new(&exe);
+    cmd.args(&args);
+    cmd.current_dir(project_dir);
+    cmd.stdin(Stdio::null());
+    cmd.stdout(Stdio::piped());
+    cmd.stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = write_event(stream, &json!({"type": "error", "message": format!("cannot start sEDA CLI: {e}")}));
+            let _ = write_event(stream, &json!({"type": "done", "ok": false, "exit_code": Value::Null, "elapsed_ms": started.elapsed().as_millis() as u64}));
+            return;
+        }
+    };
+    let _ = write_event(stream, &json!({"type": "start", "mode": req.get("mode"), "elapsed_ms": 0}));
+    enum RouteStreamEvent {
+        Stdout(String),
+        Stderr(String),
+    }
+    let (tx, rx) = mpsc::channel::<RouteStreamEvent>();
+    let out_handle = child.stdout.take().map(|pipe| {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+                if tx.send(RouteStreamEvent::Stdout(line)).is_err() {
+                    break;
+                }
+            }
+        })
+    });
+    let err_handle = child.stderr.take().map(|pipe| {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+                if tx.send(RouteStreamEvent::Stderr(line)).is_err() {
+                    break;
+                }
+            }
+        })
+    });
+    let mut stdout_lines: Vec<String> = Vec::new();
+    let mut stderr_lines: Vec<String> = Vec::new();
+    let mut exit_status = None;
+    let mut disconnected = false;
+    let mut last_beat = Instant::now();
+    loop {
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(RouteStreamEvent::Stdout(line)) => stdout_lines.push(line),
+            Ok(RouteStreamEvent::Stderr(line)) => {
+                if let Some(mut ev) = crate::progress::parse_line(&line) {
+                    if let Some(o) = ev.as_object_mut() {
+                        o.insert(
+                            "elapsed_ms".into(),
+                            json!(started.elapsed().as_millis() as u64),
+                        );
+                    }
+                    if !write_event(stream, &ev) {
+                        disconnected = true;
+                        break;
+                    }
+                } else if !line.trim().is_empty() {
+                    stderr_lines.push(line);
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if exit_status.is_none() {
+                    if let Ok(Some(status)) = child.try_wait() {
+                        exit_status = Some(status);
+                        break;
+                    }
+                }
+                if last_beat.elapsed() >= Duration::from_millis(500) && !disconnected {
+                    if !write_event(stream, &json!({"type": "heartbeat", "elapsed_ms": started.elapsed().as_millis() as u64})) {
+                        disconnected = true;
+                        break;
+                    }
+                    last_beat = Instant::now();
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                if exit_status.is_none() {
+                    if let Ok(Some(status)) = child.try_wait() {
+                        exit_status = Some(status);
+                    }
+                }
+                break;
+            }
+        }
+    }
+    if disconnected {
+        let _ = child.kill();
+    }
+    let final_status = if let Some(s) = exit_status {
+        Some(s)
+    } else {
+        child.wait().ok()
+    };
+    if let Some(h) = out_handle {
+        let _ = h.join();
+    }
+    if let Some(h) = err_handle {
+        let _ = h.join();
+    }
+    while let Ok(ev) = rx.try_recv() {
+        match ev {
+            RouteStreamEvent::Stdout(line) => stdout_lines.push(line),
+            RouteStreamEvent::Stderr(line) => {
+                if let Some(mut pev) = crate::progress::parse_line(&line) {
+                    if let Some(o) = pev.as_object_mut() {
+                        o.insert(
+                            "elapsed_ms".into(),
+                            json!(started.elapsed().as_millis() as u64),
+                        );
+                    }
+                    if !disconnected && !write_event(stream, &pev) {
+                        disconnected = true;
+                    }
+                } else if !line.trim().is_empty() {
+                    stderr_lines.push(line);
+                }
+            }
+        }
+    }
+    if disconnected {
+        return;
+    }
+    let code = final_status.and_then(|s| s.code()).unwrap_or(1);
+    let stdout = stdout_lines.join("\n");
+    let stderr = stderr_lines.join("\n");
+    let result = match serde_json::from_str::<Value>(stdout.trim()) {
+        Ok(v) => json!({
+            "ok": code == 0 && v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false),
+            "exit_code": code,
+            "route": v,
+            "stderr": if stderr.trim().is_empty() { Value::Null } else { json!(stderr.trim()) },
+        }),
+        Err(_) => json!({"ok": false, "error": format!("route exited {code}: {}", stderr.trim())}),
+    };
+    let _ = write_event(
+        stream,
+        &json!({
+            "type": "result",
+            "result": result,
+            "elapsed_ms": started.elapsed().as_millis() as u64
+        }),
+    );
+    let _ = write_event(
+        stream,
+        &json!({
+            "type": "done",
+            "ok": result.get("ok").and_then(|v| v.as_bool()).unwrap_or(false),
+            "exit_code": code,
+            "elapsed_ms": started.elapsed().as_millis() as u64
+        }),
+    );
+}
+
 /// Apply a `{cmd:"update_routing"}` patch to project routing defaults.
 /// Omitted keys keep their value; `null` (or `""` for strings) clears optional values.
 pub(crate) fn apply_routing_patch(r: &mut seda_core::RoutingOptions, req: &Value) -> Result<(), String> {
@@ -2046,6 +2242,14 @@ fn handle_client(mut stream: TcpStream, project_dir: &Path) {
         let status = if res.is_ok() { 200 } else { 400 };
         let value = res.unwrap_or_else(|e| json!({"ok": false, "error": e}));
         respond(&mut stream, status, "application/json; charset=utf-8", value.to_string().as_bytes());
+    } else if method == "POST" && path_only == "/api/route" {
+        match serde_json::from_slice::<Value>(&body) {
+            Ok(req) => stream_route(&mut stream, project_dir, &req),
+            Err(e) => {
+                let text = json!({"ok": false, "error": format!("invalid JSON: {e}")}).to_string();
+                respond(&mut stream, 400, "application/json; charset=utf-8", text.as_bytes());
+            }
+        }
     } else if method == "POST" && path_only == "/api/command" {
         match serde_json::from_slice::<Value>(&body) {
             Ok(req) => {

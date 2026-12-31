@@ -1,0 +1,103 @@
+//! Machine-readable CLI progress events (opt-in via `seda route --progress`).
+//!
+//! Events are written to stderr as `@@SEDA_PROGRESS@@ {json}` lines. The Web
+//! editor's streaming `POST /api/route` endpoint parses them and forwards them
+//! as NDJSON `progress` events while the routing subprocess runs.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
+use std::time::Instant;
+
+use serde_json::{json, Value};
+
+pub const PREFIX: &str = "@@SEDA_PROGRESS@@ ";
+
+static ENABLED: AtomicBool = AtomicBool::new(false);
+static START: OnceLock<Instant> = OnceLock::new();
+
+/// Enable or disable progress emission for this process and start the clock.
+pub fn enable(on: bool) {
+    ENABLED.store(on, Ordering::Relaxed);
+    let _ = START.get_or_init(Instant::now);
+}
+
+pub fn enabled() -> bool {
+    ENABLED.load(Ordering::Relaxed)
+}
+
+/// Format one progress line (without the trailing newline) for a stage.
+pub fn format_line(
+    stage: &str,
+    detail: &str,
+    current: Option<usize>,
+    total: Option<usize>,
+    elapsed_ms: u64,
+) -> String {
+    let mut ev = json!({
+        "type": "progress",
+        "stage": stage,
+        "detail": detail,
+        "elapsed_ms": elapsed_ms,
+    });
+    if let Some(c) = current {
+        ev["current"] = json!(c);
+    }
+    if let Some(t) = total {
+        ev["total"] = json!(t);
+    }
+    format!("{PREFIX}{ev}")
+}
+
+/// Emit a progress event with optional `current`/`total` counters.
+pub fn emit_counts(stage: &str, detail: &str, current: usize, total: usize) {
+    if !enabled() {
+        return;
+    }
+    let elapsed = START.get().map(|s| s.elapsed().as_millis() as u64).unwrap_or(0);
+    eprintln!(
+        "{}",
+        format_line(stage, detail, Some(current), Some(total), elapsed)
+    );
+}
+
+/// Emit a progress event without counters.
+pub fn emit(stage: &str, detail: &str) {
+    if !enabled() {
+        return;
+    }
+    let elapsed = START.get().map(|s| s.elapsed().as_millis() as u64).unwrap_or(0);
+    eprintln!("{}", format_line(stage, detail, None, None, elapsed));
+}
+
+/// Parse a stderr line emitted by `emit`/`emit_counts`; `None` for normal lines.
+pub fn parse_line(line: &str) -> Option<Value> {
+    let raw = line.trim().strip_prefix(PREFIX)?;
+    serde_json::from_str(raw).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn progress_line_roundtrip_with_counts() {
+        let line = format_line("route", "Routing candidate", Some(2), Some(3), 1234);
+        assert!(line.starts_with(PREFIX));
+        let ev = parse_line(&line).expect("valid progress event");
+        assert_eq!(ev["type"], "progress");
+        assert_eq!(ev["stage"], "route");
+        assert_eq!(ev["detail"], "Routing candidate");
+        assert_eq!(ev["current"], 2);
+        assert_eq!(ev["total"], 3);
+        assert_eq!(ev["elapsed_ms"], 1234);
+        assert!(parse_line("plain stderr line").is_none());
+    }
+
+    #[test]
+    fn progress_line_omits_optional_counts() {
+        let ev = parse_line(&format_line("prepare", "Preparing", None, None, 5)).unwrap();
+        assert_eq!(ev["stage"], "prepare");
+        assert!(ev.get("current").is_none());
+        assert!(ev.get("total").is_none());
+    }
+}

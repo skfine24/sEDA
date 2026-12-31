@@ -22,6 +22,7 @@ use crate::incremental::{
     read_plan_metrics, read_plan_unrouted_details, routed_footprint_nets, routing_score,
     track_length, PlanMetrics,
 };
+use crate::progress;
 use crate::project::{save_project, ProjectCtx};
 use crate::route_req::build_routing_requirements;
 
@@ -170,6 +171,7 @@ pub fn run_joint(
         if !cfg.plane_layers.is_empty() {
             pargs.extend(["--plane-layers".into(), cfg.plane_layers.join(",")]);
         }
+        progress::emit_counts("place", "Placement candidate", idx + 1, candidates);
         let (pexit, perr, psum) = run_routing_bin(&cfg.routing_bin, &pargs)?;
         if !place_plan.is_file() {
             candidate_reports.push(json!({
@@ -245,6 +247,7 @@ pub fn run_joint(
         if cfg.no_avoid_plane_voids {
             rargs.push("--no-avoid-plane-voids".into());
         }
+        progress::emit_counts("route", "Routing candidate", idx + 1, candidates);
         let (rexit, rerr, rsum) = run_routing_bin(&cfg.routing_bin, &rargs)?;
         let route_plan = route_dir.join(format!("{}.route.json", cfg.stem));
         if !route_plan.is_file() {
@@ -459,6 +462,12 @@ pub fn run_joint(
                 if cfg.no_avoid_plane_voids {
                     args.push("--no-avoid-plane-voids".into());
                 }
+                progress::emit_counts(
+                    "refine",
+                    "Refinement evaluation",
+                    eval_count + 1,
+                    cfg.refine_budget.max(1),
+                );
                 let (_exit, _err, _sum) = run_routing_bin(&cfg.routing_bin, &args)?;
                 eval_count += 1;
                 if !refine_plan.is_file() {
@@ -530,6 +539,7 @@ pub fn run_joint(
     }
 
     // Save native + KiCad mirrors, run native DRC on the final joint result.
+    progress::emit("import", "Saving and running DRC");
     let save = save_project(ctx)?;
     let drc = run_drc(&ctx.project, library);
     let final_metrics = PlanMetrics {

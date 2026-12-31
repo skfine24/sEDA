@@ -762,7 +762,16 @@
     "Check the signal-layer stackup and plane layers, or exclude this net from signal routing.": "신호 레이어 스택업과 plane 레이어를 확인하거나, 이 네트를 신호 라우팅에서 제외하세요.",
     "Review placement and routing options, then retry the unrouted nets.": "배치와 라우팅 옵션을 검토한 뒤 미배선 네트를 다시 시도하세요.",
     "Retry unrouted (rescue)": "미배선 재시도 (rescue)",
-    "Incremental retry reroutes only the unrouted nets with fine-grid retry and neck-down rescue, keeping other copper.": "증분 재시도는 미배선 네트만 fine-grid retry와 neck-down rescue로 다시 라우팅하고 나머지 구리는 유지합니다."
+    "Incremental retry reroutes only the unrouted nets with fine-grid retry and neck-down rescue, keeping other copper.": "증분 재시도는 미배선 네트만 fine-grid retry와 neck-down rescue로 다시 라우팅하고 나머지 구리는 유지합니다.",
+    "Preparing work board...": "작업 보드 준비 중...",
+    "Running placement...": "배치 실행 중...",
+    "Placement candidate {n}/{total}...": "배치 후보 {n}/{total}...",
+    "Routing board...": "보드 라우팅 중...",
+    "Routing candidate {n}/{total}...": "라우팅 후보 {n}/{total}...",
+    "Refining placement...": "배치 개선 중...",
+    "Refining placement ({n}/{total})...": "배치 개선 평가 ({n}/{total})...",
+    "Incremental rerouting...": "증분 재라우팅 중...",
+    "Importing route and running DRC...": "라우팅 결과 가져오기 및 DRC 실행 중..."
   },
   "es": {
     "no project": "sin proyecto",
@@ -1516,7 +1525,16 @@
     "Check the signal-layer stackup and plane layers, or exclude this net from signal routing.": "Revise la pila de capas de señal y las capas plano, o excluya esta red del ruteo de señal.",
     "Review placement and routing options, then retry the unrouted nets.": "Revise la colocación y las opciones de ruteo y reintente las redes sin rutear.",
     "Retry unrouted (rescue)": "Reintentar sin rutear (rescate)",
-    "Incremental retry reroutes only the unrouted nets with fine-grid retry and neck-down rescue, keeping other copper.": "El reintento incremental vuelve a rutear solo las redes sin rutear con reintento fino y rescate neck-down, conservando el resto del cobre."
+    "Incremental retry reroutes only the unrouted nets with fine-grid retry and neck-down rescue, keeping other copper.": "El reintento incremental vuelve a rutear solo las redes sin rutear con reintento fino y rescate neck-down, conservando el resto del cobre.",
+    "Preparing work board...": "Preparando placa de trabajo...",
+    "Running placement...": "Ejecutando colocación...",
+    "Placement candidate {n}/{total}...": "Candidato de colocación {n}/{total}...",
+    "Routing board...": "Enrutando placa...",
+    "Routing candidate {n}/{total}...": "Candidato de ruteo {n}/{total}...",
+    "Refining placement...": "Refinando colocación...",
+    "Refining placement ({n}/{total})...": "Refinando colocación ({n}/{total})...",
+    "Incremental rerouting...": "Reenrutado incremental...",
+    "Importing route and running DRC...": "Importando ruta y ejecutando DRC..."
   },
   "rules": {
     "ko": [

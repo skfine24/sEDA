@@ -12,6 +12,7 @@ mod kicad_import;
 mod mcp;
 mod netclass;
 mod ops;
+mod progress;
 pub mod project;
 mod render3d;
 mod route_opts;
@@ -948,6 +949,9 @@ struct RouteArgs {
     /// Footprint reference whose routed nets should be rerouted by `--incremental`.
     #[arg(long)]
     footprint: Option<String>,
+    /// Emit machine-readable progress lines to stderr (used by the Web editor stream).
+    #[arg(long, hide = true)]
+    progress: bool,
 }
 
 #[derive(Args)]
@@ -2948,6 +2952,8 @@ fn run_kicad_drc(kicad_cli: &Path, pcb: &Path) -> Result<Value, String> {
 }
 
 fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
+    progress::enable(args.progress);
+    progress::emit("prepare", "Preparing work board");
     let mut ctx = load_project(project_path)?;
     let library = load_library(&ctx)?;
     let routing_bin = find_routing_bin(args.routing_bin.as_deref())
@@ -3174,6 +3180,7 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         };
         let mut report =
             incremental::run_incremental_route(&mut ctx.project, &library, &cfg, &nets)?;
+        progress::emit("import", "Saving and running DRC");
         let inc_ok = report.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
         // Incomplete incremental plans are rejected before import; keep the project untouched.
         let save = if inc_ok {
@@ -3285,6 +3292,7 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         for (net, weight) in &net_weights {
             pargs.extend(["--net-weight".into(), format!("{net}={weight}")]);
         }
+        progress::emit("place", "Placement step");
         let pout = Command::new(&routing_bin)
             .args(&pargs)
             .output()
@@ -3382,6 +3390,7 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         }
     }
 
+    progress::emit("route", "Routing board");
     let output = Command::new(&routing_bin)
         .args(&routing_args)
         .output()
@@ -3391,6 +3400,7 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
     let routing_summary: Option<Value> = serde_json::from_str(stdout.trim()).ok();
 
+    progress::emit("import", "Importing route and running DRC");
     let route_path = plans_dir.join(format!("{stem}.route.json"));
     let placement_path = plans_dir.join(format!("{stem}.placement.json"));
     let mut import_report: Option<seda_cad::PlanImportReport> = None;

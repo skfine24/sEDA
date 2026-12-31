@@ -2,7 +2,7 @@
 ;
 ; Built by scripts\make_installer.ps1 (also invoked by scripts\make_dist.ps1), which passes
 ; MyAppVersion / PayloadDir / OutputDir:
-;   ISCC.exe /DMyAppVersion=0.1.95 /DPayloadDir=...\dist\seda-0.1.95-win64 /DOutputDir=...\dist scripts\seda.iss
+;   ISCC.exe /DMyAppVersion=0.1.96 /DPayloadDir=...\dist\seda-0.1.96-win64 /DOutputDir=...\dist scripts\seda.iss
 ;
 ; Default destination: {autopf}\SYUBEA\sEDA  (C:\Program Files\SYUBEA\sEDA for the default
 ; all-users install; %LOCALAPPDATA%\Programs\SYUBEA\sEDA when overridden with /CURRENTUSER
@@ -11,7 +11,7 @@
 ; Save this file as UTF-8 with BOM (the Inno Setup compiler treats BOM-less scripts as ANSI).
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.95"
+  #define MyAppVersion "0.1.96"
 #endif
 #ifndef PayloadDir
   #define PayloadDir "..\dist\seda-" + MyAppVersion + "-win64"

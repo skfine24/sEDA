@@ -488,7 +488,7 @@ dependencies = [
 
 [[package]]
 name = "seda-routing-cli"
-version = "0.1.95"
+version = "0.1.96"
 dependencies = [
  "clap",
  "rayon",
@@ -503,7 +503,7 @@ dependencies = [
 
 [[package]]
 name = "seda-routing-core"
-version = "0.1.95"
+version = "0.1.96"
 dependencies = [
  "parry3d",
  "serde",
@@ -512,7 +512,7 @@ dependencies = [
 
 [[package]]
 name = "seda-routing-kicad"
-version = "0.1.95"
+version = "0.1.96"
 dependencies = [
  "seda-routing-core",
  "serde",
@@ -523,7 +523,7 @@ dependencies = [
 
 [[package]]
 name = "seda-routing-place"
-version = "0.1.95"
+version = "0.1.96"
 dependencies = [
  "seda-routing-core",
  "serde",
@@ -532,7 +532,7 @@ dependencies = [
 
 [[package]]
 name = "seda-routing-route"
-version = "0.1.95"
+version = "0.1.96"
 dependencies = [
  "rayon",
  "seda-routing-core",
@@ -544,7 +544,7 @@ dependencies = [
 
 [[package]]
 name = "seda-routing-validate"
-version = "0.1.95"
+version = "0.1.96"
 dependencies = [
  "seda-routing-core",
  "serde",

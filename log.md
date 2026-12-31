@@ -4108,3 +4108,55 @@
   - P3 1.0.4 native/PCB/schematic untouched (hashes verified unchanged earlier this build
     cycle; no edits to P3 files).
   - GitHub push intentionally skipped per user instruction; local commit only.
+
+## 2026-12-31 - Build 96 / v0.1.96 - Live routing progress overlay and streaming /api/route
+
+- **Summary:**
+  - New `progress` module (`crates/seda-cli/src/progress.rs`): opt-in (`seda route --progress`,
+    hidden flag) machine-readable stderr events `@@SEDA_PROGRESS@@ {json}` with `stage`,
+    `detail`, optional `current`/`total`, `elapsed_ms`; `parse_line` is shared by the server.
+  - `cmd_route` emits stages `prepare` (start), `route` (non-joint route/optimize),
+    `place`/`route` with candidate counts and `refine` with evaluation counts in joint mode,
+    `incremental` in incremental mode, and `import` before importing/saving/running DRC.
+  - New streaming Web endpoint `POST /api/route` (`stream_route` in serve.rs): spawns
+    `seda route --progress`, forwards progress events as NDJSON (`type:"progress"`), sends
+    periodic `heartbeat` events while running, and finishes with `type:"result"` carrying the
+    same payload shape as `/api/command {cmd:"route"}` and a `done` event.
+  - Web loading overlay upgraded: indeterminate animated progress bar, live elapsed timer
+    (`formatElapsed`), payload brief (`routePayloadBrief`: grid/passes/attempts/candidates/
+    refine/nets) and localized stage text (`routeStageText`). `routeBoard` now consumes
+    `/api/route` via `postRouteStream` (falls back to `/api/command` on 404/405); overlay
+    cleared and timer stopped in `finally`.
+  - 9 new ko/en/es labels (761 keys, 33 rules); version lockstep 0.1.96.
+- **Files Changed:** `crates/seda-cli/src/progress.rs` (new), `crates/seda-cli/src/lib.rs`,
+  `crates/seda-cli/src/serve.rs`, `crates/seda-cli/src/joint.rs`,
+  `crates/seda-cli/src/incremental.rs`, `crates/seda-cli/assets/editor.html`,
+  `crates/seda-cli/assets/i18n.json`, `scripts/i18n_table.py`, `Cargo.toml`, `Cargo.lock`,
+  `sEDA-Routing/{Cargo.toml,Cargo.lock}`, `opencode-bridge/{Cargo.toml,Cargo.lock,README.md,
+  src/main.rs}`, `scripts/seda.iss`, `README.md`, `docs/REFERENCE.md`, `log.md`.
+- **Reason:** user asked about UI indication while routing is running; routing UI previously
+  showed only a static spinner/text overlay with no elapsed time or stage feedback.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 183 tests pass (32 suites), including new `progress` tests
+    `progress_line_roundtrip_with_counts` and `progress_line_omits_optional_counts`.
+  - `python scripts/check_i18n.py`: OK (761 keys, 33 rules, static uncovered 0, node --check ok).
+  - CLI `seda route --progress` (debug + packaged release): stderr emitted prefixed progress
+    events (joint: 8 events prepare/place 1-2/route 1-2/refine 1-2/import; optimize: 3 events
+    prepare/route/import), stdout remained valid JSON, blinky 13 tracks / 1 via / 0 unrouted.
+  - Browser (blinky, debug server): `routeBoard` joint stream updated overlay through
+    "?? ?? ?? ?..." ? "?? ?? 1/2..." ? "??? ?? 1/2..." ? "?? ?? 2/2..." ?
+    "??? ?? 2/2..." ? "?? ?? ?? (1/2)..." ? "?? ?? ?? (2/2)..." ?
+    "??? ?? ???? ? DRC ?? ?...", elapsed ticked 0:00?0:01, then result modal
+    showed ?? / ?? 13 / ?? 1 / 65.2 mm / 0 ???? / DRC ?? / 0.8 s, overlay and
+    elapsed cleared. (Fixed stream loop to break on child exit; otherwise result never sent.)
+  - Release 0.1.96 built: `dist/seda-0.1.96-win64.zip` 10,576,557 bytes sha256
+    `c27b0fa913153aa20fdcf9703dcb8d36a02a4e30b7651be1ea043027dacfdb1d`;
+    `dist/seda-0.1.96-setup.exe` 9,044,585 bytes sha256
+    `bd7adc8cf2d2d667e5aea70750c1e9ac05bf4f8e46f8ddb650d75fcfc32368a9`;
+    `seda.exe` sha256 `934ba5bca86a395c1368f3fcdd8c41909f53b9a4cd19849d4d854ab1a1a9c163`;
+    `seda-gui.exe` sha256 `45fc99d4f0616dab4eadbd4767c4d6d7efd2686b94c4f11e3f1756078ce75126`;
+    `seda-routing.exe` (sEDA-Routing 0.1.96) sha256
+    `595140e7af78b939ce7d23f50fcdd4808dada4ab6e7689b99832fde6245aa650`;
+    `opencode-bridge.exe` sha256 `685fca2664e8ae8fd830e0a7fb451da91d805bd89c2792acd25b58783dfd687f`.
+  - P3 1.0.4 native/PCB/schematic files untouched.
+  - GitHub push intentionally skipped per user instruction; local commit only.

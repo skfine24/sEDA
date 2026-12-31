@@ -11,6 +11,7 @@ use seda_core::Project;
 use seda_kicad::{write_kicad_pcb, write_kicad_pro};
 use seda_library::Library;
 
+use crate::progress;
 use crate::route_req::build_routing_requirements;
 
 #[derive(Debug, Clone)]
@@ -188,6 +189,7 @@ pub fn run_incremental_route(
     if cfg.no_avoid_plane_voids {
         args.push("--no-avoid-plane-voids".into());
     }
+    progress::emit("incremental", "Incremental rerouting");
     let output = Command::new(&cfg.routing_bin)
         .args(&args)
         .output()
@@ -217,6 +219,7 @@ pub fn run_incremental_route(
             &warnings,
         );
     }
+    progress::emit("import", "Applying incremental route");
     let import = import_routing_incremental(project, &plan_path, nets)?;
     warnings.extend(import.warnings.clone());
     Ok(json!({

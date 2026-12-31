@@ -830,6 +830,16 @@ ROWS = [
     ("Review placement and routing options, then retry the unrouted nets.", "배치와 라우팅 옵션을 검토한 뒤 미배선 네트를 다시 시도하세요.", "Revise la colocación y las opciones de ruteo y reintente las redes sin rutear."),
     ("Retry unrouted (rescue)", "미배선 재시도 (rescue)", "Reintentar sin rutear (rescate)"),
     ("Incremental retry reroutes only the unrouted nets with fine-grid retry and neck-down rescue, keeping other copper.", "증분 재시도는 미배선 네트만 fine-grid retry와 neck-down rescue로 다시 라우팅하고 나머지 구리는 유지합니다.", "El reintento incremental vuelve a rutear solo las redes sin rutear con reintento fino y rescate neck-down, conservando el resto del cobre."),
+    # ---------------- routing progress overlay ----------------
+    ("Preparing work board...", "작업 보드 준비 중...", "Preparando placa de trabajo..."),
+    ("Running placement...", "배치 실행 중...", "Ejecutando colocación..."),
+    ("Placement candidate {n}/{total}...", "배치 후보 {n}/{total}...", "Candidato de colocación {n}/{total}..."),
+    ("Routing board...", "보드 라우팅 중...", "Enrutando placa..."),
+    ("Routing candidate {n}/{total}...", "라우팅 후보 {n}/{total}...", "Candidato de ruteo {n}/{total}..."),
+    ("Refining placement...", "배치 개선 중...", "Refinando colocación..."),
+    ("Refining placement ({n}/{total})...", "배치 개선 평가 ({n}/{total})...", "Refinando colocación ({n}/{total})..."),
+    ("Incremental rerouting...", "증분 재라우팅 중...", "Reenrutado incremental..."),
+    ("Importing route and running DRC...", "라우팅 결과 가져오기 및 DRC 실행 중...", "Importando ruta y ejecutando DRC..."),
 ]
 
 RULES = [
