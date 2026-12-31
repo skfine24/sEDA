@@ -324,7 +324,7 @@ fn tools() -> Value {
         },
         {
             "name": "seda_board_rules",
-            "description": "Show or update native DRC design rules (min track width, min clearance, via diameter/drill, hole clearance, copper-to-edge clearance, min annular ring, hole-to-board-edge). Omit all rule values to read the current rules; provided values must be finite and >= 0 and are saved.",
+            "description": "Show or update native DRC design rules (min track width, min clearance, via diameter/drill, hole clearance, copper-to-edge clearance, min annular ring, hole-to-board-edge, solder_mask_web, via_smd_clearance). Omit all rule values to read the current rules; provided values must be finite and >= 0 and are saved.",
             "inputSchema": schema(json!({
                 "project": project,
                 "min_track_width": {"type": "number"},
@@ -334,7 +334,9 @@ fn tools() -> Value {
                 "hole_clearance": {"type": "number"},
                 "copper_edge_clearance": {"type": "number"},
                 "min_annular_ring": {"type": "number"},
-                "hole_to_board_edge": {"type": "number"}
+                "hole_to_board_edge": {"type": "number"},
+                "solder_mask_web": {"type": "number"},
+                "via_smd_clearance": {"type": "number"}
             }), &[])
         },
         {
@@ -1187,7 +1189,7 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
             let (mut ctx, _) = open(args)?;
             let mut rules = ctx.project.design_rules.clone();
             let mut changed = false;
-            let fields: [(&str, &mut f64); 8] = [
+            let fields: [(&str, &mut f64); 10] = [
                 ("min_track_width", &mut rules.min_track_width),
                 ("min_clearance", &mut rules.min_clearance),
                 ("min_via_diameter", &mut rules.min_via_diameter),
@@ -1196,6 +1198,8 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                 ("copper_edge_clearance", &mut rules.copper_edge_clearance),
                 ("min_annular_ring", &mut rules.min_annular_ring),
                 ("hole_to_board_edge", &mut rules.hole_to_board_edge),
+                ("solder_mask_web", &mut rules.solder_mask_web_mm),
+                ("via_smd_clearance", &mut rules.via_smd_clearance_mm),
             ];
             for (key, slot) in fields {
                 if let Some(v) = num_arg(args, key) {

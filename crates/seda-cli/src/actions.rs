@@ -374,7 +374,7 @@ pub fn apply_edit_action(
         "update_rules" => {
             let mut rules = project.design_rules.clone();
             let mut changed = false;
-            let fields: [(&str, &mut f64); 11] = [
+            let fields: [(&str, &mut f64); 12] = [
                 ("min_track_width", &mut rules.min_track_width),
                 ("min_clearance", &mut rules.min_clearance),
                 ("min_via_diameter", &mut rules.min_via_diameter),
@@ -384,6 +384,7 @@ pub fn apply_edit_action(
                 ("min_annular_ring", &mut rules.min_annular_ring),
                 ("hole_to_board_edge", &mut rules.hole_to_board_edge),
                 ("solder_mask_web_mm", &mut rules.solder_mask_web_mm),
+                ("via_smd_clearance_mm", &mut rules.via_smd_clearance_mm),
                 ("min_text_height", &mut rules.min_text_height),
                 ("min_text_thickness", &mut rules.min_text_thickness),
             ];

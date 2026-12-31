@@ -463,6 +463,9 @@ enum BoardCmd {
         /// Minimum solder-mask web between different-net pads on the same side (mm; 0 disables).
         #[arg(long)]
         solder_mask_web: Option<f64>,
+        /// Minimum copper clearance between a via and an SMD pad on a shared outer layer (mm; 0 disables).
+        #[arg(long)]
+        via_smd_clearance: Option<f64>,
     },
     /// Update a board footprint's value/MPN (value is mirrored to the schematic symbol).
     Set {
@@ -2423,6 +2426,7 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             min_annular_ring,
             hole_to_board_edge,
             solder_mask_web,
+            via_smd_clearance,
         } => {
             let mut rules = ctx.project.design_rules.clone();
             let mut changed = false;
@@ -2439,6 +2443,7 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             changed |= set_rule_value("--min-annular-ring", min_annular_ring, &mut rules.min_annular_ring)?;
             changed |= set_rule_value("--hole-to-board-edge", hole_to_board_edge, &mut rules.hole_to_board_edge)?;
             changed |= set_rule_value("--solder-mask-web", solder_mask_web, &mut rules.solder_mask_web_mm)?;
+            changed |= set_rule_value("--via-smd-clearance", via_smd_clearance, &mut rules.via_smd_clearance_mm)?;
             if !changed {
                 print_json(&json!({"ok": true, "design_rules": rules}))?;
                 return Ok(0);

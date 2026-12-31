@@ -2517,9 +2517,10 @@ fn kicad_import_cli_and_netclass_pattern_cli() {
     assert_eq!(usb["netclass"]["max_length_mm"], 40.0);
     assert_eq!(usb["netclass"]["max_skew_mm"], 0.5);
     assert_eq!(usb["netclass"]["patterns"], json!(["USB_*"]));
-    let (code, rules, _) = run(Some(&dest), &["board", "rules", "--solder-mask-web", "0.1"]);
+    let (code, rules, _) = run(Some(&dest), &["board", "rules", "--solder-mask-web", "0.1", "--via-smd-clearance", "0.15"]);
     assert_eq!(code, 0);
     assert_eq!(rules["design_rules"]["solder_mask_web_mm"], 0.1);
+    assert_eq!(rules["design_rules"]["via_smd_clearance_mm"], 0.15);
     // Stored .kicad_pro mirror carries KiCad-compatible patterns and assignments.
     let pro: Value =
         serde_json::from_str(&std::fs::read_to_string(dest.join("mini.kicad_pro")).unwrap()).unwrap();

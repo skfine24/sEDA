@@ -3799,3 +3799,53 @@
     `opencode-bridge.exe` (0.1.89) sha256
     `5d10ae5227a2f075189389ca3d1b7acf667f9bd6f126a8353bcab55bdaa1e4fe`.
   - GitHub push intentionally skipped per user instruction; local commit only.
+
+## 2026-12-31 - Build 90 / v0.1.90 - Opt-in via-to-SMD-pad clearance DRC (solder-wicking risk)
+
+- **Summary:**
+  - New design rule `design_rules.via_smd_clearance_mm` (default 0 = disabled,
+    serde default so older projects load unchanged) and DRC check
+    `via_smd_clearance`: on outer/shared layers, compares via copper edge against
+    SMD pad copper (`gap = distance(via center, pad shape) - via diameter/2`) and
+    flags overlaps or gaps below the configured rule with via id/net/coordinates,
+    gap, pad reference/pin/net. Catches same-net vias whose annulus touches or
+    sits close to an SMD pad even when the drill does not overlap (P3 LED2 case).
+  - Plumbed through CLI `board rules --via-smd-clearance <mm>`, `update_rules`
+    edit actions / HTTP (`via_smd_clearance_mm`), MCP `seda_board_rules`
+    (`via_smd_clearance`, and `solder_mask_web` now exposed there too), AI action
+    description; localized check name/detail strings (733 keys / 33 rules).
+  - Docs updated (REFERENCE design rules + build 90 summary).
+- **Files Changed:** `crates/seda-core/src/model.rs`,
+  `crates/seda-cad/src/drc.rs`, `crates/seda-cad/tests/cad.rs`,
+  `crates/seda-cli/src/lib.rs`, `crates/seda-cli/src/actions.rs`,
+  `crates/seda-cli/src/serve.rs`, `crates/seda-cli/src/mcp.rs`,
+  `crates/seda-cli/src/ai.rs`, `crates/seda-cli/tests/cli_flow.rs`,
+  `scripts/i18n_table.py`, `crates/seda-cli/assets/i18n.json`, `Cargo.toml`,
+  `Cargo.lock`, `sPCB-Routing/Cargo.toml`, `sPCB-Routing/Cargo.lock`,
+  `opencode-bridge/Cargo.toml`, `opencode-bridge/Cargo.lock`,
+  `opencode-bridge/README.md`, `opencode-bridge/src/main.rs`,
+  `scripts/seda.iss`, `README.md`, `docs/REFERENCE.md`, `log.md`.
+- **Reason:** user requested design-function improvements; P3 manufacturing
+  feedback showed same-net vias adjacent to SMD pads (LED2) were missed by
+  `via_in_pad` (drill overlap only), so add an opt-in copper-edge clearance check.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 177 tests pass (32 suites); new
+    `drc_via_smd_clearance_is_opt_in` verifies default disabled, 0.25 mm rule
+    flags a 0.2 mm via-pad gap, 0.15 mm passes; CLI rules test checks
+    `--via-smd-clearance 0.15`; i18n check OK (733 keys, 33 rules).
+  - P3 1.0.4 release 0.1.90 default: `board check` ok=true, errors=0,
+    waived=596, 24 checks; `via_smd_clearance` disabled.
+  - P3 1.0.4 temp copy with `--via-smd-clearance 0.2`: board check fails with
+    `via_smd_clearance` 220 items (expected strict threshold), including both
+    known LED2 vias: `spcb-inc-via-0 (net LED2_A) at (135.000,101.720)` to
+    LED2.2/LED6.2 and `... (net GND) at (133.515,101.250)` to LED2.1.
+  - Release 0.1.90 built: `dist/seda-0.1.90-win64.zip` 10,534,811 bytes sha256
+    `d11982be7ca2a420e42db202d6eace1320a51c91875c84d04493f7788e8fda32`;
+    `dist/seda-0.1.90-setup.exe` 9,101,786 bytes sha256
+    `0bf9abaf9579a99529f348b5f82bc20775f6f2e135fdb32503054e3eb62aeace`;
+    `seda.exe` sha256 `f9fa62c28db14be014e7303e6e6eec12d7e00d78312d1c73af5b443f03538daa`;
+    `seda-gui.exe` sha256 `0e4c609cb593c1702ee1cc433c87286faf13e3618d2a8c8909251dbe8f769b5a`;
+    `spcb.exe` (0.1.90) sha256 `edc8c9b0306500d43a74b5fdaff0b7cb855e4785916f349c6fe8e448bb0ac6ac`;
+    `opencode-bridge.exe` (0.1.90) sha256
+    `01cde9910cb63e05ac04debc0f8613bf62a74b44131c7aaa975152193fb2a76c`.
+  - GitHub push intentionally skipped per user instruction; local commit only.

@@ -909,6 +909,61 @@ fn drc_solder_mask_web_check_is_opt_in() {
 }
 
 #[test]
+fn drc_via_smd_clearance_is_opt_in() {
+    let lib = Library::builtin();
+    let mut project = two_connector_project(&lib);
+    sync_board(&mut project, &lib);
+    let (wx, wy) = {
+        let fp = project
+            .board
+            .footprints
+            .iter_mut()
+            .find(|f| f.reference == "J2")
+            .unwrap();
+        fp.reference = "U9".into();
+        fp.pads = vec![seda_core::BoardPad {
+            number: "1".into(),
+            name: String::new(),
+            x: 0.0,
+            y: 0.0,
+            width: 1.0,
+            height: 1.0,
+            shape: seda_core::PadShape::Rect,
+            smd: true,
+            drill_mm: 0.0,
+            plated: true,
+            layers: vec![0],
+            rotation: 0.0,
+            net: Some("A".into()),
+            roundrect_ratio: None,
+        }];
+        (fp.x, fp.y)
+    };
+    // Pad edge at y+0.5; via radius 0.3 centered at y+1.0 -> edge gap 0.2 mm.
+    add_via(&mut project, "A", wx, wy + 1.0, Some(0.6), Some(0.3)).unwrap();
+    let check = |p: &Project| {
+        run_drc(p, &lib)
+            .checks
+            .into_iter()
+            .find(|c| c.name == "via_smd_clearance")
+            .unwrap()
+    };
+    let c = check(&project);
+    assert!(c.ok, "default 0 disables the check");
+    assert!(c.detail.contains("disabled"));
+    project.design_rules.via_smd_clearance_mm = 0.25;
+    let c = check(&project);
+    assert!(!c.ok);
+    assert!(
+        c.items.iter().any(|i| i.contains("U9.1") && i.contains("0.200")),
+        "{:?}",
+        c.items
+    );
+    project.design_rules.via_smd_clearance_mm = 0.15;
+    assert!(check(&project).ok);
+}
+
+#[test]
 fn incremental_route_import_replaces_only_selected_nets() {
     let lib = Library::builtin();
     let mut project = two_connector_project(&lib);

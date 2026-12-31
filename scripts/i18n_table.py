@@ -804,6 +804,9 @@ ROWS = [
     ("Uploading...", "업로드 중...", "Subiendo..."),
     ("Uploaded: {path}", "업로드됨: {path}", "Subido: {path}"),
     ("Upload failed: {err}", "업로드 실패: {err}", "Error al subir: {err}"),
+    # ---------------- via to SMD clearance rule ----------------
+    ("via_smd_clearance", "비아-SMD 패드 간격", "Separación vía-pad SMD"),
+    ("disabled (via_smd_clearance_mm = 0)", "비활성화됨 (via_smd_clearance_mm = 0)", "desactivado (via_smd_clearance_mm = 0)"),
 ]
 
 RULES = [

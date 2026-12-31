@@ -755,6 +755,66 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
         });
     }
 
+    // 4c. Via copper to SMD pad copper clearance (opt-in solder-wicking risk check).
+    {
+        let mut items: Vec<String> = Vec::new();
+        let rule = project.design_rules.via_smd_clearance_mm;
+        if rule > 0.0 {
+            let pads = collect_pads(project, library);
+            let copper_count = board.copper_count();
+            for v in &board.vias {
+                let vc = Point2::new(v.x, v.y);
+                let vr = v.diameter / 2.0;
+                let v_layers = v.layer_span(copper_count);
+                for p in &pads {
+                    if !p.smd || p.drill_mm > 0.0 {
+                        continue;
+                    }
+                    if !p.layers.iter().any(|l| v_layers.contains(l)) {
+                        continue;
+                    }
+                    let center_gap = if p.is_circle {
+                        dist(vc, p.center) - p.radius
+                    } else {
+                        point_polygon_distance(vc, &p.polygon)
+                    };
+                    let gap = center_gap - vr;
+                    if gap < rule - 1e-6 {
+                        items.push(format!(
+                            "via {} (net {}) at ({:.3}, {:.3}) copper clearance {:.3} mm < required {:.3} mm to SMD pad {}.{} (net {})",
+                            v.id,
+                            if v.net.is_empty() { "<no net>" } else { &v.net },
+                            v.x,
+                            v.y,
+                            gap.max(0.0),
+                            rule,
+                            p.reference,
+                            p.number,
+                            if p.net.is_empty() { "<no net>" } else { &p.net },
+                        ));
+                    }
+                }
+            }
+        }
+        let ok = items.is_empty();
+        checks.push(DrcCheck {
+            name: "via_smd_clearance".into(),
+            ok,
+            detail: if rule <= 0.0 {
+                "disabled (via_smd_clearance_mm = 0)".into()
+            } else if ok {
+                format!(
+                    "{} via(s) respect via-to-SMD-pad clearance {:.3} mm",
+                    board.vias.len(),
+                    rule
+                )
+            } else {
+                format!("{} via-to-SMD-pad clearance violation(s)", items.len())
+            },
+            items,
+        });
+    }
+
     // 5a. Pad annular ring (plated through-hole pads)
     {
         let mut items_out: Vec<String> = Vec::new();
