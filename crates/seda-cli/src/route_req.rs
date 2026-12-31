@@ -191,6 +191,7 @@ mod tests {
             max_skew_mm: Some(0.5),
             impedance_ohm: None,
             impedance_tolerance_pct: None,
+            max_current_a: None,
         });
         project.netclasses.push(NetClass {
             name: "Battery".into(),
@@ -204,6 +205,7 @@ mod tests {
             max_skew_mm: None,
             impedance_ohm: None,
             impedance_tolerance_pct: None,
+            max_current_a: None,
         });
         let (req, summary) = build_routing_requirements(&project, &lib);
         assert_eq!(summary["overrides"], 6);

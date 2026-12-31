@@ -1131,6 +1131,10 @@ pub struct NetClass {
     /// Optional allowed impedance tolerance in percent (default 10 when `impedance_ohm` is set).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub impedance_tolerance_pct: Option<f64>,
+    /// Optional maximum continuous track current (A) for nets in this class; DRC checks
+    /// IPC-2221 capacity at 10 C rise using the copper layer thickness from the stackup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_current_a: Option<f64>,
 }
 
 impl Default for NetClass {
@@ -1147,6 +1151,7 @@ impl Default for NetClass {
             max_skew_mm: None,
             impedance_ohm: None,
             impedance_tolerance_pct: None,
+            max_current_a: None,
         }
     }
 }

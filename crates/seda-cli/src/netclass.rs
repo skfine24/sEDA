@@ -59,6 +59,7 @@ pub fn set_netclass(
     max_skew_mm: Option<f64>,
     impedance_ohm: Option<f64>,
     impedance_tolerance_pct: Option<f64>,
+    max_current_a: Option<f64>,
 ) -> Result<Value, String> {
     let name = name.trim();
     if name.is_empty() {
@@ -73,6 +74,7 @@ pub fn set_netclass(
         ("max_skew_mm", max_skew_mm),
         ("impedance_ohm", impedance_ohm),
         ("impedance_tolerance_pct", impedance_tolerance_pct),
+        ("max_current_a", max_current_a),
     ] {
         if let Some(v) = value {
             if !v.is_finite() || v <= 0.0 {
@@ -113,6 +115,9 @@ pub fn set_netclass(
         if let Some(v) = impedance_tolerance_pct {
             c.impedance_tolerance_pct = Some(v);
         }
+        if let Some(v) = max_current_a {
+            c.max_current_a = Some(v);
+        }
         if let Some(list) = nets {
             c.nets = list;
         }
@@ -148,6 +153,9 @@ pub fn set_netclass(
         }
         if let Some(v) = impedance_tolerance_pct {
             c.impedance_tolerance_pct = Some(v);
+        }
+        if let Some(v) = max_current_a {
+            c.max_current_a = Some(v);
         }
         if let Some(list) = nets {
             c.nets = list;
@@ -201,6 +209,7 @@ pub fn set_netclass_from_value(project: &mut Project, action: &Value) -> Result<
     let max_skew = num("max_skew_mm")?;
     let impedance = num("impedance_ohm")?;
     let impedance_tol = num("impedance_tolerance_pct")?;
+    let max_current = num("max_current_a")?;
     set_netclass(
         project,
         name,
@@ -214,6 +223,7 @@ pub fn set_netclass_from_value(project: &mut Project, action: &Value) -> Result<
         max_skew,
         impedance,
         impedance_tol,
+        max_current,
     )
 }
 
@@ -235,7 +245,7 @@ mod tests {
         assert_eq!(p.netclass_for("VCC").width, 0.5);
         assert_eq!(p.netclass_for("OTHER").name, "Default");
         // Reassigning GND to SIGNAL removes it from POWER.
-        set_netclass(&mut p, "SIGNAL", None, None, None, None, Some(vec!["GND".into(), "SIG1".into()]), None, None, None, None, None).unwrap();
+        set_netclass(&mut p, "SIGNAL", None, None, None, None, Some(vec!["GND".into(), "SIG1".into()]), None, None, None, None, None, None).unwrap();
         assert_eq!(p.netclass_for("GND").name, "SIGNAL");
         let power = p.netclasses.iter().find(|c| c.name == "POWER").unwrap();
         assert_eq!(power.nets, vec!["VCC".to_string()]);
@@ -265,7 +275,7 @@ mod tests {
         .unwrap();
         assert_eq!(p.netclass_for("USB_DP").max_length_mm, Some(40.0));
         assert_eq!(p.netclass_for("USB_DP").max_skew_mm, Some(0.5));
-        assert!(set_netclass(&mut p, "BAD", None, None, None, None, None, None, Some(0.0), None, None, None).is_err());
+        assert!(set_netclass(&mut p, "BAD", None, None, None, None, None, None, Some(0.0), None, None, None, None).is_err());
         set_netclass_from_value(
             &mut p,
             &json!({"name": "USB", "impedance_ohm": 50.0, "impedance_tolerance_pct": 10.0}),
@@ -273,10 +283,17 @@ mod tests {
         .unwrap();
         assert_eq!(p.netclass_for("USB_DP").impedance_ohm, Some(50.0));
         assert_eq!(p.netclass_for("USB_DP").impedance_tolerance_pct, Some(10.0));
-        assert!(set_netclass(&mut p, "BAD", None, None, None, None, None, None, None, None, Some(0.0), None).is_err());
+        set_netclass_from_value(
+            &mut p,
+            &json!({"name": "POWER", "max_current_a": 1.5}),
+        )
+        .unwrap();
+        assert_eq!(p.netclass_for("VCC").max_current_a, Some(1.5));
+        assert!(set_netclass_from_value(&mut p, &json!({"name": "POWER", "max_current_a": 0.0})).is_err());
+        assert!(set_netclass(&mut p, "BAD", None, None, None, None, None, None, None, None, Some(0.0), None, None).is_err());
         // Invalid dimensions and reserved removal are rejected.
-        assert!(set_netclass(&mut p, "BAD", Some(0.0), None, None, None, None, None, None, None, None, None).is_err());
-        assert!(set_netclass(&mut p, "BAD", None, Some(-0.1), None, None, None, None, None, None, None, None).is_err());
+        assert!(set_netclass(&mut p, "BAD", Some(0.0), None, None, None, None, None, None, None, None, None, None).is_err());
+        assert!(set_netclass(&mut p, "BAD", None, Some(-0.1), None, None, None, None, None, None, None, None, None).is_err());
         assert!(remove_netclass(&mut p, "Default").is_err());
         assert!(remove_netclass(&mut p, "NOPE").is_err());
         let res = remove_netclass(&mut p, "POWER").unwrap();

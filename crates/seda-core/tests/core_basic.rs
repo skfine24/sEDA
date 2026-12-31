@@ -113,6 +113,7 @@ fn wildcard_patterns_and_netclass_resolution() {
         max_skew_mm: None,
         impedance_ohm: None,
         impedance_tolerance_pct: None,
+        max_current_a: None,
     });
     assert_eq!(p.netclass_for("USB_DP").name, "USB");
     assert_eq!(p.netclass_for("CC2").name, "USB");

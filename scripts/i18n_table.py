@@ -851,6 +851,9 @@ ROWS = [
     ("Silk to pad", "실크-패드 간격", "Seda a pad"),
     ("silkscreen_text", "실크스크린 텍스트", "Texto de serigrafía"),
     ("silkscreen_over_pad", "실크-패드 겹침", "Seda sobre pad"),
+    # ---------------- track current DRC ----------------
+    ("Max current (A)", "최대 전류 (A)", "Corriente máxima (A)"),
+    ("track_current_capacity", "트랙 전류 용량", "Capacidad de corriente de pista"),
 ]
 
 RULES = [

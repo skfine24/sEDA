@@ -779,7 +779,9 @@
     "Cancel request failed: {err}": "취소 요청 실패: {err}",
     "Silk to pad": "실크-패드 간격",
     "silkscreen_text": "실크스크린 텍스트",
-    "silkscreen_over_pad": "실크-패드 겹침"
+    "silkscreen_over_pad": "실크-패드 겹침",
+    "Max current (A)": "최대 전류 (A)",
+    "track_current_capacity": "트랙 전류 용량"
   },
   "es": {
     "no project": "sin proyecto",
@@ -1550,7 +1552,9 @@
     "Cancel request failed: {err}": "Error en la solicitud de cancelación: {err}",
     "Silk to pad": "Seda a pad",
     "silkscreen_text": "Texto de serigrafía",
-    "silkscreen_over_pad": "Seda sobre pad"
+    "silkscreen_over_pad": "Seda sobre pad",
+    "Max current (A)": "Corriente máxima (A)",
+    "track_current_capacity": "Capacidad de corriente de pista"
   },
   "rules": {
     "ko": [

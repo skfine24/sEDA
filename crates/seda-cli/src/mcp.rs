@@ -228,7 +228,7 @@ fn tools() -> Value {
         },
         {
             "name": "seda_board_netclass",
-            "description": "Manage netclasses. action 'list' (default) returns project.netclasses; 'set' creates/updates a netclass (name required; optional positive width, clearance, via_diameter, via_drill; optional nets array or comma string that replaces the class nets and removes those nets from other classes; saved); 'remove' deletes a non-Default netclass by name (nets fall back to Default).",
+            "description": "Manage netclasses. action 'list' (default) returns project.netclasses; 'set' creates/updates a netclass (name required; optional positive width, clearance, via_diameter, via_drill, max_length_mm, max_skew_mm, impedance_ohm, impedance_tolerance_pct, max_current_a; optional nets array or comma string that replaces the class nets and removes those nets from other classes; saved); 'remove' deletes a non-Default netclass by name (nets fall back to Default).",
             "inputSchema": schema(json!({
                 "project": project,
                 "action": {"type": "string", "enum": ["list", "set", "remove"], "description": "Default: list"},
@@ -237,6 +237,7 @@ fn tools() -> Value {
                 "clearance": {"type": "number", "description": "Clearance (mm, > 0)"},
                 "via_diameter": {"type": "number"},
                 "via_drill": {"type": "number"},
+                "max_current_a": {"type": "number", "description": "Maximum continuous track current (A, > 0); DRC checks IPC-2221 at 10 C rise"},
                 "nets": {"description": "Array of net names or comma-separated string"}
             }), &[])
         },

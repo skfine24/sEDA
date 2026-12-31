@@ -4380,3 +4380,56 @@
     `opencode-bridge.exe` sha256 `b66dfd8164f9a5a0c92d658950786261505d24612e6213abe384e6d1551a367f`.
   - P3 1.0.4 native/PCB/schematic files untouched.
   - GitHub push intentionally skipped per user instruction; local commit only.
+
+## 2026-12-31 - Build 101 / v0.1.101 - PCB design quality: IPC-2221 track current capacity DRC
+
+- **Summary:**
+  - Added `NetClass.max_current_a: Option<f64>` (serde default None, skip when None) for
+    continuous-current requirements per netclass.
+  - New native DRC check `track_current_capacity`: for tracks whose netclass sets
+    `max_current_a`, computes IPC-2221 capacity
+    `I = k * dT^0.44 * A^0.725` (A in mil?, k=0.048 external / 0.024 internal, fixed 10 ?C
+    rise, copper thickness from `board.copper_layers[].thickness_mm` with 0.035 mm default)
+    and reports tracks whose capacity is below the limit with track id/net/layer/width,
+    capacity, required current, external/internal side and copper thickness. No limits ->
+    `no max_current_a limits configured` (existing projects unchanged).
+  - Config surfaces: `board netclass set --max-current-a`, `set_netclass` HTTP/action/MCP
+    (`max_current_a`, > 0 validated), AI `set_netclass` schema/description, Web netclass form
+    `Max current (A)` (`nc-max-current`), DRC check datalist + check-name i18n; 2 new
+    ko/en/es labels (771 keys, 33 rules).
+- **Files Changed:** `crates/seda-core/src/model.rs`,
+  `crates/seda-core/tests/core_basic.rs`, `crates/seda-cad/src/drc.rs`,
+  `crates/seda-cad/tests/cad.rs`, `crates/seda-cli/src/netclass.rs`,
+  `crates/seda-cli/src/route_req.rs`, `crates/seda-cli/src/lib.rs`,
+  `crates/seda-cli/src/mcp.rs`, `crates/seda-cli/src/ai.rs`,
+  `crates/seda-cli/assets/editor.html`, `crates/seda-cli/assets/i18n.json`,
+  `scripts/i18n_table.py`, `Cargo.toml`, `Cargo.lock`, `sEDA-Routing/{Cargo.toml,Cargo.lock}`,
+  `opencode-bridge/{Cargo.toml,Cargo.lock,README.md,src/main.rs}`, `scripts/seda.iss`,
+  `README.md`, `docs/REFERENCE.md`, `log.md`.
+- **Reason:** user asked for continued feature improvements following PCB design quality;
+  current capacity / voltage-drop risks on power nets were not checked natively.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 187 tests pass (32 suites), including new
+    `drc::tests::track_current_capacity_uses_ipc2221_and_netclass_limit` (1 mm / 1 oz /
+    10 ?C external ~2.39 A, internal ~1.195 A; 0.2 mm track fails 2 A limit; 2.0 mm passes)
+    and netclass test asserting `max_current_a` persisted and 0.0 rejected.
+  - `python scripts/check_i18n.py`: OK (771 keys, 33 rules, static uncovered 0, node --check ok).
+  - CLI E2E debug (blinky copy): default check passes with `track_current_capacity: no
+    max_current_a limits configured`; `board netclass set Default --max-current-a 50` saved
+    50.0; `board check` exit 2 with 14 violations (e.g. `track routing-track-0 (net GND) on
+    F.Cu width 0.250 mm: IPC-2221 capacity 0.88 A < required max_current_a 50.00 A
+    (external layer, 0.035 mm Cu, dT 10 C)`); setting 0.01 passes with `14 track(s) meet ...`.
+  - Packaged release E2E: `dist/seda-0.1.101-win64/seda.exe board netclass set Default
+    --max-current-a 50` saved 50.0; `board check` exit 2, 27 checks, 14 current-capacity
+    violations.
+  - Release 0.1.101 built: `dist/seda-0.1.101-win64.zip` 10,649,981 bytes sha256
+    `bca06729aecd8ec2718211185a99945ce8f607b5a97090a77ce30f6f60362c9b`;
+    `dist/seda-0.1.101-setup.exe` 9,094,223 bytes sha256
+    `6503ae0b919011342a60564963894bd4651716b195f1d71b1a686f2c174c20da`;
+    `seda.exe` sha256 `ad216a2da41d03987de38893c5e86453c66d386eeb2aa0a8688d87caf4365a91`;
+    `seda-gui.exe` sha256 `04fdf5880656ae6902b75171a060b99a3d6d5f330ea5effc5748d3e6f58cb329`;
+    `seda-routing.exe` (sEDA-Routing 0.1.101) sha256
+    `dba5eb1af16dc419f5c35d10d68b55cdec783997a6fd3d1a0a088c358f9f0bcf`;
+    `opencode-bridge.exe` sha256 `0679e9c1e1f33d077d9b125d38fd5eac61d39dc63638c21411f55e7c39c08838`.
+  - P3 1.0.4 native/PCB/schematic files untouched.
+  - GitHub push intentionally skipped per user instruction; local commit only.

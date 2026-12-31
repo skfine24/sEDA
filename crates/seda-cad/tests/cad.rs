@@ -821,6 +821,7 @@ fn drc_net_length_and_diff_pair_skew_limits() {
         max_skew_mm: Some(0.5),
         impedance_ohm: None,
         impedance_tolerance_pct: None,
+        max_current_a: None,
     });
     let report = run_drc(&project, &lib);
     let net_len = report.checks.iter().find(|c| c.name == "net_length").unwrap();
@@ -1200,6 +1201,7 @@ fn drc_impedance_check_uses_stackup_dielectrics_and_netclass_target() {
         max_skew_mm: None,
         impedance_ohm: Some(target),
         impedance_tolerance_pct: Some(tol),
+        max_current_a: None,
     };
     project.netclasses.push(mk_imp(z, 5.0));
     let imp_check = |p: &Project| {

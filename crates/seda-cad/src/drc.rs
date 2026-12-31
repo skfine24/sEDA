@@ -567,6 +567,19 @@ fn drc_pad_shape(p: &crate::PadCopper) -> Shape {
     }
 }
 
+/// Temperature rise used by the native IPC-2221 track current-capacity check.
+const DRC_CURRENT_TEMP_RISE_C: f64 = 10.0;
+
+/// IPC-2221 conductor current capacity (A) for a track width/thickness in mm at a given rise.
+fn ipc2221_capacity_a(width_mm: f64, thickness_mm: f64, external: bool, temp_rise_c: f64) -> f64 {
+    let area_mil2 = (width_mm / 0.0254) * (thickness_mm / 0.0254);
+    if !area_mil2.is_finite() || area_mil2 <= 0.0 || temp_rise_c <= 0.0 {
+        return 0.0;
+    }
+    let k = if external { 0.048 } else { 0.024 };
+    k * temp_rise_c.powf(0.44) * area_mil2.powf(0.725)
+}
+
 pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
     let mut checks: Vec<DrcCheck> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();
@@ -2467,6 +2480,64 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
         });
     }
 
+    // 11b. Track current capacity (netclass `max_current_a`, IPC-2221 at 10 C rise).
+    {
+        let mut items: Vec<String> = Vec::new();
+        let mut checked = 0usize;
+        let copper_count = board.copper_count();
+        for t in &board.tracks {
+            if t.net.trim().is_empty() {
+                continue;
+            }
+            let Some(limit) = project.netclass_for(&t.net).max_current_a else {
+                continue;
+            };
+            checked += 1;
+            let layer_idx = t.layer.min(copper_count.saturating_sub(1));
+            let external = layer_idx == 0 || layer_idx + 1 == copper_count;
+            let thickness = board
+                .copper_layers
+                .iter()
+                .find(|l| l.stack_index == layer_idx)
+                .map(|l| l.thickness_mm)
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .unwrap_or(0.035);
+            let capacity =
+                ipc2221_capacity_a(t.width, thickness, external, DRC_CURRENT_TEMP_RISE_C);
+            if capacity + 1e-9 < limit {
+                let layer_name = board.layer_name(layer_idx).unwrap_or("?");
+                items.push(format!(
+                    "track {} (net {}) on {} width {:.3} mm: IPC-2221 capacity {:.2} A < required max_current_a {:.2} A ({} layer, {:.3} mm Cu, dT {:.0} C)",
+                    t.id,
+                    t.net,
+                    layer_name,
+                    t.width,
+                    capacity,
+                    limit,
+                    if external { "external" } else { "internal" },
+                    thickness,
+                    DRC_CURRENT_TEMP_RISE_C
+                ));
+            }
+        }
+        let ok = items.is_empty();
+        checks.push(DrcCheck {
+            name: "track_current_capacity".into(),
+            ok,
+            detail: if checked == 0 {
+                "no max_current_a limits configured".into()
+            } else if ok {
+                format!(
+                    "{checked} track(s) meet netclass max_current_a limits (IPC-2221, dT {:.0} C)",
+                    DRC_CURRENT_TEMP_RISE_C
+                )
+            } else {
+                format!("{} track current-capacity violation(s)", items.len())
+            },
+            items,
+        });
+    }
+
     // 12. Solder-mask web between different-net pads on the same outer side.
     {
         let mut items_out: Vec<String> = Vec::new();
@@ -2614,6 +2685,54 @@ mod tests {
         assert_eq!(regions[2], regions[4]);
         assert_ne!(regions[0], regions[2], "same-row runs separated by a blocked gap stay separate");
         assert_ne!(regions[0], regions[5], "a far row does not connect");
+    }
+
+    #[test]
+    fn track_current_capacity_uses_ipc2221_and_netclass_limit() {
+        // IPC-2221 sanity: 1 mm wide, 1 oz (0.035 mm) external at 10 C rise is ~2.4 A;
+        // internal layers have half the external coefficient (~1.2 A).
+        let ext = ipc2221_capacity_a(1.0, 0.035, true, 10.0);
+        let int = ipc2221_capacity_a(1.0, 0.035, false, 10.0);
+        assert!((ext - 2.39).abs() < 0.05, "external capacity {ext}");
+        assert!((int - 1.195).abs() < 0.03, "internal capacity {int}");
+        assert!(ipc2221_capacity_a(2.0, 0.035, true, 10.0) > ext * 1.6);
+
+        let lib = Library::builtin();
+        let mut project = Project::new("current");
+        crate::set_outline_rect(&mut project, 0.0, 0.0, 40.0, 30.0).unwrap();
+        let mut nc = seda_core::NetClass::default();
+        nc.name = "POWER".into();
+        nc.nets = vec!["VCC".into()];
+        nc.max_current_a = Some(2.0);
+        project.netclasses.push(nc);
+        project.board.tracks.push(seda_core::Track {
+            id: "t1".into(),
+            net: "VCC".into(),
+            layer: 0,
+            width: 0.2,
+            points: vec![Point2::new(5.0, 10.0), Point2::new(15.0, 10.0)],
+            locked: false,
+        });
+        let report = run_drc(&project, &lib);
+        let check = report
+            .checks
+            .iter()
+            .find(|c| c.name == "track_current_capacity")
+            .unwrap();
+        assert!(!check.ok, "{check:?}");
+        assert!(
+            check.items[0].contains("IPC-2221 capacity") && check.items[0].contains("max_current_a 2.00 A"),
+            "{:?}",
+            check.items
+        );
+        project.board.tracks[0].width = 2.0;
+        let report = run_drc(&project, &lib);
+        let check = report
+            .checks
+            .iter()
+            .find(|c| c.name == "track_current_capacity")
+            .unwrap();
+        assert!(check.ok, "{:?}", check.items);
     }
 
     #[test]

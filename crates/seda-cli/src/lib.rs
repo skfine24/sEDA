@@ -670,6 +670,9 @@ enum NetclassCmd {
         /// Allowed impedance tolerance percent (default 10 when --impedance-ohm is set).
         #[arg(long)]
         impedance_tolerance_pct: Option<f64>,
+        /// Maximum continuous track current for nets in this class (A, IPC-2221 DRC at 10 °C rise).
+        #[arg(long)]
+        max_current_a: Option<f64>,
     },
     /// Remove a netclass (Default cannot be removed; its nets fall back to Default).
     Remove { name: String },
@@ -2369,6 +2372,7 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
                 max_skew,
                 impedance_ohm,
                 impedance_tolerance_pct,
+                max_current_a,
             } => {
                 let split_csv = |value: Option<String>| {
                     value.map(|s| {
@@ -2391,6 +2395,7 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
                     max_skew,
                     impedance_ohm,
                     impedance_tolerance_pct,
+                    max_current_a,
                 )?;
             }
             NetclassCmd::Remove { name } => {
