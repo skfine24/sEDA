@@ -6,16 +6,16 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde_json::{json, Value};
-use seda_cad::{import_spcb_route_incremental, pad_net_map};
+use seda_cad::{import_routing_incremental, pad_net_map};
 use seda_core::Project;
 use seda_kicad::{write_kicad_pcb, write_kicad_pro};
 use seda_library::Library;
 
-use crate::route_req::build_spcb_requirements;
+use crate::route_req::build_routing_requirements;
 
 #[derive(Debug, Clone)]
 pub struct IncrementalConfig {
-    pub spcb: PathBuf,
+    pub routing_bin: PathBuf,
     pub work_dir: PathBuf,
     pub plans_dir: PathBuf,
     pub stem: String,
@@ -95,7 +95,7 @@ pub fn parse_net_list(value: Option<&str>) -> Vec<String> {
 }
 
 /// Route only `nets` on the current board placement, preserving all other existing copper.
-/// Exports a board WITH existing tracks, runs `spcb optimize --include-nets`, merges the plan.
+/// Exports a board WITH existing tracks, runs `seda-routing optimize --include-nets`, merges the plan.
 pub fn run_incremental_route(
     project: &mut Project,
     library: &Library,
@@ -120,7 +120,7 @@ pub fn run_incremental_route(
     // Export the CURRENT board with existing tracks/vias for incremental routing.
     let mut warnings = write_kicad_pcb(project, library, &work_pcb, true)?;
     write_kicad_pro(project, &work_pro, &cfg.stem)?;
-    let (req, req_summary) = build_spcb_requirements(project, library);
+    let (req, req_summary) = build_routing_requirements(project, library);
     let mut req_text = serde_json::to_string_pretty(&req).map_err(|e| e.to_string())?;
     req_text.push('\n');
     std::fs::write(&req_path, req_text)
@@ -188,17 +188,17 @@ pub fn run_incremental_route(
     if cfg.no_avoid_plane_voids {
         args.push("--no-avoid-plane-voids".into());
     }
-    let output = Command::new(&cfg.spcb)
+    let output = Command::new(&cfg.routing_bin)
         .args(&args)
         .output()
-        .map_err(|e| format!("failed to run spcb {}: {e}", cfg.spcb.display()))?;
+        .map_err(|e| format!("failed to run seda-routing {}: {e}", cfg.routing_bin.display()))?;
     let exit_code = output.status.code().unwrap_or(1);
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
     let stdout_summary: Option<Value> =
         serde_json::from_str(String::from_utf8_lossy(&output.stdout).trim()).ok();
     if !plan_path.is_file() {
         return Err(format!(
-            "spcb incremental routing produced no plan (exit {exit_code}): {}",
+            "seda-routing incremental routing produced no plan (exit {exit_code}): {}",
             if stderr.is_empty() { stdout_summary.map(|v| v.to_string()).unwrap_or_default() } else { stderr }
         ));
     }
@@ -228,15 +228,15 @@ pub fn run_incremental_route(
             if names.is_empty() { nets.join(",") } else { names.join(",") }
         ));
     }
-    let import = import_spcb_route_incremental(project, &plan_path, nets)?;
+    let import = import_routing_incremental(project, &plan_path, nets)?;
     warnings.extend(import.warnings.clone());
     Ok(json!({
         "ok": import.unrouted.is_empty(),
         "nets": nets,
-        "spcb_args": args,
-        "spcb_exit_code": exit_code,
-        "spcb_stderr": if stderr.is_empty() { Value::Null } else { json!(stderr) },
-        "spcb_summary": stdout_summary,
+        "routing_args": args,
+        "routing_exit_code": exit_code,
+        "routing_stderr": if stderr.is_empty() { Value::Null } else { json!(stderr) },
+        "routing_summary": stdout_summary,
         "plan": plan_path,
         "imported": import,
         "tracks": metrics.tracks,
@@ -248,11 +248,11 @@ pub fn run_incremental_route(
     }))
 }
 
-/// Unrouted net names and reasons from an sPCB route plan JSON.
+/// Unrouted net names and reasons from an sEDA-Routing route plan JSON.
 pub fn read_plan_unrouted(plan_path: &Path) -> Result<Vec<(String, String)>, String> {
     let text = seda_core::read_text_bom(plan_path)?;
     let plan: Value = serde_json::from_str(&text)
-        .map_err(|e| format!("invalid sPCB route plan {}: {e}", plan_path.display()))?;
+        .map_err(|e| format!("invalid sEDA-Routing route plan {}: {e}", plan_path.display()))?;
     let mut out: Vec<(String, String)> = Vec::new();
     if let Some(list) = plan.get("unrouted").and_then(|u| u.as_array()) {
         for u in list {
@@ -278,7 +278,52 @@ pub fn read_plan_unrouted(plan_path: &Path) -> Result<Vec<(String, String)>, Str
     Ok(out)
 }
 
-/// Metrics parsed from an sPCB route plan JSON.
+/// Classify an sEDA-Routing unrouted reason into a stable diagnostic kind and English hint.
+/// Kinds: `pad_access`, `congestion`, `layer_restriction`, `generic`.
+pub fn diagnose_unrouted_reason(reason: &str) -> (&'static str, &'static str) {
+    let r = reason.to_ascii_lowercase();
+    if r.contains("congestion") || r.contains("ripped up") {
+        (
+            "congestion",
+            "Increase passes/attempts or enable fine retry / neck-down rescue, or adjust placement to reduce congestion.",
+        )
+    } else if r.contains("no path to pad") {
+        (
+            "pad_access",
+            "Try fine retry or auto neck-down, use a smaller grid, or move nearby footprints blocking the pad.",
+        )
+    } else if r.contains("no pad on")
+        || r.contains("no signal-layer access")
+        || r.contains("no layer accessible")
+        || r.contains("routing layer")
+        || r.contains("plane layers")
+    {
+        (
+            "layer_restriction",
+            "Check the signal-layer stackup and plane layers, or exclude this net from signal routing.",
+        )
+    } else {
+        (
+            "generic",
+            "Review placement and routing options, then retry the unrouted nets.",
+        )
+    }
+}
+
+/// Unrouted net diagnostics from an sEDA-Routing route plan JSON:
+/// `[{net, reason, kind, hint}]` with deduplicated nets (same order as `read_plan_unrouted`).
+pub fn read_plan_unrouted_details(plan_path: &Path) -> Result<Vec<Value>, String> {
+    let rows = read_plan_unrouted(plan_path)?;
+    Ok(rows
+        .into_iter()
+        .map(|(net, reason)| {
+            let (kind, hint) = diagnose_unrouted_reason(&reason);
+            json!({"net": net, "reason": reason, "kind": kind, "hint": hint})
+        })
+        .collect())
+}
+
+/// Metrics parsed from an sEDA-Routing route plan JSON.
 #[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 pub struct PlanMetrics {
     pub tracks: usize,
@@ -304,7 +349,7 @@ pub fn point_xy(v: &Value) -> Option<(f64, f64)> {
 pub fn read_plan_metrics(plan_path: &Path) -> Result<PlanMetrics, String> {
     let text = seda_core::read_text_bom(plan_path)?;
     let plan: Value = serde_json::from_str(&text)
-        .map_err(|e| format!("invalid sPCB route plan {}: {e}", plan_path.display()))?;
+        .map_err(|e| format!("invalid sEDA-Routing route plan {}: {e}", plan_path.display()))?;
     let mut m = PlanMetrics::default();
     if let Some(tracks) = plan.get("tracks").and_then(|t| t.as_array()) {
         m.tracks = tracks.len();
@@ -366,6 +411,51 @@ mod tests {
         assert_eq!(list.len(), 2);
         assert_eq!(list[0], ("A".to_string(), "congestion".to_string()));
         assert_eq!(list[1].0, "B");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn diagnose_unrouted_reason_classifies_kinds() {
+        assert_eq!(
+            diagnose_unrouted_reason("congestion cleanup: no path to pad U1.22").0,
+            "congestion"
+        );
+        assert_eq!(
+            diagnose_unrouted_reason("ripped up by congestion arbitration").0,
+            "congestion"
+        );
+        assert_eq!(diagnose_unrouted_reason("no path to pad U1.22").0, "pad_access");
+        assert_eq!(
+            diagnose_unrouted_reason("no pad on a signal layer (pads only on plane layers)").0,
+            "layer_restriction"
+        );
+        assert_eq!(
+            diagnose_unrouted_reason(
+                "no pad on an allowed routing layer (impedance target layer restriction)"
+            )
+            .0,
+            "layer_restriction"
+        );
+        assert_eq!(diagnose_unrouted_reason("unknown failure").0, "generic");
+    }
+
+    #[test]
+    fn read_plan_unrouted_details_adds_kind_and_hint() {
+        let dir = std::env::temp_dir().join(format!("seda-unrouted-detail-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("plan.route.json");
+        std::fs::write(
+            &p,
+            r#"{"tracks":[],"vias":[],"unrouted":[{"net":"NRF_IRQ","reason":"congestion cleanup: no path to pad U1.22"},{"net":"X","reason":"no path to pad U2.1"}]}"#,
+        )
+        .unwrap();
+        let details = read_plan_unrouted_details(&p).unwrap();
+        assert_eq!(details.len(), 2);
+        assert_eq!(details[0]["net"], "NRF_IRQ");
+        assert_eq!(details[0]["kind"], "congestion");
+        assert!(details[0]["hint"].as_str().unwrap().contains("passes/attempts"));
+        assert_eq!(details[1]["kind"], "pad_access");
+        assert!(details[1]["hint"].as_str().unwrap().contains("fine retry"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

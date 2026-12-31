@@ -1096,6 +1096,12 @@ fn ai_assistant_cli_and_web_chat_with_mock_server() {
     assert_eq!(code, 0);
     assert_eq!(doctor["capabilities"]["ai_assistant"], true);
     assert_eq!(doctor["ai"]["configured"], false);
+    // Routing engine identity: sEDA-Routing binary/capability/env names (legacy spcb keys gone).
+    assert!(doctor.get("routing_bin").is_some(), "doctor exposes routing_bin");
+    assert_eq!(doctor["capabilities"]["routing"].as_bool(), Some(doctor["routing_bin"].is_string()));
+    assert!(doctor.get("spcb").is_none());
+    assert!(doctor["env"].get("SEDA_ROUTING_BIN").is_some());
+    assert!(doctor["env"].get("SPCB_BIN").is_none());
 
     let mock = MockAi::start();
     let base = format!("http://127.0.0.1:{}/v1", mock.port);
@@ -3204,7 +3210,7 @@ fn serve_update_routing_options_and_route_mode_validation() {
     let bv: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(bv["ok"], false, "{body}");
     assert!(bv["error"].as_str().unwrap_or("").contains("microvia_drill"), "{body}");
-    // 5) route command rejects unknown modes before launching sPCB
+    // 5) route command rejects unknown modes before launching sEDA-Routing
     let (_, body) = http_request(port, "POST", "/api/command", Some(r#"{"cmd":"route","mode":"turbo"}"#));
     let bv: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(bv["ok"], false, "{body}");

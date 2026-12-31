@@ -1,6 +1,6 @@
-//! Build an sPCB `requirements.json` from sEDA netclasses.
+//! Build an sEDA-Routing `requirements.json` from sEDA netclasses.
 //!
-//! sPCB reads `.kicad_pro` netclasses, but does not resolve KiCad `netclass_patterns`
+//! sEDA-Routing reads `.kicad_pro` netclasses, but does not resolve KiCad `netclass_patterns`
 //! (and ignores some class details). sEDA resolves its own explicit nets + wildcard
 //! patterns + `max_length_mm` / `max_skew_mm` and passes explicit per-net overrides,
 //! length groups and diff-pair specs so the router sees the same rules as sEDA DRC.
@@ -78,15 +78,15 @@ fn pair_skew_limit(project: &Project, p_net: &str, n_net: &str) -> Option<f64> {
     }
 }
 
-/// Build the sPCB requirements JSON object for a project.
+/// Build the sEDA-Routing requirements JSON object for a project.
 ///
 /// - `overrides`: every project net gets explicit width/clearance/via values from its
 ///   resolved sEDA netclass (explicit assignment first, then wildcard patterns, then Default).
 /// - `length_groups`: one group per netclass with `max_length_mm`.
 /// - `diff_pairs`: explicit pairs (`_P/_N`, `_DP/_DM`, `+/-`) whose netclass sets
 ///   `max_skew_mm`; automatic `_P/_N` detection is disabled to avoid crystal false positives.
-/// - `skip_zone_nets`: preserved true (sEDA's existing sPCB default).
-pub fn build_spcb_requirements(project: &Project, library: &Library) -> (Value, Value) {
+/// - `skip_zone_nets`: preserved true (sEDA's existing sEDA-Routing default).
+pub fn build_routing_requirements(project: &Project, library: &Library) -> (Value, Value) {
     let nets = project_net_names(project, library);
     let mut overrides: Vec<Value> = Vec::with_capacity(nets.len());
     let mut class_nets: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
@@ -205,7 +205,7 @@ mod tests {
             impedance_ohm: None,
             impedance_tolerance_pct: None,
         });
-        let (req, summary) = build_spcb_requirements(&project, &lib);
+        let (req, summary) = build_routing_requirements(&project, &lib);
         assert_eq!(summary["overrides"], 6);
         assert_eq!(summary["length_groups"], 1);
         assert_eq!(summary["diff_pairs"], 1);

@@ -825,7 +825,7 @@ fn via_kind_is_through(kind: &ViaKind) -> bool {
 }
 
 impl ViaKind {
-    /// Parse an sPCB/KiCad via kind token; `None` for unknown tokens.
+    /// Parse an sEDA-Routing/KiCad via kind token; `None` for unknown tokens.
     pub fn from_token(token: &str) -> Option<Self> {
         match token.trim().to_ascii_lowercase().as_str() {
             "through" => Some(ViaKind::Through),
@@ -1220,7 +1220,7 @@ pub struct PlacementOptions {
     pub net_weights: BTreeMap<String, f64>,
 }
 
-/// Project-level sPCB routing defaults (used by CLI `route`, MCP `seda_route`, the Web
+/// Project-level sEDA-Routing routing defaults (used by CLI `route`, MCP `seda_route`, the Web
 /// routing dialog and incremental auto-route on footprint moves). CLI flags win over these
 /// values; boolean options are OR-combined with CLI flags.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1240,7 +1240,7 @@ pub struct RoutingOptions {
     pub strategy: Option<String>,
     #[serde(default)]
     pub seed: Option<u64>,
-    /// `spcb optimize --objective`: completion | width | vias.
+    /// `seda-routing optimize --objective`: completion | width | vias.
     #[serde(default)]
     pub objective: Option<String>,
     #[serde(default)]

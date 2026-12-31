@@ -1,0 +1,15 @@
+[package]
+name = "seda-routing-route"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+seda-routing-core = { path = "../seda-routing-core" }
+serde.workspace = true
+thiserror.workspace = true
+rayon.workspace = true
+
+[dev-dependencies]
+seda-routing-validate = { path = "../seda-routing-validate" }
+serde_json.workspace = true

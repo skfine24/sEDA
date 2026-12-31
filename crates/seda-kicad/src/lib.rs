@@ -89,7 +89,7 @@ fn pad_layers_kicad(layers: &[usize], count: usize, smd: bool) -> Vec<String> {
 /// Write a KiCad-compatible `.kicad_pcb`.
 ///
 /// `include_tracks` should be false when exporting a clean work board for
-/// sPCB routing (so the router plans every net from scratch).
+/// sEDA-Routing routing (so the router plans every net from scratch).
 pub fn write_kicad_pcb(
     project: &Project,
     library: &Library,

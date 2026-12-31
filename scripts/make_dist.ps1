@@ -15,7 +15,8 @@ param(
     [switch]$SkipBuild,
     [switch]$SkipInstaller,
     [string]$Version = "",
-    [string]$SpcbDir = "",
+    [Alias("SpcbDir")]
+    [string]$RoutingDir = "",
     [string]$BridgeDir = ""
 )
 $ErrorActionPreference = "Stop"
@@ -33,21 +34,21 @@ if (-not $Version) {
 $cargo = Join-Path $env:USERPROFILE ".cargo\bin\cargo.exe"
 if (-not (Test-Path $cargo)) { $cargo = "cargo" }
 
-if (-not $SpcbDir) {
-    foreach ($cand in @((Join-Path $root "sPCB-Routing"), (Join-Path $root "..\sPCB-Routing"))) {
+if (-not $RoutingDir) {
+    foreach ($cand in @((Join-Path $root "sEDA-Routing"), (Join-Path $root "..\sEDA-Routing"))) {
         if (Test-Path (Join-Path $cand "Cargo.toml")) {
-            $SpcbDir = [System.IO.Path]::GetFullPath($cand)
+            $RoutingDir = [System.IO.Path]::GetFullPath($cand)
             break
         }
     }
 }
-if (-not $SpcbDir -or -not (Test-Path (Join-Path $SpcbDir "Cargo.toml"))) {
-    throw "sPCB-Routing subproject not found (expected sPCB-Routing/ or sibling ../sPCB-Routing; or pass -SpcbDir)"
+if (-not $RoutingDir -or -not (Test-Path (Join-Path $RoutingDir "Cargo.toml"))) {
+    throw "sEDA-Routing subproject not found (expected sEDA-Routing/ or sibling ../sEDA-Routing; or pass -SpcbDir)"
 }
-$SpcbDir = [System.IO.Path]::GetFullPath($SpcbDir)
-$spcbToml = Get-Content (Join-Path $SpcbDir "Cargo.toml") -Raw
-$spcbVerMatch = [regex]::Match($spcbToml, '(?m)^version = "([^"]+)"')
-$spcbVersion = if ($spcbVerMatch.Success) { $spcbVerMatch.Groups[1].Value } else { "unknown" }
+$RoutingDir = [System.IO.Path]::GetFullPath($RoutingDir)
+$routingToml = Get-Content (Join-Path $RoutingDir "Cargo.toml") -Raw
+$routingVerMatch = [regex]::Match($routingToml, '(?m)^version = "([^"]+)"')
+$routingVersion = if ($routingVerMatch.Success) { $routingVerMatch.Groups[1].Value } else { "unknown" }
 
 if (-not $BridgeDir) {
     $cand = Join-Path $root "opencode-bridge"
@@ -65,10 +66,10 @@ if (-not $SkipBuild) {
     $env:CARGO_INCREMENTAL = "0"
     & $cargo build --release
     if ($LASTEXITCODE -ne 0) { throw "cargo build --release failed" }
-    Push-Location $SpcbDir
+    Push-Location $RoutingDir
     try {
         & $cargo build --release
-        if ($LASTEXITCODE -ne 0) { throw "sPCB-Routing cargo build --release failed" }
+        if ($LASTEXITCODE -ne 0) { throw "sEDA-Routing cargo build --release failed" }
     } finally {
         Pop-Location
     }
@@ -83,11 +84,11 @@ if (-not $SkipBuild) {
 
 $exe = Join-Path $root "target\release\seda.exe"
 $gui = Join-Path $root "target\release\seda-gui.exe"
-$spcb = Join-Path $SpcbDir "target\release\spcb.exe"
+$routingExe = Join-Path $RoutingDir "target\release\seda-routing.exe"
 $bridge = Join-Path $BridgeDir "target\release\opencode-bridge.exe"
 if (-not (Test-Path $exe)) { throw "release binary not found: $exe (run without -SkipBuild)" }
 if (-not (Test-Path $gui)) { throw "native GUI binary not found: $gui (run without -SkipBuild)" }
-if (-not (Test-Path $spcb)) { throw "bundled spcb binary not found: $spcb (run without -SkipBuild)" }
+if (-not (Test-Path $routingExe)) { throw "bundled seda-routing binary not found: $routingExe (run without -SkipBuild)" }
 if (-not (Test-Path $bridge)) { throw "bundled opencode-bridge binary not found: $bridge (run without -SkipBuild)" }
 
 $name = "seda-$Version-win64"
@@ -98,18 +99,18 @@ New-Item -ItemType Directory -Force -Path $pkg | Out-Null
 
 Copy-Item $exe (Join-Path $pkg "seda.exe") -Force
 Copy-Item $gui (Join-Path $pkg "seda-gui.exe") -Force
-Copy-Item $spcb (Join-Path $pkg "spcb.exe") -Force
+Copy-Item $routingExe (Join-Path $pkg "seda-routing.exe") -Force
 Copy-Item $bridge (Join-Path $pkg "opencode-bridge.exe") -Force
 Copy-Item (Join-Path $root "README.md") (Join-Path $pkg "README.md") -Force
 $license = Join-Path $root "LICENSE"
 if (Test-Path $license) { Copy-Item $license (Join-Path $pkg "LICENSE") -Force }
 $docs = Join-Path $root "docs"
 if (Test-Path $docs) { Copy-Item $docs (Join-Path $pkg "docs") -Recurse -Force }
-$spcbReadme = Join-Path $SpcbDir "README.md"
-if (Test-Path $spcbReadme) {
+$routingReadme = Join-Path $RoutingDir "README.md"
+if (Test-Path $routingReadme) {
     $pkgDocs = Join-Path $pkg "docs"
     New-Item -ItemType Directory -Force -Path $pkgDocs | Out-Null
-    Copy-Item $spcbReadme (Join-Path $pkgDocs "sPCB-Routing-README.md") -Force
+    Copy-Item $routingReadme (Join-Path $pkgDocs "sEDA-Routing-README.md") -Force
 }
 $bridgeReadme = Join-Path $BridgeDir "README.md"
 if (Test-Path $bridgeReadme) {
@@ -132,8 +133,8 @@ $sha = (Get-FileHash (Join-Path $pkg "seda.exe") -Algorithm SHA256).Hash.ToLower
 $size = (Get-Item (Join-Path $pkg "seda.exe")).Length
 $guiSha = (Get-FileHash (Join-Path $pkg "seda-gui.exe") -Algorithm SHA256).Hash.ToLower()
 $guiSize = (Get-Item (Join-Path $pkg "seda-gui.exe")).Length
-$spcbSha = (Get-FileHash (Join-Path $pkg "spcb.exe") -Algorithm SHA256).Hash.ToLower()
-$spcbSize = (Get-Item (Join-Path $pkg "spcb.exe")).Length
+$routingSha = (Get-FileHash (Join-Path $pkg "seda-routing.exe") -Algorithm SHA256).Hash.ToLower()
+$routingSize = (Get-Item (Join-Path $pkg "seda-routing.exe")).Length
 $bridgeSha = (Get-FileHash (Join-Path $pkg "opencode-bridge.exe") -Algorithm SHA256).Hash.ToLower()
 $bridgeSize = (Get-Item (Join-Path $pkg "opencode-bridge.exe")).Length
 $commit = ""
@@ -147,7 +148,7 @@ $notes = @"
 Self-contained Windows x64 release of sEDA: schematic capture, BOM, native PCB CAD,
 ERC/DRC, Gerber/Excellon export, A4 PDF / PNG / XLSX outputs, AP214 STEP export/import
 (assembly hierarchy, CSG shape fusion, copper layers, silkscreen, drill holes), bundled
-sPCB-Routing $spcbVersion routing engine (spcb.exe), embedded opencode-bridge $bridgeVersion
+sEDA-Routing $routingVersion routing engine (seda-routing.exe), embedded opencode-bridge $bridgeVersion
 OpenAI-compatible OpenCode adapter (opencode-bridge.exe + seda-cli skill), release update
 check/self-update (seda update + --list/--release + editor auto-check/Update dialog with release selector),
 native via-in-pad DRC + package DRC quality gate, embedded Web editor, MCP stdio server and AI assistant.
@@ -157,7 +158,7 @@ native via-in-pad DRC + package DRC quality gate, embedded Web editor, MCP stdio
 - Commit: $commit
 - Native window app: seda-gui.exe ($guiSize bytes, SHA-256 $guiSha)
 - CLI executable: seda.exe ($size bytes, SHA-256 $sha)
-- Bundled router: spcb.exe (sPCB-Routing $spcbVersion, $spcbSize bytes, SHA-256 $spcbSha)
+- Bundled router: seda-routing.exe (sEDA-Routing $routingVersion, $routingSize bytes, SHA-256 $routingSha)
 - Bundled OpenCode bridge: opencode-bridge.exe ($bridgeVersion, $bridgeSize bytes, SHA-256 $bridgeSha)
 - Windows installer: seda-$Version-setup.exe (Inno Setup; default folder C:\Program Files\SYUBEA\sEDA)
 - Languages: editor UI in Korean, Spanish and English (select in the top bar; ?lang=ko|es|en URL override)
@@ -202,7 +203,7 @@ Set-Content -Path (Join-Path $pkg "RELEASE_NOTES.md") -Value $notes -Encoding UT
 $files = @(
     "seda.exe",
     "seda-gui.exe",
-    "spcb.exe",
+    "seda-routing.exe",
     "opencode-bridge.exe",
     "README.md",
     "LICENSE",
@@ -275,7 +276,7 @@ Write-Output "package: $pkg"
 Write-Output "zip:     $zip ($((Get-Item $zip).Length) bytes)"
 Write-Output "exe:     $((Get-Item (Join-Path $pkg 'seda.exe')).Length) bytes  sha256=$sha"
 Write-Output "gui:     $((Get-Item (Join-Path $pkg 'seda-gui.exe')).Length) bytes  sha256=$guiSha"
-Write-Output "spcb:    $spcbSize bytes  sha256=$spcbSha  (sPCB-Routing $spcbVersion)"
+Write-Output "routing: $routingSize bytes  sha256=$routingSha  (sEDA-Routing $routingVersion)"
 Write-Output "bridge:  $bridgeSize bytes  sha256=$bridgeSha  (opencode-bridge $bridgeVersion)"
 if ($setupLine) { Write-Output $setupLine }
 Write-Output "commit:  $commit"

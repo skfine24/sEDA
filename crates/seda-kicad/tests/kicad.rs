@@ -100,7 +100,7 @@ fn export_writes_kicad_pcb_sch_and_pro_mirrors() {
     assert_eq!(classes[0]["track_width"], 0.25);
     assert_eq!(pro["board"]["design_settings"]["rules"]["min_track_width"], 0.15);
 
-    // omit tracks for a clean sPCB work board
+    // omit tracks for a clean sEDA-Routing work board
     let export2 = export_kicad(&project, &lib, &dir, "clean", false).unwrap();
     assert!(export2.warnings.is_empty());
     let clean = std::fs::read_to_string(dir.join("clean.kicad_pcb")).unwrap();

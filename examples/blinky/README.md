@@ -1,7 +1,7 @@
 # blinky example
 
 A 2-layer 60×40 mm board with an ATtiny85, AMS1117-3.3 LDO, decoupling capacitors, an LED and
-a 2-pin power header, routed by sPCB-Routing (`seda route --optimize`).
+a 2-pin power header, routed by sEDA-Routing (`seda route --optimize`).
 
 Open or inspect it:
 

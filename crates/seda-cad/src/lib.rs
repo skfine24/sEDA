@@ -1,5 +1,5 @@
 //! PCB CAD document operations: schematic-to-board sync, editing commands,
-//! sPCB plan import, native DRC and SVG rendering.
+//! sEDA-Routing plan import, native DRC and SVG rendering.
 
 pub mod drc;
 pub mod render;
@@ -872,19 +872,19 @@ pub fn remove_via(project: &mut Project, id: &str) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// sPCB plan import
+// sEDA-Routing plan import
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Deserialize)]
-struct SpcbPlacementPlan {
+struct RoutingPlacementPlan {
     #[serde(default)]
-    moves: Vec<SpcbMove>,
+    moves: Vec<RoutingMove>,
     #[serde(default)]
     fixed: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
-struct SpcbMove {
+struct RoutingMove {
     reference: String,
     x: f64,
     y: f64,
@@ -895,11 +895,11 @@ struct SpcbMove {
 }
 
 #[derive(Debug, Deserialize)]
-struct SpcbRoutePlan {
+struct RoutingPlan {
     #[serde(default)]
-    tracks: Vec<SpcbTrack>,
+    tracks: Vec<RoutingTrack>,
     #[serde(default)]
-    vias: Vec<SpcbVia>,
+    vias: Vec<RoutingVia>,
     #[serde(default)]
     unrouted: Vec<serde_json::Value>,
     /// Authoritative nets replaced by this plan; empty for older plans.
@@ -908,7 +908,7 @@ struct SpcbRoutePlan {
 }
 
 #[derive(Debug, Deserialize)]
-struct SpcbTrack {
+struct RoutingTrack {
     net: String,
     layer: usize,
     width: f64,
@@ -918,7 +918,7 @@ struct SpcbTrack {
 }
 
 #[derive(Debug, Deserialize)]
-struct SpcbVia {
+struct RoutingVia {
     net: String,
     x: f64,
     y: f64,
@@ -932,7 +932,7 @@ struct SpcbVia {
     kind: Option<String>,
 }
 
-fn spcb_via_kind(kind: Option<&str>, layers: &[usize], copper_count: usize) -> ViaKind {
+fn routing_via_kind(kind: Option<&str>, layers: &[usize], copper_count: usize) -> ViaKind {
     if let Some(k) = kind.and_then(ViaKind::from_token) {
         return k;
     }
@@ -952,7 +952,7 @@ fn spcb_via_kind(kind: Option<&str>, layers: &[usize], copper_count: usize) -> V
     }
 }
 
-fn unique_spcb_id(base: &str, used: &mut BTreeSet<String>) -> String {
+fn unique_routing_id(base: &str, used: &mut BTreeSet<String>) -> String {
     if used.insert(base.to_string()) {
         return base.to_string();
     }
@@ -966,7 +966,7 @@ fn unique_spcb_id(base: &str, used: &mut BTreeSet<String>) -> String {
     }
 }
 
-pub fn import_spcb_plans(
+pub fn import_routing_plans(
     project: &mut Project,
     placement_path: Option<&std::path::Path>,
     route_path: Option<&std::path::Path>,
@@ -975,8 +975,8 @@ pub fn import_spcb_plans(
     let copper_count = project.board.copper_count();
     if let Some(p) = placement_path {
         let text = seda_core::read_text_bom(p)?;
-        let plan: SpcbPlacementPlan = serde_json::from_str(&text)
-            .map_err(|e| format!("invalid sPCB placement plan {}: {e}", p.display()))?;
+        let plan: RoutingPlacementPlan = serde_json::from_str(&text)
+            .map_err(|e| format!("invalid sEDA-Routing placement plan {}: {e}", p.display()))?;
         for mv in &plan.moves {
             if let Some(fp) = project
                 .board
@@ -1014,8 +1014,8 @@ pub fn import_spcb_plans(
     }
     if let Some(p) = route_path {
         let text = seda_core::read_text_bom(p)?;
-        let plan: SpcbRoutePlan = serde_json::from_str(&text)
-            .map_err(|e| format!("invalid sPCB route plan {}: {e}", p.display()))?;
+        let plan: RoutingPlan = serde_json::from_str(&text)
+            .map_err(|e| format!("invalid sEDA-Routing route plan {}: {e}", p.display()))?;
         let replacing = !plan.replaced_nets.is_empty();
         let replaced: BTreeSet<&str> = plan.replaced_nets.iter().map(|s| s.as_str()).collect();
         let mut existing_ids: BTreeSet<String> = BTreeSet::new();
@@ -1035,9 +1035,9 @@ pub fn import_spcb_plans(
                     .push(format!("route plan track #{i} uses layer {} outside board stack; skipped", t.layer));
                 continue;
             }
-            let base = t.uuid.unwrap_or_else(|| format!("spcb-track-{i}"));
+            let base = t.uuid.unwrap_or_else(|| format!("routing-track-{i}"));
             let id = if replacing {
-                unique_spcb_id(&base, &mut existing_ids)
+                unique_routing_id(&base, &mut existing_ids)
             } else {
                 base
             };
@@ -1062,10 +1062,10 @@ pub fn import_spcb_plans(
             if layers.is_empty() {
                 layers = (0..copper_count).collect();
             }
-            let kind = spcb_via_kind(v.kind.as_deref(), &layers, copper_count);
-            let base = v.uuid.unwrap_or_else(|| format!("spcb-via-{i}"));
+            let kind = routing_via_kind(v.kind.as_deref(), &layers, copper_count);
+            let base = v.uuid.unwrap_or_else(|| format!("routing-via-{i}"));
             let id = if replacing {
-                unique_spcb_id(&base, &mut existing_ids)
+                unique_routing_id(&base, &mut existing_ids)
             } else {
                 base
             };
@@ -1120,10 +1120,10 @@ pub fn import_spcb_plans(
     Ok(report)
 }
 
-/// Merge an sPCB incremental route plan (`spcb optimize --include-nets ...`): existing
+/// Merge an sEDA-Routing incremental route plan (`seda-routing optimize --include-nets ...`): existing
 /// tracks and vias of the `replaced_nets` are removed, the plan's tracks/vias are appended,
 /// and all other copper is preserved.
-pub fn import_spcb_route_incremental(
+pub fn import_routing_incremental(
     project: &mut Project,
     route_path: &std::path::Path,
     replaced_nets: &[String],
@@ -1131,8 +1131,8 @@ pub fn import_spcb_route_incremental(
     let mut report = PlanImportReport::default();
     let copper_count = project.board.copper_count();
     let text = seda_core::read_text_bom(route_path)?;
-    let plan: SpcbRoutePlan = serde_json::from_str(&text)
-        .map_err(|e| format!("invalid sPCB route plan {}: {e}", route_path.display()))?;
+    let plan: RoutingPlan = serde_json::from_str(&text)
+        .map_err(|e| format!("invalid sEDA-Routing route plan {}: {e}", route_path.display()))?;
     let replaced: std::collections::BTreeSet<&str> =
         replaced_nets.iter().map(|s| s.as_str()).collect();
     let before_tracks = project.board.tracks.len();
@@ -1157,11 +1157,11 @@ pub fn import_spcb_route_incremental(
             ));
             continue;
         }
-        let mut id = t.uuid.unwrap_or_else(|| format!("spcb-inc-trk-{i}"));
+        let mut id = t.uuid.unwrap_or_else(|| format!("routing-inc-trk-{i}"));
         if !existing_ids.insert(id.clone()) {
             let mut n = 0usize;
             loop {
-                let cand = format!("spcb-inc-trk-{i}-{n}");
+                let cand = format!("routing-inc-trk-{i}-{n}");
                 if existing_ids.insert(cand.clone()) {
                     id = cand;
                     break;
@@ -1186,11 +1186,11 @@ pub fn import_spcb_route_incremental(
         if layers.is_empty() {
             layers = (0..copper_count).collect();
         }
-        let mut id = v.uuid.unwrap_or_else(|| format!("spcb-inc-via-{i}"));
+        let mut id = v.uuid.unwrap_or_else(|| format!("routing-inc-via-{i}"));
         if !existing_ids.insert(id.clone()) {
             let mut n = 0usize;
             loop {
-                let cand = format!("spcb-inc-via-{i}-{n}");
+                let cand = format!("routing-inc-via-{i}-{n}");
                 if existing_ids.insert(cand.clone()) {
                     id = cand;
                     break;
@@ -1198,7 +1198,7 @@ pub fn import_spcb_route_incremental(
                 n += 1;
             }
         }
-        let kind = spcb_via_kind(v.kind.as_deref(), &layers, copper_count);
+        let kind = routing_via_kind(v.kind.as_deref(), &layers, copper_count);
         project.board.vias.push(Via {
             id,
             net: v.net,

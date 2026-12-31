@@ -1,4 +1,4 @@
-//! `seda` CLI: AI-first schematic, BOM, PCB CAD, sPCB routing bridge,
+//! `seda` CLI: AI-first schematic, BOM, PCB CAD, sEDA-Routing routing bridge,
 //! native Gerber export, embedded Web editor and MCP server.
 #![recursion_limit = "512"]
 
@@ -30,7 +30,7 @@ use serde_json::{json, Value};
 use seda_bom::{bom_to_csv, bom_to_jlc_csv, bom_to_markdown, build_bom, BomOptions};
 use seda_cad::{
     add_board_footprint, add_board_text, add_track, add_via, add_zone, board_stats,
-    board_summary, import_spcb_plans, move_footprint, remove_footprint, render_board_svg,
+    board_summary, import_routing_plans, move_footprint, remove_footprint, render_board_svg,
     run_drc, set_copper_layers, set_footprint_fields, set_footprint_model, set_outline_rect,
     sync_board,
 };
@@ -57,7 +57,7 @@ use project::{
 #[command(
     name = "seda",
     version,
-    about = "sEDA: AI-first schematic, BOM, PCB CAD editor with KiCad-compatible output, Gerber export and sPCB routing"
+    about = "sEDA: AI-first schematic, BOM, PCB CAD editor with KiCad-compatible output, Gerber export and sEDA-Routing routing"
 )]
 struct Cli {
     /// Project directory or `<name>.seda.json` file.
@@ -106,7 +106,7 @@ enum Commands {
     Board(BoardArgs),
     /// Design skill library commands.
     Skill(SkillArgs),
-    /// Route the board through the sPCB-Routing engine.
+    /// Route the board through the sEDA-Routing engine.
     Route(RouteArgs),
     /// Firmware / behavior logic designed with the board (signals, behaviors, simulation, codegen).
     Firmware(FirmwareArgs),
@@ -833,19 +833,19 @@ struct SimulateArgs {
 
 #[derive(Args)]
 struct RouteArgs {
-    /// Use `spcb optimize` (multi-strategy) instead of `spcb plan`.
+    /// Use `seda-routing optimize` (multi-strategy) instead of `seda-routing plan`.
     #[arg(long)]
     optimize: bool,
-    /// Let sPCB run placement before routing (`spcb plan --stage all`, or a placement step followed by `spcb optimize` when combined with --optimize).
+    /// Let sEDA-Routing run placement before routing (`seda-routing plan --stage all`, or a placement step followed by `seda-routing optimize` when combined with --optimize).
     #[arg(long)]
     place: bool,
     #[arg(long)]
     seed: Option<u64>,
     #[arg(long)]
     grid: Option<f64>,
-    #[arg(long, help = "Comma list of grids for spcb optimize (overrides --grid)")]
+    #[arg(long, help = "Comma list of grids for seda-routing optimize (overrides --grid)")]
     grids: Option<String>,
-    #[arg(long, help = "Additional seeds to try in spcb optimize, e.g. \"2,3\"")]
+    #[arg(long, help = "Additional seeds to try in seda-routing optimize, e.g. \"2,3\"")]
     seeds: Option<String>,
     #[arg(long)]
     passes: Option<usize>,
@@ -920,9 +920,9 @@ struct RouteArgs {
     objective: Option<String>,
     #[arg(long)]
     neck_caps: Option<String>,
-    /// Explicit path to the spcb executable (default: SPCB_BIN / PATH / sibling workspace).
-    #[arg(long)]
-    spcb: Option<PathBuf>,
+    /// Explicit path to the seda-routing executable (default: SEDA_ROUTING_BIN / PATH / sibling workspace).
+    #[arg(long = "routing-bin", alias = "spcb")]
+    routing_bin: Option<PathBuf>,
     /// Also run kicad-cli DRC on the saved `.kicad_pcb` when KiCad is installed.
     #[arg(long)]
     drc: bool,
@@ -936,7 +936,7 @@ struct RouteArgs {
     /// Maximum incremental reroute evaluations during `--joint` placement refinement (default 6; 0 disables).
     #[arg(long)]
     refine: Option<usize>,
-    /// Iterations for sPCB placement optimization in `--joint` candidates.
+    /// Iterations for sEDA-Routing placement optimization in `--joint` candidates.
     #[arg(long)]
     place_iterations: Option<usize>,
     /// Incremental routing: reroute only the selected nets, preserving all other copper.
@@ -1425,57 +1425,85 @@ pub(crate) fn model_check_report(
     })
 }
 
-pub(crate) fn find_spcb(override_path: Option<&Path>) -> Option<PathBuf> {
-    if let Some(p) = override_path {
-        if p.is_file() {
-            return Some(p.to_path_buf());
-        }
-    }
-    if let Ok(v) = std::env::var("SPCB_BIN") {
-        let p = PathBuf::from(v.trim());
-        if !v.trim().is_empty() && p.is_file() {
-            return Some(p);
-        }
-    }
-    let exe_name = if cfg!(windows) { "spcb.exe" } else { "spcb" };
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            // Same directory next to seda
-            let sibling = dir.join(exe_name);
-            if sibling.is_file() {
-                return Some(sibling);
-            }
-            // Sibling workspace (C:\MCP\sEDA + C:\MCP\sPCB-Routing, generic relative)
-            let ws = dir.join("..").join("..").join("..").join("sPCB-Routing");
-            for rel in [
-                PathBuf::from("target").join("release").join(exe_name),
-                PathBuf::from("target").join("debug").join(exe_name),
-            ] {
-                let p = ws.join(&rel);
+/// Locate the bundled sEDA-Routing executable. Search order: explicit override,
+/// `SEDA_ROUTING_BIN` (legacy `SPCB_BIN`), next to `seda`, the embedded
+/// `sEDA-Routing/` workspace (repo `target/{release,debug}` and sibling workspaces,
+/// including legacy `sPCB-Routing/`), current directory, then `PATH`. The new
+/// `seda-routing` binary is preferred over the legacy `spcb` binary everywhere.
+pub(crate) fn find_routing_bin(override_path: Option<&Path>) -> Option<PathBuf> {
+    fn scan_workspace(base: &Path, exe_names: &[&str; 2]) -> Option<PathBuf> {
+        for exe_name in exe_names {
+            for profile in ["release", "debug"] {
+                let p = base.join("target").join(profile).join(exe_name);
                 if p.is_file() {
                     return Some(p);
                 }
             }
         }
+        None
+    }
+    if let Some(p) = override_path {
+        if p.is_file() {
+            return Some(p.to_path_buf());
+        }
+    }
+    for var in ["SEDA_ROUTING_BIN", "SPCB_BIN"] {
+        if let Ok(v) = std::env::var(var) {
+            let p = PathBuf::from(v.trim());
+            if !v.trim().is_empty() && p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    let exe_names: [&str; 2] = if cfg!(windows) {
+        ["seda-routing.exe", "spcb.exe"]
+    } else {
+        ["seda-routing", "spcb"]
+    };
+    let project_dirs = ["sEDA-Routing", "sPCB-Routing"];
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            // Same directory next to seda (release package / installer).
+            for exe_name in exe_names {
+                let sibling = dir.join(exe_name);
+                if sibling.is_file() {
+                    return Some(sibling);
+                }
+            }
+            // Embedded workspace root (target/debug or target/release -> repo root).
+            if let Some(repo_root) = dir.parent().and_then(|p| p.parent()) {
+                for project_dir in project_dirs {
+                    if let Some(p) = scan_workspace(&repo_root.join(project_dir), &exe_names) {
+                        return Some(p);
+                    }
+                }
+            }
+            // Sibling workspace (e.g. C:\\MCP\\sEDA + C:\\MCP\\sEDA-Routing).
+            if let Some(sibling_root) = dir.parent().and_then(|p| p.parent()).and_then(|p| p.parent()) {
+                for project_dir in project_dirs {
+                    if let Some(p) = scan_workspace(&sibling_root.join(project_dir), &exe_names) {
+                        return Some(p);
+                    }
+                }
+            }
+        }
     }
     if let Ok(cur) = std::env::current_dir() {
-        for base in [cur.join("sPCB-Routing"), cur.join("..").join("sPCB-Routing")] {
-            for rel in [
-                PathBuf::from("target").join("release").join(exe_name),
-                PathBuf::from("target").join("debug").join(exe_name),
-            ] {
-                let p = base.join(&rel);
-                if p.is_file() {
+        for project_dir in project_dirs {
+            for base in [cur.join(project_dir), cur.join("..").join(project_dir)] {
+                if let Some(p) = scan_workspace(&base, &exe_names) {
                     return Some(p);
                 }
             }
         }
     }
     if let Ok(path_var) = std::env::var("PATH") {
-        for dir in std::env::split_paths(&path_var) {
-            let p = dir.join(exe_name);
-            if p.is_file() {
-                return Some(p);
+        for exe_name in exe_names {
+            for dir in std::env::split_paths(&path_var) {
+                let p = dir.join(exe_name);
+                if p.is_file() {
+                    return Some(p);
+                }
             }
         }
     }
@@ -1527,7 +1555,7 @@ pub(crate) fn find_kicad_cli() -> Option<PathBuf> {
 }
 
 fn cmd_doctor(project: &Path) -> Result<i32, String> {
-    let spcb = find_spcb(None);
+    let routing_bin = find_routing_bin(None);
     let kicad = find_kicad_cli();
     let project_info = match load_project(project) {
         Ok(ctx) => json!({
@@ -1551,7 +1579,7 @@ fn cmd_doctor(project: &Path) -> Result<i32, String> {
         "arch": std::env::consts::ARCH,
         "native_schema": seda_core::SCHEMA_VERSION,
         "project": project_info,
-        "spcb": spcb.as_ref().map(|p| p.to_string_lossy().to_string()),
+        "routing_bin": routing_bin.as_ref().map(|p| p.to_string_lossy().to_string()),
         "kicad_cli": kicad.as_ref().map(|p| p.to_string_lossy().to_string()),
         "kicad_optional": true,
         "capabilities": {
@@ -1563,7 +1591,7 @@ fn cmd_doctor(project: &Path) -> Result<i32, String> {
             "kicad_compatible_export": ["kicad_pcb", "kicad_sch", "kicad_pro"],
             "gerber": true,
             "excellon": true,
-            "spcb_route": spcb.is_some(),
+            "routing": routing_bin.is_some(),
             "mcp": true,
             "web_editor": true,
             "ai_assistant": true,
@@ -1575,7 +1603,7 @@ fn cmd_doctor(project: &Path) -> Result<i32, String> {
         "ai": ai_info,
         "env": {
             "SEDA_HOME": std::env::var("SEDA_HOME").ok(),
-            "SPCB_BIN": std::env::var("SPCB_BIN").ok(),
+            "SEDA_ROUTING_BIN": std::env::var("SEDA_ROUTING_BIN").ok(),
             "KICAD_CLI": std::env::var("KICAD_CLI").ok(),
             "SEDA_AI_BASE_URL": std::env::var("SEDA_AI_BASE_URL").ok(),
             "SEDA_AI_MODEL": std::env::var("SEDA_AI_MODEL").ok(),
@@ -2610,7 +2638,7 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             if placement.is_none() && route.is_none() {
                 return Err("provide --placement and/or --route".into());
             }
-            let report = import_spcb_plans(
+            let report = import_routing_plans(
                 &mut ctx.project,
                 placement.as_deref(),
                 route.as_deref(),
@@ -2834,7 +2862,7 @@ fn cmd_skill(project_path: &Path, args: SkillArgs) -> Result<i32, String> {
 }
 
 // ---------------------------------------------------------------------------
-// Routing via sPCB
+// Routing via sEDA-Routing
 // ---------------------------------------------------------------------------
 
 fn parse_net_weight_args(entries: &[String]) -> Result<BTreeMap<String, f64>, String> {
@@ -2922,13 +2950,13 @@ fn run_kicad_drc(kicad_cli: &Path, pcb: &Path) -> Result<Value, String> {
 fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
     let mut ctx = load_project(project_path)?;
     let library = load_library(&ctx)?;
-    let spcb = find_spcb(args.spcb.as_deref())
-        .ok_or_else(|| "spcb executable not found (set SPCB_BIN, --spcb, or build C:\\MCP\\sPCB-Routing)".to_string())?;
+    let routing_bin = find_routing_bin(args.routing_bin.as_deref())
+        .ok_or_else(|| "seda-routing executable not found (set SEDA_ROUTING_BIN, --routing-bin, or build sEDA-Routing)".to_string())?;
     let (skills, skill_warnings) = load_enabled_skills(&ctx.dir, &ctx.project)?;
     let merged = merged_pcb(&skills);
 
     let stem = safe_stem(&ctx.project.name);
-    let work_dir = ctx.dir.join("out").join("spcb-work");
+    let work_dir = ctx.dir.join("out").join("routing-work");
     let plans_dir = ctx.dir.join("out").join("plans");
     std::fs::create_dir_all(&work_dir).map_err(|e| format!("cannot create {}: {e}", work_dir.display()))?;
     std::fs::create_dir_all(&plans_dir).map_err(|e| format!("cannot create {}: {e}", plans_dir.display()))?;
@@ -2939,9 +2967,9 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
     warnings.extend(write_kicad_pcb(&ctx.project, &library, &work_pcb, false)?);
     write_kicad_pro(&ctx.project, &work_pro, &stem)?;
     // Resolve sEDA netclasses (explicit + wildcard patterns + length/skew limits) into
-    // explicit sPCB requirements: sPCB does not apply KiCad `netclass_patterns`.
+    // explicit sEDA-Routing requirements: sEDA-Routing does not apply KiCad `netclass_patterns`.
     let req_path = work_dir.join(format!("{stem}.requirements.json"));
-    let (req_value, req_summary) = route_req::build_spcb_requirements(&ctx.project, &library);
+    let (req_value, req_summary) = route_req::build_routing_requirements(&ctx.project, &library);
     let mut req_text = serde_json::to_string_pretty(&req_value).map_err(|e| e.to_string())?;
     req_text.push('\n');
     std::fs::write(&req_path, req_text)
@@ -3018,7 +3046,7 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
     // then routing-driven incremental refinement of movable footprints.
     if args.joint {
         let cfg = joint::JointConfig {
-            spcb: spcb.clone(),
+            routing_bin: routing_bin.clone(),
             work_dir: work_dir.clone(),
             plans_dir: plans_dir.clone(),
             stem: stem.clone(),
@@ -3112,7 +3140,7 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
             return Err("route --incremental requires --nets \"A,B\" or --footprint REF with routed nets".into());
         }
         let cfg = incremental::IncrementalConfig {
-            spcb: spcb.clone(),
+            routing_bin: routing_bin.clone(),
             work_dir: work_dir.clone(),
             plans_dir: plans_dir.clone(),
             stem: stem.clone(),
@@ -3167,11 +3195,8 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
             .get("plan")
             .and_then(|p| p.as_str())
             .map(PathBuf::from)
-            .and_then(|p| incremental::read_plan_unrouted(&p).ok())
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(net, reason)| json!({"net": net, "reason": reason}))
-            .collect();
+            .and_then(|p| incremental::read_plan_unrouted_details(&p).ok())
+            .unwrap_or_default();
         let inc_summary = json!({
             "mode": "incremental",
             "tracks": report.get("tracks").cloned().unwrap_or(json!(0)),
@@ -3194,7 +3219,7 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         return Ok(if ok { 0 } else { 2 });
     }
 
-    // `--optimize --place`: run a placement-only sPCB plan first, import the
+    // `--optimize --place`: run a placement-only sEDA-Routing plan first, import the
     // placement into the native board, re-export the work board and then run the
     // multi-strategy optimizer on the placed board.
     let mut placement_step: Option<Value> = None;
@@ -3228,17 +3253,17 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         for (net, weight) in &net_weights {
             pargs.extend(["--net-weight".into(), format!("{net}={weight}")]);
         }
-        let pout = Command::new(&spcb)
+        let pout = Command::new(&routing_bin)
             .args(&pargs)
             .output()
-            .map_err(|e| format!("failed to run spcb placement {}: {e}", spcb.display()))?;
+            .map_err(|e| format!("failed to run seda-routing placement {}: {e}", routing_bin.display()))?;
         let pexit = pout.status.code().unwrap_or(1);
         let pstdout = String::from_utf8_lossy(&pout.stdout).to_string();
         let pstderr = String::from_utf8_lossy(&pout.stderr).trim().to_string();
         let psum: Option<Value> = serde_json::from_str(pstdout.trim()).ok();
         let mut pimport: Option<seda_cad::PlanImportReport> = None;
         if place_plan.is_file() {
-            let rep = import_spcb_plans(&mut ctx.project, Some(&place_plan), None)?;
+            let rep = import_routing_plans(&mut ctx.project, Some(&place_plan), None)?;
             for w in &rep.warnings {
                 warnings.push(format!("placement step: {w}"));
             }
@@ -3249,90 +3274,90 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         }
         placement_step = Some(json!({
             "ok": place_plan.is_file(),
-            "spcb_exit_code": pexit,
-            "spcb_args": pargs,
-            "spcb_stderr": if pstderr.is_empty() { Value::Null } else { json!(pstderr) },
-            "spcb_summary": psum,
+            "routing_exit_code": pexit,
+            "routing_args": pargs,
+            "routing_stderr": if pstderr.is_empty() { Value::Null } else { json!(pstderr) },
+            "routing_summary": psum,
             "placement_plan": if place_plan.is_file() { Some(place_plan.clone()) } else { None },
             "import": pimport,
         }));
     }
 
-    let mut spcb_args: Vec<String> = Vec::new();
+    let mut routing_args: Vec<String> = Vec::new();
     let mut mode = "plan";
     if args.optimize {
         mode = if args.place { "optimize+place" } else { "optimize" };
-        spcb_args.push("optimize".into());
-        spcb_args.push(work_pcb.to_string_lossy().to_string());
-        spcb_args.extend(["--out-dir".into(), plans_dir.to_string_lossy().to_string()]);
-        spcb_args.extend(["--seed".into(), seed.to_string()]);
-        spcb_args.extend(["--objective".into(), eff.objective.clone()]);
+        routing_args.push("optimize".into());
+        routing_args.push(work_pcb.to_string_lossy().to_string());
+        routing_args.extend(["--out-dir".into(), plans_dir.to_string_lossy().to_string()]);
+        routing_args.extend(["--seed".into(), seed.to_string()]);
+        routing_args.extend(["--objective".into(), eff.objective.clone()]);
         if let Some(g) = grid {
-            spcb_args.extend(["--grid".into(), g.to_string()]);
+            routing_args.extend(["--grid".into(), g.to_string()]);
         }
         if let Some(p) = passes {
-            spcb_args.extend(["--passes".into(), p.to_string()]);
+            routing_args.extend(["--passes".into(), p.to_string()]);
         }
         if let Some(a) = attempts {
-            spcb_args.extend(["--attempts".into(), a.to_string()]);
+            routing_args.extend(["--attempts".into(), a.to_string()]);
         }
         if let Some(nc) = &eff.neck_caps {
-            spcb_args.extend(["--neck-caps".into(), nc.clone()]);
+            routing_args.extend(["--neck-caps".into(), nc.clone()]);
         }
         if let Some(sp) = soft_penalty {
-            spcb_args.extend(["--soft-penalty".into(), sp.to_string()]);
+            routing_args.extend(["--soft-penalty".into(), sp.to_string()]);
         }
         if let Some(vcs) = &eff.via_costs {
-            spcb_args.extend(["--via-costs".into(), vcs.clone()]);
+            routing_args.extend(["--via-costs".into(), vcs.clone()]);
         } else if let Some(vc) = via_cost {
-            spcb_args.extend(["--via-cost".into(), vc.to_string()]);
+            routing_args.extend(["--via-cost".into(), vc.to_string()]);
         }
-        eff.push_optimize_flags(&mut spcb_args);
+        eff.push_optimize_flags(&mut routing_args);
     } else {
-        spcb_args.push("plan".into());
-        spcb_args.push(work_pcb.to_string_lossy().to_string());
-        spcb_args.extend(["--out-dir".into(), plans_dir.to_string_lossy().to_string()]);
-        spcb_args.extend(["--stage".into(), if args.place { "all".into() } else { "route".into() }]);
-        spcb_args.extend(["--seed".into(), seed.to_string()]);
+        routing_args.push("plan".into());
+        routing_args.push(work_pcb.to_string_lossy().to_string());
+        routing_args.extend(["--out-dir".into(), plans_dir.to_string_lossy().to_string()]);
+        routing_args.extend(["--stage".into(), if args.place { "all".into() } else { "route".into() }]);
+        routing_args.extend(["--seed".into(), seed.to_string()]);
         if let Some(g) = grid {
-            spcb_args.extend(["--grid".into(), g.to_string()]);
+            routing_args.extend(["--grid".into(), g.to_string()]);
         }
         if let Some(p) = passes {
-            spcb_args.extend(["--route-passes".into(), p.to_string()]);
+            routing_args.extend(["--route-passes".into(), p.to_string()]);
         }
         if let Some(a) = attempts {
-            spcb_args.extend(["--attempts".into(), a.to_string()]);
+            routing_args.extend(["--attempts".into(), a.to_string()]);
         }
         if let Some(vc) = via_cost {
-            spcb_args.extend(["--via-cost".into(), vc.to_string()]);
+            routing_args.extend(["--via-cost".into(), vc.to_string()]);
         }
         if let Some(sp) = soft_penalty {
-            spcb_args.extend(["--soft-penalty".into(), sp.to_string()]);
+            routing_args.extend(["--soft-penalty".into(), sp.to_string()]);
         }
-        eff.push_plan_flags(&mut spcb_args);
+        eff.push_plan_flags(&mut routing_args);
     }
     if !merged.fixed.is_empty() {
-        spcb_args.extend(["--fixed".into(), merged.fixed.join(",")]);
+        routing_args.extend(["--fixed".into(), merged.fixed.join(",")]);
     }
     if !merged.plane_layers.is_empty() {
-        spcb_args.extend(["--plane-layers".into(), merged.plane_layers.join(",")]);
+        routing_args.extend(["--plane-layers".into(), merged.plane_layers.join(",")]);
     }
-    spcb_args.extend(["--requirements".into(), req_path.to_string_lossy().to_string()]);
-    // `spcb optimize` is routing-only and does not take placement net weights.
+    routing_args.extend(["--requirements".into(), req_path.to_string_lossy().to_string()]);
+    // `seda-routing optimize` is routing-only and does not take placement net weights.
     if !args.optimize {
         for (net, weight) in &net_weights {
-            spcb_args.extend(["--net-weight".into(), format!("{net}={weight}")]);
+            routing_args.extend(["--net-weight".into(), format!("{net}={weight}")]);
         }
     }
 
-    let output = Command::new(&spcb)
-        .args(&spcb_args)
+    let output = Command::new(&routing_bin)
+        .args(&routing_args)
         .output()
-        .map_err(|e| format!("failed to run spcb {}: {e}", spcb.display()))?;
-    let spcb_exit = output.status.code().unwrap_or(1);
+        .map_err(|e| format!("failed to run seda-routing {}: {e}", routing_bin.display()))?;
+    let routing_exit = output.status.code().unwrap_or(1);
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-    let spcb_summary: Option<Value> = serde_json::from_str(stdout.trim()).ok();
+    let routing_summary: Option<Value> = serde_json::from_str(stdout.trim()).ok();
 
     let route_path = plans_dir.join(format!("{stem}.route.json"));
     let placement_path = plans_dir.join(format!("{stem}.placement.json"));
@@ -3348,7 +3373,7 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         } else {
             None
         };
-        let rep = import_spcb_plans(&mut ctx.project, p, r)?;
+        let rep = import_routing_plans(&mut ctx.project, p, r)?;
         for w in &rep.warnings {
             warnings.push(w.clone());
         }
@@ -3405,7 +3430,7 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         .as_ref()
         .map(|v| v.get("placement_plan").and_then(|x| x.as_str()).is_some())
         .unwrap_or(true);
-    let ok = spcb_exit == 0 && route_ok && unrouted_empty && native_ok && kicad_ok && placement_ok;
+    let ok = routing_exit == 0 && route_ok && unrouted_empty && native_ok && kicad_ok && placement_ok;
     let plan_metrics = if route_path.is_file() {
         incremental::read_plan_metrics(&route_path).ok()
     } else {
@@ -3416,15 +3441,11 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         .map(|r| r.unrouted.clone())
         .unwrap_or_default();
     let unrouted_details: Vec<Value> = if route_path.is_file() {
-        incremental::read_plan_unrouted(&route_path)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(net, reason)| json!({"net": net, "reason": reason}))
-            .collect()
+        incremental::read_plan_unrouted_details(&route_path).unwrap_or_default()
     } else {
         Vec::new()
     };
-    let best_name = spcb_summary
+    let best_name = routing_summary
         .as_ref()
         .and_then(|s| s.get("best"))
         .cloned()
@@ -3443,11 +3464,11 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         "ok": ok,
         "mode": mode,
         "summary": summary,
-        "spcb": spcb,
-        "spcb_args": spcb_args,
-        "spcb_exit_code": spcb_exit,
-        "spcb_stderr": if stderr.is_empty() { Value::Null } else { json!(stderr) },
-        "spcb_summary": spcb_summary,
+        "routing_bin": routing_bin,
+        "routing_args": routing_args,
+        "routing_exit_code": routing_exit,
+        "routing_stderr": if stderr.is_empty() { Value::Null } else { json!(stderr) },
+        "routing_summary": routing_summary,
         "requirements": req_path,
         "requirements_summary": req_summary,
         "plans_dir": plans_dir,

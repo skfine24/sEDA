@@ -41,7 +41,7 @@ After every edit re-run `seda --project . board check` and `seda --project . erc
 
 ## Routing
 
-Use the sPCB engine through sEDA:
+Use the sEDA-Routing engine through sEDA:
 
 ```sh
 seda --project . route --optimize --grid 0.1 --passes 20 --attempts 1 --drc

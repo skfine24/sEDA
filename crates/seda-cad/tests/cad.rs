@@ -1,5 +1,5 @@
 use seda_cad::{
-    add_board_footprint, add_track, add_via, add_zone, collect_pads, import_spcb_plans,
+    add_board_footprint, add_track, add_via, add_zone, collect_pads, import_routing_plans,
     move_footprint, remove_footprint, run_drc, set_footprint_fields, set_outline_rect,
     sync_board,
 };
@@ -604,7 +604,7 @@ fn drc_schematic_parity_and_outline_geometry_checks() {
 }
 
 #[test]
-fn import_spcb_plans_updates_placement_tracks_and_vias() {
+fn import_routing_plans_updates_placement_tracks_and_vias() {
     let lib = Library::builtin();
     let mut project = two_connector_project(&lib);
     sync_board(&mut project, &lib);
@@ -618,15 +618,15 @@ fn import_spcb_plans_updates_placement_tracks_and_vias() {
     let route = dir.join("r.json");
     seda_core::write_text_atomic(
         &placement,
-        r#"{"schema":"spcb/1","moves":[{"reference":"J1","x":11.5,"y":12.5,"rotation":90.0,"side":"top"},{"reference":"J2","x":33.0,"y":14.0,"rotation":0.0,"side":"top"}],"fixed":["J2"]}"#,
+        r#"{"schema":"seda-routing/1","moves":[{"reference":"J1","x":11.5,"y":12.5,"rotation":90.0,"side":"top"},{"reference":"J2","x":33.0,"y":14.0,"rotation":0.0,"side":"top"}],"fixed":["J2"]}"#,
     )
     .unwrap();
     seda_core::write_text_atomic(
         &route,
-        r#"{"schema":"spcb/1","tracks":[{"net":"N1","layer":0,"width":0.25,"points":[{"x":11.5,"y":10.0},{"x":33.0,"y":11.5}],"uuid":"t1"}],"vias":[{"net":"N1","x":20.0,"y":10.0,"diameter":0.8,"drill":0.4,"layers":[0,1],"uuid":"v1"}],"unrouted":[]}"#,
+        r#"{"schema":"seda-routing/1","tracks":[{"net":"N1","layer":0,"width":0.25,"points":[{"x":11.5,"y":10.0},{"x":33.0,"y":11.5}],"uuid":"t1"}],"vias":[{"net":"N1","x":20.0,"y":10.0,"diameter":0.8,"drill":0.4,"layers":[0,1],"uuid":"v1"}],"unrouted":[]}"#,
     )
     .unwrap();
-    let report = import_spcb_plans(&mut project, Some(&placement), Some(&route)).unwrap();
+    let report = import_routing_plans(&mut project, Some(&placement), Some(&route)).unwrap();
     assert_eq!(report.applied_placement, 2);
     assert_eq!(report.applied_tracks, 1);
     assert_eq!(report.applied_vias, 1);
@@ -981,7 +981,7 @@ fn incremental_route_import_replaces_only_selected_nets() {
     let plan_path = dir.join("route.json");
     std::fs::write(
         &plan_path,
-        r#"{"schema":"spcb/1","seed":1,"grid_mm":0.25,
+        r#"{"schema":"seda-routing/1","seed":1,"grid_mm":0.25,
             "replaced_nets":["N1"],
             "tracks":[
               {"net":"N1","layer":0,"width":0.25,"points":[{"x":6,"y":6},{"x":11,"y":6},{"x":11,"y":9}]},
@@ -993,7 +993,7 @@ fn incremental_route_import_replaces_only_selected_nets() {
     .unwrap();
     let other_before: Vec<_> = project.board.tracks.iter().filter(|t| t.net == "OTHER").cloned().collect();
     let other_vias_before: Vec<_> = project.board.vias.iter().filter(|v| v.net == "OTHER").cloned().collect();
-    let report = seda_cad::import_spcb_route_incremental(&mut project, &plan_path, &["N1".to_string()]).unwrap();
+    let report = seda_cad::import_routing_incremental(&mut project, &plan_path, &["N1".to_string()]).unwrap();
     assert_eq!(report.applied_tracks, 2);
     assert_eq!(report.applied_vias, 1);
     assert!(report.unrouted.is_empty());
@@ -1249,7 +1249,7 @@ fn plan_import_uses_replaced_nets_and_via_kind() {
     let route = dir.join("route.json");
     std::fs::write(
         &route,
-        r#"{"schema":"spcb/1","replaced_nets":["N1"],
+        r#"{"schema":"seda-routing/1","replaced_nets":["N1"],
             "tracks":[{"net":"N1","layer":1,"width":0.25,"points":[{"x":6,"y":6},{"x":11,"y":6},{"x":11,"y":9}]}],
             "vias":[{"net":"N1","x":11,"y":9,"diameter":0.45,"drill":0.15,"layers":[0,1],"kind":"micro"}],
             "unrouted":[]}"#,
@@ -1257,7 +1257,7 @@ fn plan_import_uses_replaced_nets_and_via_kind() {
     .unwrap();
     let other_tracks_before = project.board.tracks.iter().filter(|t| t.net == "OTHER").count();
     let other_vias_before = project.board.vias.iter().filter(|v| v.net == "OTHER").count();
-    let report = import_spcb_plans(&mut project, None, Some(&route)).unwrap();
+    let report = import_routing_plans(&mut project, None, Some(&route)).unwrap();
     assert_eq!(report.applied_tracks, 1);
     assert_eq!(report.applied_vias, 1);
     assert_eq!(project.board.tracks.iter().filter(|t| t.net == "N1").count(), 1);

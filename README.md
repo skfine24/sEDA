@@ -3,7 +3,7 @@
   <h1>sEDA</h1>
   <p><strong>AI-first electronic design automation — schematic, BOM, PCB, routing, firmware logic and manufacturing outputs in one self-contained Rust toolkit.</strong></p>
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-0.1.93-4c9aff">
+    <img alt="Version" src="https://img.shields.io/badge/version-0.1.94-4c9aff">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-3fb950">
     <img alt="Rust" src="https://img.shields.io/badge/Rust-2021-black?logo=rust">
     <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0078d4">
@@ -33,7 +33,7 @@ import.
 | 🖥️ **Native Windows window** | `seda-gui.exe` hosts the Web editor in a WebView2 window with icon, VERSIONINFO and manifest — double-click to open the current folder's project or a demo project.; `seda-gui.exe --project <dir|file>` opens a specific project. |
 | 🌐 **3 UI languages** | Korean, Spanish and English — switch live in the top bar (`한국어 / Español / English`), persisted per browser; `?lang=ko|es|en` override. |
 | 📐 **Schematic → PCB → fab** | Schematic capture + ERC, BOM (CSV/MD/XLSX/JLCPCB), placement/CPL, native PCB CAD with DRC, A4 PDF/PNG drawings, Gerber/Excellon, 3D isometric PNG and AP214 STEP export/import. |
-| 🧭 **sPCB-Routing built in** | `seda route` drives the [sPCB‑Routing](../sPCB-Routing) engine (plan, multi-strategy optimize, joint placement+routing, incremental rerouting), with project-level routing defaults and a full routing dialog in the editor. |
+| 🧭 **sEDA-Routing built in** | `seda route` drives the [sEDA‑Routing](../sEDA-Routing) engine (plan, multi-strategy optimize, joint placement+routing, incremental rerouting), with project-level routing defaults and a full routing dialog in the editor. |
 | ⚙️ **Firmware / behavior logic** | Design the board's operating logic in the same project: signal map against the schematic MCU, reactive behavior rules (level/edge), deterministic tick simulation, and Arduino / C / MicroPython skeleton generation with pin map. |
 | 🔁 **KiCad interoperability** | Every save writes KiCad-compatible mirrors (`.kicad_sch`, `.kicad_pcb`, `.kicad_pro`); import existing KiCad boards and flat schematics into editable sEDA projects. |
 | 📦 **One executable** | Static-CRT Windows x64 release (`seda.exe` + `seda-gui.exe`); also builds on macOS and Linux as a single CLI binary. |
@@ -44,7 +44,7 @@ import.
 |---|---|
 | ![PCB layout](docs/screenshots/editor-pcb-ko.png) | ![Firmware logic](docs/screenshots/editor-logic-ko.png) |
 
-| Native DRC results | sPCB routing dialog |
+| Native DRC results | sEDA-Routing routing dialog |
 |---|---|
 | ![DRC results](docs/screenshots/editor-check-ko.png) | ![Routing dialog](docs/screenshots/editor-route-dialog-ko.png) |
 
@@ -61,7 +61,7 @@ import.
 
 ### Windows release (recommended)
 
-**Installer (recommended)** — run `seda-0.1.93-setup.exe`:
+**Installer (recommended)** — run `seda-0.1.94-setup.exe`:
 
 - Default install folder: `C:\Program Files\SYUBEA\sEDA` (all users; Windows asks for
   administrator approval). Non-administrator accounts can choose *Install for me only*
@@ -72,7 +72,7 @@ import.
 - Wizard languages: English, 한국어, Español. Uninstall from Settings → Apps → sEDA.
 - The installer is not code-signed, so Windows SmartScreen may ask for confirmation.
 
-**Portable zip** — download / unpack `seda-0.1.93-win64.zip`:
+**Portable zip** — download / unpack `seda-0.1.94-win64.zip`:
 
 1. Double-click **`seda-gui.exe`** — a native window opens the project in the current folder,
    or creates a demo project at `%SEDA_HOME%\demo` (default `%USERPROFILE%\sEDA\demo`).
@@ -130,7 +130,7 @@ seda --project ./blinky sch add-label --name LED --at-pin U2.5 --kind local
 seda --project ./blinky sch block auto        # functional blocks: frame + arrange by function
 seda --project ./blinky erc && seda --project ./blinky netlist
 
-# 3. PCB + routing (sPCB-Routing)
+# 3. PCB + routing (sEDA-Routing)
 seda --project ./blinky board sync
 seda --project ./blinky route --optimize --objective completion
 seda --project ./blinky board check
@@ -214,9 +214,9 @@ routing/invalid firmware), `1` usage or runtime error.
   dangling tracks, keepout, hole/edge clearances, net length/skew, solder-mask web with
   audited waivers. — with audited waivers.
 
-### sPCB routing (primary router)
-- Modes: `route` (sPCB plan routing stage), `optimize` (multi-strategy sweep), `place`
-  (sPCB placement + routing), `joint` (routed placement candidates + incremental refinement),
+### sEDA-Routing routing (primary router)
+- Modes: `route` (sEDA-Routing plan routing stage), `optimize` (multi-strategy sweep), `place`
+  (sEDA-Routing placement + routing), `joint` (routed placement candidates + incremental refinement),
   `incremental` (re-route selected nets or a footprint's nets, other copper preserved).
 - Project routing defaults (`project.routing`): grid, passes, attempts, seed, objective, via
   cost, soft penalty, auto/fine neck-down, microvias + diameter/drill, blind/buried via pairs,
@@ -330,18 +330,19 @@ optional `.seda/` settings/history/skills, `out/` artifacts, `firmware/` generat
 
 ```bash
 cargo build --release            # target/release/seda(.exe) + seda-gui(.exe)
-cargo test --workspace           # 150 tests
+cargo test --workspace           # 180 tests
 python scripts/check_i18n.py     # dictionary parity + static coverage + node --check
 powershell -ExecutionPolicy Bypass -File scripts/make_dist.ps1 [-SkipBuild] [-SkipInstaller]
 ```
 
-`make_dist.ps1` builds the embedded `sPCB-Routing/` and `opencode-bridge/` subprojects and
-packages `dist/seda-<version>-win64/` (sEDA binaries + bundled `spcb.exe` +
+`make_dist.ps1` builds the embedded `sEDA-Routing/` and `opencode-bridge/` subprojects and
+packages `dist/seda-<version>-win64/` (sEDA binaries + bundled `seda-routing.exe` +
 `opencode-bridge.exe` + `skills/seda-cli/SKILL.md`, README, docs, LICENSE, example project),
 a portable zip, the Inno Setup installer `dist/seda-<version>-setup.exe` (when Inno Setup 6
 is installed; `-SkipInstaller` skips it) and `SHA256SUMS.txt`. The embedded subprojects are
-sEDA-only and versioned with the sEDA release; the standalone KiCad-facing sPCB-Routing
-repository is versioned separately.
+sEDA-only and versioned in lockstep with the sEDA release. sEDA-Routing was formerly named
+sPCB-Routing (`spcb`); the old binary, environment variable, CLI flag and config directory are
+still accepted as legacy fallbacks.
 
 ## 📚 Documentation
 
@@ -355,7 +356,7 @@ repository is versioned separately.
 
 - Single-sheet schematic; KiCad schematic import is a flat single-sheet subset.
 - Native DRC is cross-checked against KiCad; KiCad remains the authority for sign-off.
-- Routing uses the bundled sEDA-only `spcb.exe` (source subproject `sPCB-Routing/`, embedded version 0.1.93; placed next to `seda.exe` in the release package).
+- Routing uses the bundled sEDA-only `seda-routing.exe` (source subproject `sEDA-Routing/`, embedded version 0.1.94; placed next to `seda.exe` in the release package).
 - Optional OpenCode integration uses the bundled `opencode-bridge.exe` (subproject `opencode-bridge/`, OpenAI-compatible localhost endpoint) plus the `seda-cli` OpenCode skill; OpenCode itself is installed separately.
 - Firmware behaviors are a small reactive rule language (level/edge conditions,
   constant/toggle actions) for logic design, validation and simulation — not a full RTOS or
@@ -369,5 +370,5 @@ repository is versioned separately.
 
 [MIT](LICENSE) © sEDA contributors.
 
-sEDA is an independent project; [sPCB‑Routing](../sPCB-Routing) is a companion routing engine
-with its own repository.
+sEDA is an independent project; [sEDA‑Routing](../sEDA-Routing) is the bundled placement and
+routing engine, developed and released together with sEDA.

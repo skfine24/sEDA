@@ -1,19 +1,19 @@
 //! Joint placement + routing with routing-driven placement feedback.
 //!
-//! 1. Candidate placements are produced by sPCB (`spcb plan --stage place`) with different
-//!    seeds and each candidate is fully routed by `spcb optimize`; candidates are scored by
+//! 1. Candidate placements are produced by sEDA-Routing (`seda-routing plan --stage place`) with different
+//!    seeds and each candidate is fully routed by `seda-routing optimize`; candidates are scored by
 //!    the ACTUAL routing result (completion first, then via count, then copper length).
 //! 2. The best placed+routed candidate is refined: high-wirelength footprints are moved to
 //!    nearby candidate positions (towards the centroid of their connected pads or compass
 //!    neighbours) and only the affected nets are incrementally re-routed with
-//!    `spcb optimize --include-nets`; a move is accepted only when the full-board routing
+//!    `seda-routing optimize --include-nets`; a move is accepted only when the full-board routing
 //!    score improves. All other copper is preserved.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde_json::{json, Value};
-use seda_cad::{collect_pads, import_spcb_plans, import_spcb_route_incremental, pad_net_map, run_drc};
+use seda_cad::{collect_pads, import_routing_plans, import_routing_incremental, pad_net_map, run_drc};
 use seda_core::{dist, Project};
 use seda_kicad::{write_kicad_pcb, write_kicad_pro};
 use seda_library::Library;
@@ -22,11 +22,11 @@ use crate::incremental::{
     read_plan_metrics, routed_footprint_nets, routing_score, track_length, PlanMetrics,
 };
 use crate::project::{save_project, ProjectCtx};
-use crate::route_req::build_spcb_requirements;
+use crate::route_req::build_routing_requirements;
 
 #[derive(Debug, Clone)]
 pub struct JointConfig {
-    pub spcb: std::path::PathBuf,
+    pub routing_bin: std::path::PathBuf,
     pub work_dir: std::path::PathBuf,
     pub plans_dir: std::path::PathBuf,
     pub stem: String,
@@ -72,7 +72,7 @@ fn export_work(
     let req_path = cfg.work_dir.join(format!("{}.requirements.json", cfg.stem));
     write_kicad_pcb(project, library, &work_pcb, include_tracks)?;
     write_kicad_pro(project, &work_pro, &cfg.stem)?;
-    let (req, _) = build_spcb_requirements(project, library);
+    let (req, _) = build_routing_requirements(project, library);
     let mut text = serde_json::to_string_pretty(&req).map_err(|e| e.to_string())?;
     text.push('\n');
     std::fs::write(&req_path, text)
@@ -80,11 +80,11 @@ fn export_work(
     Ok((work_pcb, req_path.to_string_lossy().to_string()))
 }
 
-fn run_spcb(spcb: &Path, args: &[String]) -> Result<(i32, String, Option<Value>), String> {
-    let output = std::process::Command::new(spcb)
+fn run_routing_bin(routing_bin: &Path, args: &[String]) -> Result<(i32, String, Option<Value>), String> {
+    let output = std::process::Command::new(routing_bin)
         .args(args)
         .output()
-        .map_err(|e| format!("failed to run spcb {}: {e}", spcb.display()))?;
+        .map_err(|e| format!("failed to run seda-routing {}: {e}", routing_bin.display()))?;
     let code = output.status.code().unwrap_or(1);
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -169,16 +169,16 @@ pub fn run_joint(
         if !cfg.plane_layers.is_empty() {
             pargs.extend(["--plane-layers".into(), cfg.plane_layers.join(",")]);
         }
-        let (pexit, perr, psum) = run_spcb(&cfg.spcb, &pargs)?;
+        let (pexit, perr, psum) = run_routing_bin(&cfg.routing_bin, &pargs)?;
         if !place_plan.is_file() {
             candidate_reports.push(json!({
                 "candidate": idx, "ok": false,
-                "stage": "place", "spcb_exit_code": pexit, "spcb_stderr": perr,
-                "spcb_summary": psum, "spcb_args": pargs,
+                "stage": "place", "routing_exit_code": pexit, "routing_stderr": perr,
+                "routing_summary": psum, "routing_args": pargs,
             }));
             continue;
         }
-        import_spcb_plans(&mut trial, Some(&place_plan), None)?;
+        import_routing_plans(&mut trial, Some(&place_plan), None)?;
         // Re-export the placed board (clean) and fully route it.
         let (work_pcb, req_path) = export_work(&trial, library, cfg, false)?;
         let route_dir = joint_dir.join(format!("route_{idx}"));
@@ -244,19 +244,19 @@ pub fn run_joint(
         if cfg.no_avoid_plane_voids {
             rargs.push("--no-avoid-plane-voids".into());
         }
-        let (rexit, rerr, rsum) = run_spcb(&cfg.spcb, &rargs)?;
+        let (rexit, rerr, rsum) = run_routing_bin(&cfg.routing_bin, &rargs)?;
         let route_plan = route_dir.join(format!("{}.route.json", cfg.stem));
         if !route_plan.is_file() {
             candidate_reports.push(json!({
                 "candidate": idx, "ok": false,
-                "stage": "route", "spcb_exit_code": rexit, "spcb_stderr": rerr,
-                "spcb_summary": rsum, "spcb_args": rargs,
+                "stage": "route", "routing_exit_code": rexit, "routing_stderr": rerr,
+                "routing_summary": rsum, "routing_args": rargs,
             }));
             continue;
         }
         let metrics = read_plan_metrics(&route_plan)?;
         let score = routing_score(&metrics);
-        import_spcb_plans(&mut trial, None, Some(&route_plan))?;
+        import_routing_plans(&mut trial, None, Some(&route_plan))?;
         let summary = json!({
             "candidate": idx, "ok": true,
             "seed": cfg.seed + idx as u64,
@@ -264,11 +264,11 @@ pub fn run_joint(
             "route_plan": route_plan,
             "metrics": metrics,
             "score": score,
-            "spcb_exit_code": rexit,
-            "spcb_stderr": rerr,
-            "spcb_summary": rsum,
-            "spcb_args": rargs,
-            "placement_spcb_exit_code": pexit,
+            "routing_exit_code": rexit,
+            "routing_stderr": rerr,
+            "routing_summary": rsum,
+            "routing_args": rargs,
+            "placement_routing_exit_code": pexit,
         });
         candidate_reports.push(summary.clone());
         let better = match &best {
@@ -458,7 +458,7 @@ pub fn run_joint(
                 if cfg.no_avoid_plane_voids {
                     args.push("--no-avoid-plane-voids".into());
                 }
-                let (_exit, _err, _sum) = run_spcb(&cfg.spcb, &args)?;
+                let (_exit, _err, _sum) = run_routing_bin(&cfg.routing_bin, &args)?;
                 eval_count += 1;
                 if !refine_plan.is_file() {
                     continue;
@@ -493,7 +493,7 @@ pub fn run_joint(
                 };
                 let new_score = routing_score(&merged);
                 if new_score + 1e-6 < current_score {
-                    import_spcb_route_incremental(&mut trial, &refine_plan, &affected)?;
+                    import_routing_incremental(&mut trial, &refine_plan, &affected)?;
                     // Reject moves that would introduce native DRC errors (overlap, clearance, ...).
                     if !run_drc(&trial, library).ok {
                         continue;
@@ -510,7 +510,7 @@ pub fn run_joint(
                         "metrics_before": current_metrics,
                         "metrics_after": merged,
                         "plan": refine_plan,
-                        "spcb_args": args,
+                        "routing_args": args,
                     }));
                     current_score = new_score;
                     current_metrics = merged;

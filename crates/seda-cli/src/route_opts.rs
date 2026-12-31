@@ -1,4 +1,4 @@
-//! Effective sPCB routing options resolved from project `routing` defaults and CLI flags.
+//! Effective sEDA-Routing routing options resolved from project `routing` defaults and CLI flags.
 //!
 //! Precedence for scalar options: CLI flag > project `routing` value > skill/default.
 //! Boolean options are OR-combined (a project default can enable an option, and a CLI flag
@@ -130,7 +130,7 @@ impl EffectiveRoute {
         }
     }
 
-    /// Flags accepted by both `spcb plan` and `spcb optimize`.
+    /// Flags accepted by both `seda-routing plan` and `seda-routing optimize`.
     fn push_common_flags(&self, args: &mut Vec<String>) {
         if self.auto_neck_down_all {
             args.push("--auto-neck-down-all".into());
@@ -170,7 +170,7 @@ impl EffectiveRoute {
         }
     }
 
-    /// Flags for `spcb plan` (placement and/or routing stage).
+    /// Flags for `seda-routing plan` (placement and/or routing stage).
     pub fn push_plan_flags(&self, args: &mut Vec<String>) {
         if self.auto_neck_down {
             args.push("--auto-neck-down".into());
@@ -196,7 +196,7 @@ impl EffectiveRoute {
         self.push_common_flags(args);
     }
 
-    /// Flags for `spcb optimize` (multi-strategy routing; `--rescue` replaces
+    /// Flags for `seda-routing optimize` (multi-strategy routing; `--rescue` replaces
     /// `--auto-neck-down`).
     pub fn push_optimize_flags(&self, args: &mut Vec<String>) {
         if self.auto_neck_down {
@@ -280,7 +280,7 @@ mod tests {
     }
 
     #[test]
-    fn plan_flags_include_new_spcb_options() {
+    fn plan_flags_include_new_routing_options() {
         let routing = RoutingOptions {
             auto_neck_down: true,
             auto_neck_down_all: true,

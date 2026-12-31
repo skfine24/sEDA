@@ -11,8 +11,8 @@
     "route_passes": 12
   },
   "notes": [
-    "Lock RF connectors and matching networks before placement (board move --lock) so sPCB keeps them fixed.",
-    "Use the sPCB via-cost sweep for dense boards; higher via cost trades completion for fewer vias."
+    "Lock RF connectors and matching networks before placement (board move --lock) so sEDA-Routing keeps them fixed.",
+    "Use the sEDA-Routing via-cost sweep for dense boards; higher via cost trades completion for fewer vias."
   ],
   "checklist": [
     "RF connector and antenna anchor footprints locked",

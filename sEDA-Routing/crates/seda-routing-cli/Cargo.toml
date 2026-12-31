@@ -1,0 +1,20 @@
+[package]
+name = "seda-routing-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "seda-routing"
+path = "src/main.rs"
+
+[dependencies]
+seda-routing-core = { path = "../seda-routing-core" }
+seda-routing-kicad = { path = "../seda-routing-kicad" }
+seda-routing-route = { path = "../seda-routing-route" }
+seda-routing-place = { path = "../seda-routing-place" }
+seda-routing-validate = { path = "../seda-routing-validate" }
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rayon.workspace = true

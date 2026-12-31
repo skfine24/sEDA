@@ -977,7 +977,7 @@
     ],
     "tracks": [
       {
-        "id": "spcb-track-0",
+        "id": "routing-track-0",
         "net": "GND",
         "layer": 0,
         "width": 0.25,
@@ -1014,7 +1014,7 @@
         "locked": false
       },
       {
-        "id": "spcb-track-1",
+        "id": "routing-track-1",
         "net": "GND",
         "layer": 0,
         "width": 0.25,
@@ -1039,7 +1039,7 @@
         "locked": false
       },
       {
-        "id": "spcb-track-2",
+        "id": "routing-track-2",
         "net": "GND",
         "layer": 0,
         "width": 0.25,
@@ -1076,7 +1076,7 @@
         "locked": false
       },
       {
-        "id": "spcb-track-3",
+        "id": "routing-track-3",
         "net": "GND",
         "layer": 0,
         "width": 0.25,
@@ -1097,7 +1097,7 @@
         "locked": false
       },
       {
-        "id": "spcb-track-4",
+        "id": "routing-track-4",
         "net": "GND",
         "layer": 0,
         "width": 0.25,
@@ -1150,7 +1150,7 @@
         "locked": false
       },
       {
-        "id": "spcb-track-5",
+        "id": "routing-track-5",
         "net": "LED",
         "layer": 0,
         "width": 0.25,
@@ -1195,7 +1195,7 @@
         "locked": false
       },
       {
-        "id": "spcb-track-6",
+        "id": "routing-track-6",
         "net": "VCC",
         "layer": 0,
         "width": 0.25,
@@ -1232,7 +1232,7 @@
         "locked": false
       },
       {
-        "id": "spcb-track-7",
+        "id": "routing-track-7",
         "net": "VCC",
         "layer": 0,
         "width": 0.25,
@@ -1261,7 +1261,7 @@
         "locked": false
       },
       {
-        "id": "spcb-track-8",
+        "id": "routing-track-8",
         "net": "VCC",
         "layer": 0,
         "width": 0.25,
@@ -1282,7 +1282,7 @@
         "locked": false
       },
       {
-        "id": "spcb-track-9",
+        "id": "routing-track-9",
         "net": "VCC",
         "layer": 0,
         "width": 0.25,
@@ -1303,7 +1303,7 @@
         "locked": false
       },
       {
-        "id": "spcb-track-10",
+        "id": "routing-track-10",
         "net": "VIN",
         "layer": 0,
         "width": 0.25,
@@ -1332,7 +1332,7 @@
         "locked": false
       },
       {
-        "id": "spcb-track-11",
+        "id": "routing-track-11",
         "net": "VIN",
         "layer": 1,
         "width": 0.25,

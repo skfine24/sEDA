@@ -12,7 +12,7 @@ and quick start.
 > Build 64 (v0.1.64) adds a Windows installer (Inno Setup 6): `seda-<version>-setup.exe`
 > installs to `C:\Program Files\SYUBEA\sEDA` with Start Menu/desktop shortcuts, an optional
 > PATH entry and an uninstaller (`scripts/seda.iss`, `scripts/make_installer.ps1`).
-> Build 93 (v0.1.93) improves routing controls and diagnostics: the Web Routing dialog now exposes include-nets, exclude-nets, per-net weights (`NET=weight` list), neck-down width, joint-mode placement candidate count and refine evaluation budget, forwarded to `/api/command route`; routing summaries for normal and incremental runs include `unrouted_details` (`{net, reason}` parsed from sPCB plan JSON via `incremental::read_plan_unrouted`) and the route result dialog lists each unrouted net with its reason. Six new ko/en/es labels (746 keys, 33 rules). Build 92 (v0.1.92) adds DRC result cross-probing in the Web editor: each Check-result item that mentions a board footprint and/or numeric coordinate `(x, y)` gets a **Locate** button (`drcItemTarget`/`focusDrcItem`) that switches to the PCB tab, selects the footprint and opens the Inspect dock, centers/zooms the PCB canvas on the coordinate (min scale 8), and reports `Located: x, y mm`; items with no parseable target keep only Waive. New ko/en/es strings (740 keys, 33 rules). Build 91 (v0.1.91) completes Web Rules panel coverage: the Design Rules form now edits 12 fields including `solder_mask_web_mm`, `via_smd_clearance_mm`, `min_text_height` and `min_text_thickness` (previously only the 8 core rules were editable), and the DRC waiver check datalist lists the full check set (`via_smd_clearance`, `solder_mask_web`, `isolated_copper`, `starved_thermal`, `reference_plane`, `impedance`, `net_length`, `diff_pair`, etc.). Labels localized ko/en/es (737 keys, 33 rules). Build 90 (v0.1.90) adds an opt-in via-to-SMD-pad clearance DRC rule for solder-wicking risk: `design_rules.via_smd_clearance_mm` (default 0 = disabled, older projects load unchanged) checks every via copper edge against SMD pad copper on shared layers (`gap = distance(via center, pad) - via diameter/2`; negative/overlapping or below-rule gaps are reported with via id/net/coordinates, gap and pad reference/pin/net), catching same-net vias whose annulus touches or sits too close to an SMD pad even when the drill does not overlap (e.g. P3 LED2 case). Configured with `board rules --via-smd-clearance <mm>`, `update_rules` actions/HTTP (`via_smd_clearance_mm`), and MCP `seda_board_rules` (`via_smd_clearance`; `solder_mask_web` is now exposed there too); the check name/localized detail are included in i18n (733 keys). Build 89 (v0.1.89) surfaces 3D model coverage in manufacturing packages: `seda package` manifest now includes the `model_check` report (`ok/total/resolved/missing_file/no_model/board_only/problems`) computed with the project base dir, and the package command JSON result includes the same `model_check` object, so packages record which footprints use external models, fallback bodies or board-only exemptions. Archive roundtrip verification confirms uploaded `libs/3dmodels/` assets are preserved. Build 88 (v0.1.88) adds interactive 3D floor-grid orientation and AI `set_model` actions: the WebGL viewer builds an 11x11 line grid on the floor plane (`min_z - max(0.6, radius*0.06)`) from the loaded mesh bounds (`viewer3dBuildGrid`), draws it under the mesh with depth testing (hidden when the camera is below the floor/center), and adds a **Grid** checkbox (default on) to toggle it. `apply_actions` / `seda_apply_actions` now supports action type `set_model` (same model path/offset/rotation/scale/clear validation as CLI/Web/MCP; `[x,y,z]` arrays or `"x,y,z"` strings) so AI edit proposals can assign 3D models too. Build 87 (v0.1.87) adds 3D model file upload to the Web 3D Model editor: `POST /api/upload-model?name=<file>` accepts raw model bytes (body limit 64 MB only for this endpoint), sanitizes the basename to safe ASCII (`A-Za-z0-9._-`), requires `.step/.stp/.stl/.obj` and non-empty content, creates the project `libs/3dmodels/` folder and writes the file there, returning `name`, `path` and `model` (`${KIPRJMOD}/libs/3dmodels/<name>`). The 3D Model modal adds a file input + **Upload** button (`modelEditUpload()`), which posts the selected file and fills the model path field before Apply; Apply then resolves the model in `/api/modelcheck` and the 3D preview. Six new ko/en/es UI strings (731 keys, 33 rules). Build 86 (v0.1.86) adds the Web **3D Model** editor to the 3D Preview dialog: board footprint state (`/api/state` / `board describe`) now exposes `model`, `model_scale`, `model_scale_xyz`, `model_offset` and `model_rotation`; a **Edit 3D model...** button opens a modal with a footprint selector (defaults to the first fallback reference), model path, offset/rotation/scale `x,y,z` fields, and hint text; Apply sends `/api/command` `set_model` (empty path clears the model/transforms), refreshes state and reopens the 3D preview. New UI strings localized ko/es (725 keys, 33 rules). Build 85 (v0.1.85) brings the 3D model/render features to MCP: new tools `seda_board_set_model` (same model path + offset/rotation/scale/clear validation as CLI `board set-model`, accepts `[x,y,z]` arrays or `"x,y,z"` strings) and `seda_model_check` (model coverage report JSON); `seda_render` `pcb_3d` now accepts `engine` (`native`/`kicad`/`auto`) plus `yaw`/`pitch` degrees for native camera views. MCP tool count is 65. Build 84 (v0.1.84) adds 3D model assignment: `seda board set-model <REF> [--model <path>] [--offset x,y,z] [--rotate x,y,z] [--scale x,y,z] [--clear]` (and Web `/api/command` `set_model`) updates a footprint's external model path, local offset/rotation/scale (uniform scale stored in `model_scale`, non-uniform in `model_scale_xyz`), validates finite values/positive scale, reports the updated model/offset/rotation/scale JSON, and auto-saves; `--clear` resets the model and transforms. Build 83 (v0.1.83) fixes STEP bottom-side procedural component placement: library `body` and synthesised fallback bodies for bottom-side footprints now mirror below the substrate (`z -> -thickness - z`, cylinders swap `z0/z1`), matching the native 3D `BottomSink` and external-model transform instead of floating above the board top. It also adds native 3D camera angle parameters: public `board_png_3d_with_base_view(..., yaw, pitch)` (radians, pitch clamped to +-1.45), CLI `seda board image --view 3d --yaw <deg> --pitch <deg>` (defaults 35.52/52.71, non-finite rejected) and `GET /api/render3d?yaw=<deg>&pitch=<deg>` (auto uses native when angles are supplied). Build 82 (v0.1.82) adds 3D preview coverage visibility and view export: `GET /api/modelcheck` returns the same model coverage report as `seda board model-check` (resolved/missing_file/no_model/board_only counts + problem list); the 3D Preview dialog displays `Models resolved/total` and fallback footprint references (hover shows package and status per footprint). The interactive WebGL toolbar gains **Save view PNG** (`viewer3dPngDataUrl()`/`viewer3dSavePng()`), exporting the current camera angle as `board_3d_view.png` from the preserved WebGL drawing buffer. Build 81 (v0.1.81) closes remaining silkscreen/model coverage gaps: the native 3D scene/WebGL mesh now renders visible footprint reference labels (`silk_ref`, size 0.9) at the same local `(0, courtyard_min_y - 0.8)` anchor rotated with the footprint that `.kicad_pcb` export writes, on top or bottom per footprint side; STEP silkscreen footprint references use that same anchored/rotated pose instead of a fixed unrotated offset. STEP component export now uses the procedural fallback bodies for footprints without an external model or library `body` (same USB-C/header/IC/fuse/switch heuristics as the native renderer) instead of a single axis-aligned proxy box, producing shaped closed B-rep solids. Build 80 (v0.1.80) makes the 3D view angle adjustable directly with the mouse in every preview mode: the WebGL viewer uses window-level pointer tracking (works even when pointer capture is unavailable or the mouse leaves the canvas) with left-drag orbit, Shift/right/middle-drag pan, wheel zoom, double-click Fit, and an on-screen mouse-control hint; the Image preview area is also draggable and switches to Interactive 3D while applying the drag rotation, so the view angle responds to the mouse even from the static preview. Build 79 (v0.1.79) extends the standalone 3D preview to the bottom side and missing-model coverage: native 3D/WebGL scenes now render bottom copper pads/tracks/vias (`B.Cu`) on the underside, bottom silkscreen texts (`B.SilkS`) mirrored in board space so they read correctly from below, and synthesised procedural fallback bodies for footprints without an external model or library `body` (footprint-local pad bbox + footprint rotation, package/refdes kind and colours: USB-C shell with opening slot, pin headers with pins, ICs with gull-wing pads and pin-1 dimple, fuse/jumper/switch/chip/LED bodies) instead of plain axis-aligned boxes. Build 78 (v0.1.78) fixes silkscreen text placement in the standalone renderers: KiCad board text (`gr_text`) uses horizontal-center/vertical-bottom anchoring (glyphs extend upward from the anchor, rotated around the text box center) instead of top-left anchoring, so labels in the native 3D/2D PNG outputs, the binary WebGL mesh and STEP silkscreen export now line up with their components and match KiCad board text placement. Build 77 (v0.1.77) extends the standalone 3D pipeline: footprint 3D transforms now carry full KiCad `(model (offset)(scale)(rotate))` data (`model_offset`, `model_rotation`, `model_scale_xyz`) through `.kicad_pcb` import/export and apply them in the native PNG/STEP renderers; native 3D rendering adds smooth per-vertex normals, two-light + specular shading, 5x7 bitmap silkscreen text, a projected floor shadow on a light background, bottom-side component placement below the board, improved package/refdes fallback heights/colours, and project-local `libs/3dmodels/<name>` model overrides; new `seda board model-check` reports resolved/missing/no-model footprints; the editor 3D Preview dialog gains an interactive offline WebGL viewer fed by `GET /api/model3d` (binary triangle mesh: drag orbit, Shift/right-drag pan, wheel zoom, Iso/Top/Bottom/Front/Back/Fit presets, auto-rotate, triangle stats) alongside the existing Image preview/engine selector/PNG download. (KiCad engine options/cache were intentionally excluded from this standalone-focused pass.) Build 76 (v0.1.76) upgrades realistic 3D PCB previews and adds the editor UI views: KiCad `.kicad_pcb` export now writes footprint `(model ...)` blocks; `seda board image --view 3d --engine native|kicad|auto` resolves `${KIPRJMOD}` / `${KICAD*_3DMODEL_DIR}` and local KiCad 3D-model directories, tessellates/caches STEP/STL/OBJ component models and applies realistic component/board/pad colours (native), or renders through `kicad-cli pcb render` with STEP models, solder mask, silkscreen, floor shadows and perspective (kicad; auto prefers KiCad and falls back to native); the Web editor gains a **3D** top-bar button/modal preview (engine selector, refresh, PNG download, `/api/render3d`) and a **Block Diagram** tab (non-mutating auto-classified functional blocks + inter-block net connections via `/api/blockdiagram`, SVG diagram, click-to-highlight edges, net-label toggle, refresh and Organize schematic blocks). Build 75 (v0.1.75) fixes native file-name handling on save (renamed `.seda.json` files are updated in place instead of creating a duplicate `<project.name>.seda.json`), adds `seda-gui.exe` command-line options (`--project <dir|file>` / positional path / `--help` / `--version`), reports the complete native DRC finding list without 40-item truncation so waivers and `waived_count` cover every finding, and treats courtyard-only edge-mounted footprint overhangs as allowed warnings while still failing when copper pads extend outside the board outline. Build 74 (v0.1.74) adds a manufacturing-package DRC quality gate: `seda package` runs native DRC first and refuses to build a package when any check fails (via-in-pad, clearance, connectivity, isolated copper, etc.) unless `--allow-drc-errors` is explicitly passed; manifest/output always record `drc` status and failed check names. Build 73 (v0.1.73) added a native `via_in_pad` DRC check (via drill hole overlapping SMD pad copper, solder-wicking risk; mirrors the sPCB validation check and lists via net/coordinates/drill and pad id/net; audited DRC waivers apply). Build 72 (v0.1.72) added background startup update checking (top-bar highlight + status-bar link), a Release selector for downloading/reinstalling/rolling back any published release, and `seda update --list` / `--release <version>`. Build 71 (v0.1.71) added the Web/GUI update dialog (top-bar Update button, command-palette entry, `POST /api/update` check/download with SHA-256 verification). Build 70 (v0.1.70) added release version checks and self-update (`seda update`, SHA-256 verified download/extract/install) from the SYUBEA `/seda` release directory. Build 69 (v0.1.69) added `opencode-bridge --init-project`. Build 68 (v0.1.68) maps OpenCode tool progress events to the AI panel; Build 67 added the AI/Console panel CLI console (`/api/cli`, streaming NDJSON command output/progress) and embeds opencode-bridge. Build 66 added live external-change sync to the embedded Web editor: the editor polls a cheap `/api/revision` file stamp every 600 ms and refreshes state automatically after CLI/external saves (skipping active drag/draw/command operations). Build 65 resolved the schematic block limitations: blocks are written into the
+> Build 94 (v0.1.94) renames the bundled sPCB-Routing engine to sEDA-Routing (`sEDA-Routing/` subproject, executable `seda-routing`/`seda-routing.exe`, MCP tools `seda_routing_*`, schema `seda-routing/1`, config dir `.seda-routing/`) and improves routing diagnostics: `unrouted_details` now carries `{net, reason, kind, hint}` (kinds `pad_access`, `congestion`, `layer_restriction`, `generic`; `incremental::diagnose_unrouted_reason`/`read_plan_unrouted_details`), the Web route result dialog shows a localized hint per unrouted net and a **Retry unrouted (rescue)** button that reruns only the unrouted nets incrementally with fine-grid retry + neck-down rescue (`--auto-neck-down --auto-neck-down-all`) while preserving other copper; new CLI `--routing-bin` (legacy `--spcb` alias), env `SEDA_ROUTING_BIN` (legacy `SPCB_BIN`), route report keys `routing_bin`/`routing_args`/`routing_exit_code`/`routing_stderr`/`routing_summary`, doctor `routing_bin` + `capabilities.routing`, work dir `out/routing-work`. Legacy `.spcb/` configs, `spcb-project/1`/`spcb-skill/1`/`spcb/1` schemas, `SPCB_DEBUG` and old `spcb` binaries remain accepted. Six new ko/en/es labels (752 keys, 33 rules). > Build 93 (v0.1.93) improves routing controls and diagnostics: the Web Routing dialog now exposes include-nets, exclude-nets, per-net weights (`NET=weight` list), neck-down width, joint-mode placement candidate count and refine evaluation budget, forwarded to `/api/command route`; routing summaries for normal and incremental runs include `unrouted_details` (`{net, reason}` parsed from sEDA-Routing plan JSON via `incremental::read_plan_unrouted`) and the route result dialog lists each unrouted net with its reason. Six new ko/en/es labels (746 keys, 33 rules). Build 92 (v0.1.92) adds DRC result cross-probing in the Web editor: each Check-result item that mentions a board footprint and/or numeric coordinate `(x, y)` gets a **Locate** button (`drcItemTarget`/`focusDrcItem`) that switches to the PCB tab, selects the footprint and opens the Inspect dock, centers/zooms the PCB canvas on the coordinate (min scale 8), and reports `Located: x, y mm`; items with no parseable target keep only Waive. New ko/en/es strings (740 keys, 33 rules). Build 91 (v0.1.91) completes Web Rules panel coverage: the Design Rules form now edits 12 fields including `solder_mask_web_mm`, `via_smd_clearance_mm`, `min_text_height` and `min_text_thickness` (previously only the 8 core rules were editable), and the DRC waiver check datalist lists the full check set (`via_smd_clearance`, `solder_mask_web`, `isolated_copper`, `starved_thermal`, `reference_plane`, `impedance`, `net_length`, `diff_pair`, etc.). Labels localized ko/en/es (737 keys, 33 rules). Build 90 (v0.1.90) adds an opt-in via-to-SMD-pad clearance DRC rule for solder-wicking risk: `design_rules.via_smd_clearance_mm` (default 0 = disabled, older projects load unchanged) checks every via copper edge against SMD pad copper on shared layers (`gap = distance(via center, pad) - via diameter/2`; negative/overlapping or below-rule gaps are reported with via id/net/coordinates, gap and pad reference/pin/net), catching same-net vias whose annulus touches or sits too close to an SMD pad even when the drill does not overlap (e.g. P3 LED2 case). Configured with `board rules --via-smd-clearance <mm>`, `update_rules` actions/HTTP (`via_smd_clearance_mm`), and MCP `seda_board_rules` (`via_smd_clearance`; `solder_mask_web` is now exposed there too); the check name/localized detail are included in i18n (733 keys). Build 89 (v0.1.89) surfaces 3D model coverage in manufacturing packages: `seda package` manifest now includes the `model_check` report (`ok/total/resolved/missing_file/no_model/board_only/problems`) computed with the project base dir, and the package command JSON result includes the same `model_check` object, so packages record which footprints use external models, fallback bodies or board-only exemptions. Archive roundtrip verification confirms uploaded `libs/3dmodels/` assets are preserved. Build 88 (v0.1.88) adds interactive 3D floor-grid orientation and AI `set_model` actions: the WebGL viewer builds an 11x11 line grid on the floor plane (`min_z - max(0.6, radius*0.06)`) from the loaded mesh bounds (`viewer3dBuildGrid`), draws it under the mesh with depth testing (hidden when the camera is below the floor/center), and adds a **Grid** checkbox (default on) to toggle it. `apply_actions` / `seda_apply_actions` now supports action type `set_model` (same model path/offset/rotation/scale/clear validation as CLI/Web/MCP; `[x,y,z]` arrays or `"x,y,z"` strings) so AI edit proposals can assign 3D models too. Build 87 (v0.1.87) adds 3D model file upload to the Web 3D Model editor: `POST /api/upload-model?name=<file>` accepts raw model bytes (body limit 64 MB only for this endpoint), sanitizes the basename to safe ASCII (`A-Za-z0-9._-`), requires `.step/.stp/.stl/.obj` and non-empty content, creates the project `libs/3dmodels/` folder and writes the file there, returning `name`, `path` and `model` (`${KIPRJMOD}/libs/3dmodels/<name>`). The 3D Model modal adds a file input + **Upload** button (`modelEditUpload()`), which posts the selected file and fills the model path field before Apply; Apply then resolves the model in `/api/modelcheck` and the 3D preview. Six new ko/en/es UI strings (731 keys, 33 rules). Build 86 (v0.1.86) adds the Web **3D Model** editor to the 3D Preview dialog: board footprint state (`/api/state` / `board describe`) now exposes `model`, `model_scale`, `model_scale_xyz`, `model_offset` and `model_rotation`; a **Edit 3D model...** button opens a modal with a footprint selector (defaults to the first fallback reference), model path, offset/rotation/scale `x,y,z` fields, and hint text; Apply sends `/api/command` `set_model` (empty path clears the model/transforms), refreshes state and reopens the 3D preview. New UI strings localized ko/es (725 keys, 33 rules). Build 85 (v0.1.85) brings the 3D model/render features to MCP: new tools `seda_board_set_model` (same model path + offset/rotation/scale/clear validation as CLI `board set-model`, accepts `[x,y,z]` arrays or `"x,y,z"` strings) and `seda_model_check` (model coverage report JSON); `seda_render` `pcb_3d` now accepts `engine` (`native`/`kicad`/`auto`) plus `yaw`/`pitch` degrees for native camera views. MCP tool count is 65. Build 84 (v0.1.84) adds 3D model assignment: `seda board set-model <REF> [--model <path>] [--offset x,y,z] [--rotate x,y,z] [--scale x,y,z] [--clear]` (and Web `/api/command` `set_model`) updates a footprint's external model path, local offset/rotation/scale (uniform scale stored in `model_scale`, non-uniform in `model_scale_xyz`), validates finite values/positive scale, reports the updated model/offset/rotation/scale JSON, and auto-saves; `--clear` resets the model and transforms. Build 83 (v0.1.83) fixes STEP bottom-side procedural component placement: library `body` and synthesised fallback bodies for bottom-side footprints now mirror below the substrate (`z -> -thickness - z`, cylinders swap `z0/z1`), matching the native 3D `BottomSink` and external-model transform instead of floating above the board top. It also adds native 3D camera angle parameters: public `board_png_3d_with_base_view(..., yaw, pitch)` (radians, pitch clamped to +-1.45), CLI `seda board image --view 3d --yaw <deg> --pitch <deg>` (defaults 35.52/52.71, non-finite rejected) and `GET /api/render3d?yaw=<deg>&pitch=<deg>` (auto uses native when angles are supplied). Build 82 (v0.1.82) adds 3D preview coverage visibility and view export: `GET /api/modelcheck` returns the same model coverage report as `seda board model-check` (resolved/missing_file/no_model/board_only counts + problem list); the 3D Preview dialog displays `Models resolved/total` and fallback footprint references (hover shows package and status per footprint). The interactive WebGL toolbar gains **Save view PNG** (`viewer3dPngDataUrl()`/`viewer3dSavePng()`), exporting the current camera angle as `board_3d_view.png` from the preserved WebGL drawing buffer. Build 81 (v0.1.81) closes remaining silkscreen/model coverage gaps: the native 3D scene/WebGL mesh now renders visible footprint reference labels (`silk_ref`, size 0.9) at the same local `(0, courtyard_min_y - 0.8)` anchor rotated with the footprint that `.kicad_pcb` export writes, on top or bottom per footprint side; STEP silkscreen footprint references use that same anchored/rotated pose instead of a fixed unrotated offset. STEP component export now uses the procedural fallback bodies for footprints without an external model or library `body` (same USB-C/header/IC/fuse/switch heuristics as the native renderer) instead of a single axis-aligned proxy box, producing shaped closed B-rep solids. Build 80 (v0.1.80) makes the 3D view angle adjustable directly with the mouse in every preview mode: the WebGL viewer uses window-level pointer tracking (works even when pointer capture is unavailable or the mouse leaves the canvas) with left-drag orbit, Shift/right/middle-drag pan, wheel zoom, double-click Fit, and an on-screen mouse-control hint; the Image preview area is also draggable and switches to Interactive 3D while applying the drag rotation, so the view angle responds to the mouse even from the static preview. Build 79 (v0.1.79) extends the standalone 3D preview to the bottom side and missing-model coverage: native 3D/WebGL scenes now render bottom copper pads/tracks/vias (`B.Cu`) on the underside, bottom silkscreen texts (`B.SilkS`) mirrored in board space so they read correctly from below, and synthesised procedural fallback bodies for footprints without an external model or library `body` (footprint-local pad bbox + footprint rotation, package/refdes kind and colours: USB-C shell with opening slot, pin headers with pins, ICs with gull-wing pads and pin-1 dimple, fuse/jumper/switch/chip/LED bodies) instead of plain axis-aligned boxes. Build 78 (v0.1.78) fixes silkscreen text placement in the standalone renderers: KiCad board text (`gr_text`) uses horizontal-center/vertical-bottom anchoring (glyphs extend upward from the anchor, rotated around the text box center) instead of top-left anchoring, so labels in the native 3D/2D PNG outputs, the binary WebGL mesh and STEP silkscreen export now line up with their components and match KiCad board text placement. Build 77 (v0.1.77) extends the standalone 3D pipeline: footprint 3D transforms now carry full KiCad `(model (offset)(scale)(rotate))` data (`model_offset`, `model_rotation`, `model_scale_xyz`) through `.kicad_pcb` import/export and apply them in the native PNG/STEP renderers; native 3D rendering adds smooth per-vertex normals, two-light + specular shading, 5x7 bitmap silkscreen text, a projected floor shadow on a light background, bottom-side component placement below the board, improved package/refdes fallback heights/colours, and project-local `libs/3dmodels/<name>` model overrides; new `seda board model-check` reports resolved/missing/no-model footprints; the editor 3D Preview dialog gains an interactive offline WebGL viewer fed by `GET /api/model3d` (binary triangle mesh: drag orbit, Shift/right-drag pan, wheel zoom, Iso/Top/Bottom/Front/Back/Fit presets, auto-rotate, triangle stats) alongside the existing Image preview/engine selector/PNG download. (KiCad engine options/cache were intentionally excluded from this standalone-focused pass.) Build 76 (v0.1.76) upgrades realistic 3D PCB previews and adds the editor UI views: KiCad `.kicad_pcb` export now writes footprint `(model ...)` blocks; `seda board image --view 3d --engine native|kicad|auto` resolves `${KIPRJMOD}` / `${KICAD*_3DMODEL_DIR}` and local KiCad 3D-model directories, tessellates/caches STEP/STL/OBJ component models and applies realistic component/board/pad colours (native), or renders through `kicad-cli pcb render` with STEP models, solder mask, silkscreen, floor shadows and perspective (kicad; auto prefers KiCad and falls back to native); the Web editor gains a **3D** top-bar button/modal preview (engine selector, refresh, PNG download, `/api/render3d`) and a **Block Diagram** tab (non-mutating auto-classified functional blocks + inter-block net connections via `/api/blockdiagram`, SVG diagram, click-to-highlight edges, net-label toggle, refresh and Organize schematic blocks). Build 75 (v0.1.75) fixes native file-name handling on save (renamed `.seda.json` files are updated in place instead of creating a duplicate `<project.name>.seda.json`), adds `seda-gui.exe` command-line options (`--project <dir|file>` / positional path / `--help` / `--version`), reports the complete native DRC finding list without 40-item truncation so waivers and `waived_count` cover every finding, and treats courtyard-only edge-mounted footprint overhangs as allowed warnings while still failing when copper pads extend outside the board outline. Build 74 (v0.1.74) adds a manufacturing-package DRC quality gate: `seda package` runs native DRC first and refuses to build a package when any check fails (via-in-pad, clearance, connectivity, isolated copper, etc.) unless `--allow-drc-errors` is explicitly passed; manifest/output always record `drc` status and failed check names. Build 73 (v0.1.73) added a native `via_in_pad` DRC check (via drill hole overlapping SMD pad copper, solder-wicking risk; mirrors the sEDA-Routing validation check and lists via net/coordinates/drill and pad id/net; audited DRC waivers apply). Build 72 (v0.1.72) added background startup update checking (top-bar highlight + status-bar link), a Release selector for downloading/reinstalling/rolling back any published release, and `seda update --list` / `--release <version>`. Build 71 (v0.1.71) added the Web/GUI update dialog (top-bar Update button, command-palette entry, `POST /api/update` check/download with SHA-256 verification). Build 70 (v0.1.70) added release version checks and self-update (`seda update`, SHA-256 verified download/extract/install) from the SYUBEA `/seda` release directory. Build 69 (v0.1.69) added `opencode-bridge --init-project`. Build 68 (v0.1.68) maps OpenCode tool progress events to the AI panel; Build 67 added the AI/Console panel CLI console (`/api/cli`, streaming NDJSON command output/progress) and embeds opencode-bridge. Build 66 added live external-change sync to the embedded Web editor: the editor polls a cheap `/api/revision` file stamp every 600 ms and refreshes state automatically after CLI/external saves (skipping active drag/draw/command operations). Build 65 resolved the schematic block limitations: blocks are written into the
 > `.kicad_sch` mirror, classification uses library category/tags (Interface / Sensors) and
 > preserves custom blocks (`--reset` rebuilds), layout works with wires (netlist-verified,
 > safe fallback) and moves free texts near symbols.
@@ -21,7 +21,7 @@ and quick start.
 
 **AI-first electronic design automation for Windows, macOS and Linux**: schematic capture +
 ERC, BOM, PCB CAD with native DRC, design skills, an independent component library, native
-Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
+Gerber/Excellon export, and routing through [sEDA-Routing](../sEDA-Routing).
 
 - **Primary user: LLM / AI agents.** Every operation is available headlessly through typed CLI
   commands and a dedicated MCP stdio server (`seda mcp`); the Web editor uses the same command
@@ -100,22 +100,22 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   placement PDFs, 2D/3D PNGs, a `manifest.json` (`seda-package/1`) with file sizes and SHA-256
   checksums, plus two upload-ready archives: `gerbers.zip` (flat Gerber/Excellon files for the
   fab) and `package.zip` (every listed file + manifest, for archiving/hand-off).
-- **Routing constraints forwarded to sPCB (build 31+)**: before calling `spcb`, `seda route`
-  writes `out/spcb-work/<name>.requirements.json` resolved from sEDA netclasses: explicit
+- **Routing constraints forwarded to sEDA-Routing (build 31+)**: before calling `seda-routing`, `seda route`
+  writes `out/routing-work/<name>.requirements.json` resolved from sEDA netclasses: explicit
   width/clearance/via overrides for every net (explicit assignment -> wildcard patterns ->
   Default), one `length_groups` entry per netclass with `max_length_mm`, explicit
   `diff_pairs` (`_P/_N`, `_DP/_DM`, `+/-`) for classes with `max_skew_mm`, and
   `auto_diff_pairs: false` (so crystal `XTAL_P/XTAL_N` nets are not mistaken for diff pairs).
-  This works around sPCB ignoring KiCad `netclass_patterns`; the report returns
+  This works around sEDA-Routing ignoring KiCad `netclass_patterns`; the report returns
   `requirements` and `requirements_summary`.
 - **Joint placement + routing and live move-and-reroute (build 32+)**: `seda route --joint`
   runs placement and routing as one operation. Placement candidates come from
-  `spcb plan --stage place` (different seeds), each candidate is fully routed by
-  `spcb optimize`, and candidates are scored by the ACTUAL routing result (unrouted count
+  `seda-routing plan --stage place` (different seeds), each candidate is fully routed by
+  `seda-routing optimize`, and candidates are scored by the ACTUAL routing result (unrouted count
   first, then via count, then copper length). The best candidate is then refined:
   high-wirelength movable footprints (not locked / not skill-fixed) are tried at nearby
   positions (towards the connected-pad centroid plus 8 compass offsets); only the affected
-  nets are incrementally re-routed with `spcb optimize --include-nets`, a move is accepted
+  nets are incrementally re-routed with `seda-routing optimize --include-nets`, a move is accepted
   only if the full-board routing score improves AND native DRC stays clean, all other copper
   is preserved. Report includes `placement.candidates`, `refinement.history` and
   `final.metrics`. `seda route --incremental --nets "A,B"` (or `--footprint REF`) reroutes
@@ -127,9 +127,9 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
   routing fails the move is reverted. `incremental_route` HTTP command reroutes arbitrary
   nets/reference; MCP `seda_route` accepts `joint`, `place_candidates`, `refine`,
   `place_iterations`, `incremental`, `nets`, `footprint`.
-- **sPCB engine parity (build 58+ bridge):** the route bridge forwards `--auto-neck-down-all`,
+- **sEDA-Routing engine parity (build 58+ bridge):** the route bridge forwards `--auto-neck-down-all`,
   `--microvias`, `--microvia-diameter`, `--microvia-drill`, `--via-pairs`,
-  `--soft-pad-escape`, `--no-stitch-vias` and `--no-avoid-plane-voids` to `spcb plan` /
+  `--soft-pad-escape`, `--no-stitch-vias` and `--no-avoid-plane-voids` to `seda-routing plan` /
   `optimize` (also joint and incremental reroutes), with matching `seda_route` MCP fields.
   Plan import honors authoritative `replaced_nets` (copper of nets not selected by the plan
   is preserved), imports `via.kind` (`blind`/`buried`/`micro`), and native DRC applies
@@ -147,7 +147,7 @@ Gerber/Excellon export, and routing through [sPCB-Routing](../sPCB-Routing).
 - **Live drag routing preview (build 37+)**: while dragging a single footprint with
   Auto-route ON and existing tracks, the editor debounces 280 ms and calls
   `preview_move_reroute`, which applies the move on an in-memory project copy, runs the same
-  incremental reroute in `out/spcb-work/preview` + `out/plans/preview`, and returns
+  incremental reroute in `out/routing-work/preview` + `out/plans/preview`, and returns
   tracks/vias WITHOUT saving the project or changing state. The canvas swaps normal tracks/
   vias for the preview copper (with a white accent) and the ghost courtyard follows the
   pointer; stale responses are discarded via a request sequence number. On drop the existing
@@ -362,7 +362,7 @@ seda --project ./blinky bom --format xlsx --out ./blinky/out/bom.xlsx
 # 5b. Save native + KiCad-compatible files
 seda --project ./blinky save
 
-# 6. Route with sPCB-Routing (clean work board exported, plans imported back)
+# 6. Route with sEDA-Routing (clean work board exported, plans imported back)
 seda --project ./blinky route --place --seed 1 --grid 0.25 --passes 10
 seda --project ./blinky route --optimize --grid 0.25 --via-costs 12,30 --drc
 seda --project ./blinky route --place --drc        # includes kicad-cli DRC when installed
@@ -398,7 +398,7 @@ autosave by default.
 blinky/
   blinky.seda.json        # sEDA native project (schematic + board + rules + skills), schema seda/1
   blinky.kicad_sch        # KiCad-compatible mirror
-  blinky.kicad_pcb        # KiCad-compatible mirror (imported by sPCB for routing)
+  blinky.kicad_pcb        # KiCad-compatible mirror (imported by sEDA-Routing for routing)
   blinky.kicad_pro        # KiCad-compatible netclasses/design rules
   .seda/
     ai.json               # optional AI assistant settings (base_url, model, api_key, ...)
@@ -413,8 +413,8 @@ blinky/
     schematic.pdf, placement.pdf      # A4 landscape PDFs (written on save)
     board.svg, schematic.svg          # SVG renders (via render commands)
     board_2d.png, board_3d.png        # PNG images (via `board image`)
-    spcb-work/            # clean work .kicad_pcb/.kicad_pro sent to sPCB
-    plans/                # sPCB placement/route/validation plans
+    routing-work/            # clean work .kicad_pcb/.kicad_pro sent to sEDA-Routing
+    plans/                # sEDA-Routing placement/route/validation plans
     gerbers/              # Gerber/Excellon output
 ```
 
@@ -429,7 +429,7 @@ blinky/
 | Release update | `update [--check] [--list] [--release VER] [--server URL] [--installer] [--apply] [--out DIR] [--current VER]` - fetch `seda-release/1` JSON from the release server (default `http://192.168.0.25:9000/seda`, override `--server` or `SEDA_UPDATE_URL`); `--check` reports current/latest/`update_available`, available `versions` and `release_list`; `--list` returns published releases with notes/files; `--release VER` selects a specific published release (upgrade, reinstall or downgrade) as `target` with `direction`; default downloads the portable ZIP, verifies size + SHA-256, extracts to `<SEDA_HOME>/updates/seda-<version>-win64` (default `%USERPROFILE%\sEDA\updates\...`); `--installer` downloads `seda-<version>-setup.exe`; `--apply` runs it with `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` on Windows. |
 | PCB CAD | `board sync`, `board describe`, `board setup --outline x0,y0,x1,y1 --layers 2\|4\|6\|8 --thickness`, `board rules [--min-track-width M] [--min-clearance M] [--min-via-diameter M] [--min-via-drill M] [--hole-clearance M] [--copper-edge-clearance M] [--min-annular-ring M] [--hole-to-board-edge M]` (show/update DRC rules), `board waiver list \| add --check C --contains S [--reason R] \| remove ID` (audited DRC waivers), `board netclass list \| set NAME [--width --clearance --via-diameter --via-drill --nets "A,B" --patterns "USB_*,CC[12]" --max-length MM --max-skew MM --impedance-ohm OHM --impedance-tolerance-pct PCT] \| remove NAME` (netclass management; nets are assigned exclusively, wildcard patterns are matched in class order after explicit nets, optional max-length/skew limits are DRC-enforced, and Default cannot be removed), `board stats` (design-quality metrics, net lengths, layer usage, DRC summary), `board model-check` (3D model coverage), `board set-model REF [--model PATH] [--offset x,y,z] [--rotate x,y,z] [--scale x,y,z] [--clear]`, `board add-footprint --part ID --ref H1 --x --y [--rotation --side --lock]` (board-only mechanical parts), `board move REF --x --y --rotation --side --lock/--unlock`, `board set REF [--value V] [--mpn M]` (value mirrors to the schematic symbol), `board remove-footprint REF` (locked footprints must be unlocked), `board add-track`, `board add-via`, `board remove-track`, `board remove-via`, `board add-zone`, `board add-text`, `board import-plan`, `board check [--strict]`, `board render --out file.svg`, `board image --out file.png [--view 2d\|3d] [--engine native\|kicad\|auto] [--width N] [--height N] [--yaw DEG] [--pitch DEG]`, `board placement-pdf --out file.pdf`, `board step --out file.step [--board-only] [--fuse-shapes] [--timestamp TS] [--copper] [--silkscreen] [--drill-holes]` (AP214 3D assembly STEP) |
 | Skills | `skill list`, `skill show <id>`, `skill add <file>`, `skill apply <id>`, `skill disable <id>`, `skill remove <id>`, `skill check` |
-| Routing | `route [--optimize] [--place] [--joint] [--place-candidates N] [--refine N] [--place-iterations N] [--incremental --nets "A,B" | --footprint REF] [--grid] [--passes] [--attempts] [--seed] [--via-cost] [--via-costs] [--net-weight NET=W] [--neck-down-width] [--auto-neck-down] [--objective] [--neck-caps] [--spcb PATH] [--drc]` |
+| Routing | `route [--optimize] [--place] [--joint] [--place-candidates N] [--refine N] [--place-iterations N] [--incremental --nets "A,B" | --footprint REF] [--grid] [--passes] [--attempts] [--seed] [--via-cost] [--via-costs] [--net-weight NET=W] [--neck-down-width] [--auto-neck-down] [--objective] [--neck-caps] [--routing-bin PATH] [--drc]` |
 | Export | `gerber [--out DIR] [--zone-step MM]` (Gerber + Excellon, copper zone fill), `package [--out DIR] [--zone-step MM] [--allow-drc-errors]` (complete manufacturing package: gerbers, BOM/CPL, PDFs, PNGs, `manifest.json`, `gerbers.zip`, `package.zip`; blocked by failing native DRC unless `--allow-drc-errors`), `sch render`, `board render` (SVG), `step-import <file.step> [--out mesh.stl\|obj]` (STEP B-rep tessellation summary + optional STL/OBJ) |
 | AI assistant | `ai status`, `ai setup --base-url URL --model NAME [--path P] [--api-key K\|--clear-api-key] [--temperature T] [--max-tokens N] [--timeout-secs N] [--system-prompt S\|--clear-system-prompt] [--reset]`, `ai ask [--text] [PROMPT...]` (stdin if no prompt; exit 2 + `{ok:false,error}` on failure), `ai chat` (stdin REPL; `/clear`, `/status`, `/exit`), `ai models` (`GET <root>/models`; exit 2 + `{ok:false,error}` on failure), `ai prompt`, `apply-actions --file actions.json` (apply explicit edit action batch / AI proposal object and save; all-or-nothing, max 20 actions) |
 | Interfaces | `serve [--host 127.0.0.1] [--port 8765] [--no-open]`, `mcp` |
@@ -587,28 +587,30 @@ A skill pack declares `parts.required/preferred/forbidden`, `checks`
 `pcb` constraints (`fixed`, `net_weights`, `via_cost`, `grid_mm`, `route_passes`,
 `plane_layers`). `skill apply` copies the pack to the project, records its SHA-256 in
 `.seda/skills/index.json` and `project.applied_skills`, and `skill check` evaluates enabled
-skills against the current schematic. `seda route` merges skill `pcb` constraints into sPCB
+skills against the current schematic. `seda route` merges skill `pcb` constraints into sEDA-Routing
 arguments (project defaults → skill → CLI overrides).
 
-## sPCB routing bridge
+## sEDA-Routing bridge
 
 1. `seda route` writes a clean work board (no tracks/vias) to
-   `out/spcb-work/<name>.kicad_pcb` + `.kicad_pro` (with netclasses/rules from the project)
-   and `out/spcb-work/<name>.requirements.json` (resolved per-net overrides, length groups and
-   explicit diff pairs; passed as `--requirements` to `spcb plan`/`spcb optimize`).
-2. Locates `spcb` via `--spcb`, `SPCB_BIN`, the bundled `spcb.exe` next to `seda.exe`
-   (release payload/installer), PATH, or `sPCB-Routing/target/{release,debug}/spcb(.exe)`
-   (including the embedded `sEDA/sPCB-Routing/` source subproject).
+   `out/routing-work/<name>.kicad_pcb` + `.kicad_pro` (with netclasses/rules from the project)
+   and `out/routing-work/<name>.requirements.json` (resolved per-net overrides, length groups and
+   explicit diff pairs; passed as `--requirements` to `seda-routing plan`/`seda-routing optimize`).
+2. Locates `seda-routing` via `--routing-bin` (legacy alias `--spcb`), `SEDA_ROUTING_BIN`
+   (legacy `SPCB_BIN`), the bundled `seda-routing.exe` next to `seda.exe` (release
+   payload/installer), PATH, or `sEDA-Routing/target/{release,debug}/seda-routing(.exe)`
+   (including the embedded `sEDA/sEDA-Routing/` source subproject). Legacy `spcb(.exe)` /
+   `sPCB-Routing/` are still found as fallbacks after the new names.
 3. Runs:
-   - `spcb plan --stage all` when `--place` is given, else `spcb plan --stage route`
+   - `seda-routing plan --stage all` when `--place` is given, else `seda-routing plan --stage route`
      (adds `--auto-neck-down` when requested);
-   - `spcb optimize` (multi-strategy width/grid/seed/via-cost sweep) with `--optimize`;
-   - `--optimize --place`: a placement-only step (`spcb plan --stage place` into
+   - `seda-routing optimize` (multi-strategy width/grid/seed/via-cost sweep) with `--optimize`;
+   - `--optimize --place`: a placement-only step (`seda-routing plan --stage place` into
      `out/plans/place`) imports the placement, re-exports the placed work board, and then runs
-     `spcb optimize`. The placement step is reported in `placement_step` (its `ok` reflects the
+     `seda-routing optimize`. The placement step is reported in `placement_step` (its `ok` reflects the
      produced placement plan; the raw exit code may be 2 because placement-only validation has
      no routed connectivity yet).
-   Net weights from `--net-weight`, project placement and skills are passed to `spcb plan`;
+   Net weights from `--net-weight`, project placement and skills are passed to `seda-routing plan`;
    `--fixed` receives skill-fixed references (locked footprints are also read from the board);
    skill `plane_layers` are passed as `--plane-layers`.
 4. Imports `<name>.placement.json` and `<name>.route.json` from `out/plans` into the native
@@ -616,18 +618,18 @@ arguments (project defaults → skill → CLI overrides).
    (`--drc`), and returns a structured report. Non-zero exit (2) if routing or any requested
    check is incomplete.
 5. `--joint` (single placement+routing operation, routing-optimized placement): evaluates
-   `--place-candidates` (default 2) seeded placements, routes each with `spcb optimize`,
+   `--place-candidates` (default 2) seeded placements, routes each with `seda-routing optimize`,
    picks the best routing score, then performs up to `--refine` (default 6, 0 disables)
    incremental reroute evaluations moving high-wirelength footprints (centroid pull + compass
    neighbours) and accepting only score-improving, DRC-clean moves. Work files live under
-   `out/spcb-work/` (board/pro/requirements) and `out/plans/joint/{place_N,route_N,refine_N}/`.
+   `out/routing-work/` (board/pro/requirements) and `out/plans/joint/{place_N,route_N,refine_N}/`.
    `--incremental --nets` / `--footprint` reroutes only affected nets on the current
    placement (existing copper preserved; incomplete plans are rejected before modifying the
    board).
 
-### sPCB-first routing workflow (build 60+)
+### sEDA-Routing-first routing workflow (build 60+)
 
-sPCB-Routing is the primary routing engine for every routing entry point (Web editor, CLI,
+sEDA-Routing is the primary routing engine for every routing entry point (Web editor, CLI,
 MCP). Build 60 adds project-level routing defaults, a routing dialog in the Web editor and a
 normalized routing summary.
 
@@ -656,12 +658,12 @@ normalized routing summary.
   `--no-stitch-vias`, `--no-avoid-plane-voids`, `--auto-neck-down-all`). `--joint` passes
   the objective, `--skip-zone-nets`, plane layers on the placement step and
   `--soft-penalty`/`--rescue` in refinement; `--incremental` passes the objective,
-  `--rescue`, `--skip-zone-nets` and the common flags to `spcb optimize --include-nets`.
+  `--rescue`, `--skip-zone-nets` and the common flags to `seda-routing optimize --include-nets`.
 - **Route report summary**: every route mode now includes
   `summary: {mode, tracks, vias, length_mm, unrouted_count, unrouted_nets, best?, nets?}` in
   the JSON output (joint uses final metrics + best candidate; plan/optimize read the imported
   plan metrics; incremental reports its rerouted nets).
-- **Web editor routing dialog** (Route button, palette `Route board with sPCB...`, or
+- **Web editor routing dialog** (Route button, palette `Route board with sEDA-Routing...`, or
   `Route board (saved settings)` for a one-click run with saved defaults): mode selector
   (Route only / Optimize / Place + route / Joint placement + routing / Incremental with nets
   or footprint), grid, passes, attempts, seed, via cost, soft penalty, objective, microvia
@@ -804,7 +806,7 @@ placement/rotation/side/lock; `board add-track`, `board add-via`, `board add-zon
 - `via_size` — diameter/drill/annular-ring rules
 - `via_in_pad` - open via drill holes overlapping SMD pad copper on shared copper layers
   (solder wicking during reflow); reports `via of net ... at (x, y) drill ... overlaps SMD pad REF.N`
-  for every overlap. Mirrors the sPCB validation check; use an audited DRC waiver only for
+  for every overlap. Mirrors the sEDA-Routing validation check; use an audited DRC waiver only for
   boards with explicitly ordered filled/capped vias.
 - `pad_annular_ring` — plated through-hole pads: `(min(width, height) - drill) / 2` must be at
   least `design_rules.min_annular_ring` (default 0.13 mm; NPTH/SMD pads skipped)
@@ -1408,7 +1410,7 @@ and are cross-platform.
 ## Build, test and cross-platform notes
 
 ```bash
-cargo build --release        # target/release/seda(.exe) + seda-gui(.exe) (v0.1.93, build 93)
+cargo build --release        # target/release/seda(.exe) + seda-gui(.exe) (v0.1.94, build 94)
 cargo test --workspace       # 150 tests
 ```
 
@@ -1444,7 +1446,7 @@ cargo test --workspace       # 150 tests
   `MinVersion=10.0`, `SetupLogging=yes`. The installer is not code-signed.
 
 - **Versioning rule:** workspace version is always `0.1.<build>`; increment the build number by
-  1 for each improvement pass (build 93 = `0.1.93`). No `0.2.x`/`0.3.x` versions are used going
+  1 for each improvement pass (build 94 = `0.1.94`). No `0.2.x`/`0.3.x` versions are used going
   forward; earlier commit messages labeled v0.2.0 / v0.3.0 map to builds 1 / 2.
 
 - Pure Rust workspace, no platform-specific runtime dependencies in the normal path. Embedded
@@ -1457,12 +1459,12 @@ cargo test --workspace       # 150 tests
   default `demo` project), `SEDA_LAUNCH_PORT` (launcher/GUI base port, default 8765),
   `SEDA_LAUNCH_NO_OPEN` (CLI launcher does not open the browser),
   `SEDA_GUI_AUTO_CLOSE_MS` (native window auto-close delay for tests); editor URL query
-  `?lang=ko|es|en` selects the UI language for that page load; `SPCB_BIN`, `KICAD_CLI`, `PATH`,
+  `?lang=ko|es|en` selects the UI language for that page load; `SEDA_ROUTING_BIN`, `KICAD_CLI`, `PATH`,
   and the AI assistant variables `SEDA_AI_BASE_URL`, `SEDA_AI_MODEL`, `SEDA_AI_PATH`,
   `SEDA_AI_API_KEY`, `SEDA_AI_TEMPERATURE`, `SEDA_AI_MAX_TOKENS`, `SEDA_AI_TIMEOUT_SECS`
   (key only reported as a boolean by `doctor`).
 - **Verified locally on Windows (KiCad 10.0.9):** `examples/blinky` workflow (7 footprints,
-  4 nets, 22 pads, 1 track via `sPCB plan --stage all` + 1 via) →
+  4 nets, 22 pads, 1 track via `sEDA-Routing plan --stage all` + 1 via) →
   `kicad-cli sch export netlist` nets match sEDA netlist (4 nets, same pins) →
   `kicad-cli pcb drc`: 0 errors, 0 unconnected items, 0 schematic parity items (only 2
   silkscreen-over-copper warnings + 7 footprint-library-not-found warnings) →
@@ -1555,7 +1557,7 @@ cargo test --workspace       # 150 tests
     screenshots checked.
   - Release package `dist/seda-0.1.61-win64.zip` rebuilt and verified (7/7 hashes, restricted
     PATH GUI launch, see `SHA256SUMS.txt`).
-- **v0.1.60 (build 60) sPCB-first routing workflow validation:**
+- **v0.1.60 (build 60) sEDA-Routing-first routing workflow validation:**
   `cargo test --workspace -j 2` 131 tests pass (new: seda-core
   `routing_options_old_json_loads_with_defaults` / `routing_options_extended_roundtrip` /
   `routing_options_empty_json_defaults`; seda-cli unit tests `route_opts::tests::*` (5) and
@@ -1563,10 +1565,10 @@ cargo test --workspace       # 150 tests
   boolean mapping, option forwarding, `update_routing` set/validate/clear); integration
   `serve_update_routing_options_and_route_mode_validation` (HTTP `update_routing` persists to
   `rt.seda.json`, `/api/state.routing`, null clearing, validation errors, unknown route mode
-  rejected before launching sPCB)).
+  rejected before launching sEDA-Routing)).
   - `python scripts/check_i18n.py`: keys ko=607 es=607, rules 32/32, static uncovered 0,
     `node --check` ok (routing dialog/result strings translated).
-  - Real sPCB E2E on `examples/blinky` through `seda serve` (`/api/command`): saved defaults
+  - Real sEDA-Routing E2E on `examples/blinky` through `seda serve` (`/api/command`): saved defaults
     `strategy=optimize, grid=0.2, passes=16, attempts=4, seed=2, objective=vias,
     auto_neck_down, skip_zone_nets` produced `plan --stage route ... --auto-neck-down
     --skip-zone-nets` and `optimize ... --objective vias --rescue --skip-zone-nets`; all
@@ -1928,12 +1930,12 @@ cargo test --workspace       # 150 tests
   - Note: on this Windows session rustc incremental cache corruption caused intermittent
     `STATUS_STACK_BUFFER_OVERRUN` crashes; builds/tests/release were run with
     `CARGO_INCREMENTAL=0` after `cargo clean` (no project setting changed).
-- **v0.1.31 (build 31) sPCB netclass/diff-pair forwarding + MCP KiCad import tools:**
+- **v0.1.31 (build 31) sEDA-Routing netclass/diff-pair forwarding + MCP KiCad import tools:**
   `cargo test --workspace` 76 tests pass (new `route_req` unit test resolving wildcard
-  netclass patterns into sPCB overrides, length groups and explicit diff pairs; MCP tool count
+  netclass patterns into sEDA-Routing overrides, length groups and explicit diff pairs; MCP tool count
   updated to 55).
-  - Real sPCB run on an `examples/blinky` copy: `seda route --place --seed 1 --grid 0.25
-    --passes 10` exited `ok: true`, `spcb_exit_code: 0`, 4 explicit net overrides, 0 unrouted,
+  - Real sEDA-Routing run on an `examples/blinky` copy: `seda route --place --seed 1 --grid 0.25
+    --passes 10` exited `ok: true`, `routing_exit_code: 0`, 4 explicit net overrides, 0 unrouted,
     native DRC ok; generated `blinky.requirements.json` was accepted via `--requirements`.
   - `seda_kicad_import` / `seda_kicad_import_sch` MCP tools call the same shared
     `kicad_import` module as the CLI commands.
@@ -2212,7 +2214,7 @@ cargo test --workspace       # 150 tests
 - **v0.3.0 zone / mounting-hole / optimize+place validation (KiCad 10.0.9):** copy of routed
   `blinky` + `MountingHole_3.2mm` (H1, NPTH 3.2 mm) + GND copper zone on B.Cu + two-layer
   keepout: `board check` passes all checks; saved `.kicad_pcb` contains `(zone`, `(keepout`,
-  `np_thru_hole`; KiCad DRC 0 errors / 0 unconnected / 0 parity; `spcb inspect` reads
+  `np_thru_hole`; KiCad DRC 0 errors / 0 unconnected / 0 parity; `seda-routing inspect` reads
   8 footprints, 23 pads, 4 nets, 3 zone blocks, 1 via. `seda route --optimize --place --grid
   0.25 --passes 10 --drc` on a fresh blinky copy: placement step applied 2 moves, optimizer
   routed 4/4 nets (13 tracks, 1 via), native DRC passes, KiCad DRC ok.
@@ -2221,7 +2223,7 @@ cargo test --workspace       # 150 tests
 
 ## OpenCode bridge (`opencode-bridge.exe`)
 
-sEDA 0.1.93 bundles `opencode-bridge.exe`, a local OpenAI-compatible HTTP adapter
+sEDA 0.1.94 bundles `opencode-bridge.exe`, a local OpenAI-compatible HTTP adapter
 (`/health`, `/v1/models`, `/v1/chat/completions`) that delegates prompts to OpenCode
 (`opencode run --format json --agent <agent>`). Configure sEDA AI Settings with Base URL
 `http://127.0.0.1:8790/v1`, Model `opencode/seda`, Path `/chat/completions`. The bundled
@@ -2252,12 +2254,12 @@ through its CLI (native saves are picked up by the open editor's `/api/revision`
   HAL stubs (C) must be wired to the MCU SDK. Simulation is logical (no timing, ADC/PWM or
   peripherals); `custom_code` is appended verbatim and is not parsed/simulated. The
   controller is assumed to be a schematic symbol with input/output/bidirectional pins.
-- **sPCB routing workflow (build 60+, bundled build 66+):** routing uses `spcb` (bundled
-  `spcb.exe` next to `seda.exe` in sEDA 0.1.66+; overrides via `--spcb`/`SPCB_BIN`/PATH/sibling
+- **sEDA-Routing routing workflow (build 60+, bundled build 66+):** routing uses `seda-routing` (bundled
+  `seda-routing.exe` next to `seda.exe` in sEDA 0.1.66+; overrides via `--routing-bin`/`SEDA_ROUTING_BIN`/PATH/sibling
   workspace); the route dialog stores defaults in
   the native project (`routing`), and boolean project defaults are OR-combined with CLI flags
   (turn them off in the dialog / `update_routing`). `--neck-down-all` requires an explicit
-  `--neck-down-width`. `route`/`optimize` keep the existing placement; sPCB placement runs in
+  `--neck-down-width`. `route`/`optimize` keep the existing placement; sEDA-Routing placement runs in
   `place`/`joint` modes; `joint` refinement reports the unrouted count (no name list).
 - **UI languages (build 59+):** the editor UI supports Korean, Spanish and English. Raw
   diagnostic strings generated by the engine/API (DRC failure item texts, ERC violation
@@ -2326,7 +2328,7 @@ through its CLI (native saves are picked up by the open editor's `/api/revision`
   symbol property edits beyond the inspector), interactive push-and-shove routing, Web-UI
   KiCad import (available via CLI/MCP only) and 3D WebGL preview remain future work. Live
   drag preview now covers single- and multi-footprint (Shift+click / box select) drags and
-  relies on sPCB incremental routing (unavailable/failed previews are silently skipped and
+  relies on sEDA-Routing incremental routing (unavailable/failed previews are silently skipped and
   group reroute never leaves an incomplete route committed; pads of dragged footprints stay
   drawn at the original position until drop). Removing a synced footprint does not remove its schematic symbol; Sync
   Board re-adds it.

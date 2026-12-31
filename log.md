@@ -3986,3 +3986,78 @@
     `opencode-bridge.exe` (0.1.93) sha256
     `19580fdd812b08502c2c6d72ec96f78f39fdbdbd7b462f3eeb8c49fd8969a518`.
   - GitHub push intentionally skipped per user instruction; local commit only.
+
+## 2026-12-31 - Build 94 / v0.1.94 - sEDA-Routing rename + unrouted diagnostics and rescue retry
+
+- **Summary:**
+  - Renamed the bundled routing subproject from sPCB-Routing to **sEDA-Routing**:
+    folder `sPCB-Routing/` -> `sEDA-Routing/`, crates `spcb-{core,kicad,route,place,validate,cli}`
+    -> `seda-routing-{...}`, binary `spcb(.exe)` -> `seda-routing(.exe)`, MCP serverInfo
+    `seda-routing` + tools `seda_routing_*`, plan schema `seda-routing/1`, project config
+    directory `.seda-routing/` (README, installer scripts, viewer, examples updated).
+  - Backward compatibility: legacy `.spcb/` config dirs, `spcb-project/1` / `spcb-skill/1` /
+    `spcb/1` schemas, `SPCB_DEBUG` env var, old `spcb` binary and `sPCB-Routing/` folder are
+    still accepted as fallbacks (new names are preferred).
+  - sEDA routing bridge: `find_routing_bin` (explicit override -> `SEDA_ROUTING_BIN`/`SPCB_BIN`
+    -> next to `seda` -> embedded `sEDA-Routing/` repo/sibling workspace -> cwd -> PATH; new
+    `seda-routing` preferred over legacy `spcb`), CLI `--routing-bin` (alias `--spcb`),
+    work dir `out/routing-work`, report keys `routing_bin`/`routing_args`/`routing_exit_code`/
+    `routing_stderr`/`routing_summary` (incl. incremental/joint candidate reports), doctor
+    `routing_bin` + `capabilities.routing` + env `SEDA_ROUTING_BIN`. Internal helpers renamed
+    (`import_routing_plans`, `import_routing_incremental`, `build_routing_requirements`,
+    `RoutingPlan`/`RoutingTrack`/`RoutingVia`, verification `routing_via_kind`).
+  - Routing diagnostics: `incremental::diagnose_unrouted_reason` classifies reasons into
+    `pad_access`, `congestion`, `layer_restriction`, `generic` with an English hint;
+    `read_plan_unrouted_details` emits `unrouted_details: [{net, reason, kind, hint}]` for
+    normal and incremental summaries. Web route result shows a localized hint per unrouted net
+    (`unroutedHint`) and a **Retry unrouted (rescue)** button (`retryUnroutedRoute`) that reruns
+    only the unrouted nets via incremental mode with `auto_neck_down` + `auto_neck_down_all`
+    while preserving other copper. Six new ko/en/es labels (752 keys, 33 rules).
+  - Version lockstep 0.1.94 across sEDA, sEDA-Routing and opencode-bridge; dist packaging now
+    bundles `seda-routing.exe` and `docs/sEDA-Routing-README.md`.
+- **Files Changed:** `Cargo.toml`, `README.md`, `docs/REFERENCE.md`, `scripts/make_dist.ps1`,
+  `scripts/make_installer.ps1`, `scripts/i18n_table.py`, `scripts/seda.iss`,
+  `crates/seda-cli/src/{lib,serve,incremental,joint,route_req,route_opts,mcp,ai}.rs`,
+  `crates/seda-cli/assets/editor.html`, `crates/seda-cli/assets/i18n.json`,
+  `crates/seda-cli/tests/cli_flow.rs`, `crates/seda-cad/src/lib.rs`,
+  `crates/seda-cad/tests/cad.rs`, `crates/seda-core/src/model.rs`,
+  `crates/seda-kicad/src/lib.rs`, `crates/seda-kicad/tests/kicad.rs`,
+  `opencode-bridge/{Cargo.toml,README.md,src/main.rs,skills/seda-cli/SKILL.md}`,
+  `skills/rf_short.json`, `examples/blinky/{README.md,blinky.seda.json}`,
+  `sEDA-Routing/**` (renamed subproject: Cargo manifests, crate sources/tests,
+  `crates/seda-routing-cli/assets/viewer.html`, `scripts/*`, `examples/seda-routing-config/`,
+  `README.md`, `log.md`).
+- **Reason:** user requested renaming the bundled sPCB-Routing to sEDA-Routing and continuing
+  routing improvements with sEDA.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 180 tests pass (32 suites), including new
+    `incremental::tests::diagnose_unrouted_reason_classifies_kinds`,
+    `read_plan_unrouted_details_adds_kind_and_hint`, extension of `route_cli_args_modes`
+    (retry rescue payload + `routing_bin`/legacy `spcb` Web keys) and doctor identity checks.
+  - `cargo test --workspace -j 2` in `sEDA-Routing`: 87 tests pass (18 suites), including new
+    legacy `.spcb/` config + schema fallback and new-dir precedence tests.
+  - `python scripts/check_i18n.py`: OK (ko/es 752 keys, 33 rules, static uncovered 0,
+    node --check ok).
+  - In-app browser on P3 1.0.4 copy: route dialog HTML contains sEDA-Routing with no sPCB
+    branding; `unroutedHint` returns Korean strings for all four kinds; route result renders
+    hint divs, reasons and `Retry unrouted (rescue)` button; `retryUnroutedRoute` captured
+    payload `{mode:"incremental", nets:"NRF_IRQ,CAM_RX", auto_neck_down:true,
+    auto_neck_down_all:true, ...copied options}` with place_candidates/refine/net_weights/
+    include_nets/exclude_nets stripped.
+  - CLI E2E on blinky copy (debug + packaged): `seda route --optimize` exits 0, report contains
+    `routing_bin`/`routing_args`/`routing_exit_code`/`routing_summary` with no legacy `spcb*`
+    keys, 13 tracks / 1 via / 0 unrouted, work dir `out/routing-work`; `seda-routing.exe --version`
+    prints `seda-routing 0.1.94`; packaged `seda.exe doctor` finds sibling `seda-routing.exe`;
+    legacy `SPCB_BIN` and `--routing-bin` resolution verified.
+  - Release 0.1.94 built: `dist/seda-0.1.94-win64.zip` 10,534,955 bytes sha256
+    `55ccb2eacedba1cc0319233899416e4dcadb16956bae36b89db6ffca0ae7e846`;
+    `dist/seda-0.1.94-setup.exe` 9,021,924 bytes sha256
+    `975f2e0f939da35180c7de23c1d0f25082defdfc87f7041c267e030d518f31c8`;
+    `seda.exe` sha256 `47153ab5dc736af44fcc774f05a866e704823602306319718690abc06f4a4778`;
+    `seda-gui.exe` sha256 `6b23c7e6f6f2c7ae3c969fb6f601e934611833a4b96b6caa3484dac4dd2e2785`;
+    `seda-routing.exe` 4,538,880 bytes sha256
+    `e36dfd41f5dd5e5958239489b50d85f7215848e1419936c227cf4cb392d5a584` (sEDA-Routing 0.1.94);
+    `opencode-bridge.exe` sha256 `428ad87f0cd9f3cbf4eca620b840abede3ee9feac5f652cbee600f8cb6273daf`.
+  - Package contains `seda-routing.exe` and `docs/sEDA-Routing-README.md` (no `spcb.exe`).
+  - P3 1.0.4 native/PCB/schematic files untouched (hashes verified unchanged).
+  - GitHub push intentionally skipped per user instruction; local commit only.

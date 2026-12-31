@@ -1,0 +1,24 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/seda-routing-core",
+    "crates/seda-routing-kicad",
+    "crates/seda-routing-route",
+    "crates/seda-routing-place",
+    "crates/seda-routing-validate",
+    "crates/seda-routing-cli",
+]
+
+[workspace.package]
+version = "0.1.94"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+clap = { version = "4", features = ["derive"] }
+parry3d = "0.31"
+sha2 = "0.10"
+rayon = "1"

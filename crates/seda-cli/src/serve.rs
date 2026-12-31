@@ -131,12 +131,12 @@ fn req_string_or(req: &Value, key: &str, default: Option<String>) -> Option<Stri
 }
 
 fn incremental_config_for(ctx: &ProjectCtx, req: &Value) -> Option<crate::incremental::IncrementalConfig> {
-    let spcb = crate::find_spcb(None)?;
+    let routing_bin = crate::find_routing_bin(None)?;
     let stem = crate::project::safe_stem(&ctx.project.name);
     let r = &ctx.project.routing;
     Some(crate::incremental::IncrementalConfig {
-        spcb,
-        work_dir: ctx.dir.join("out").join("spcb-work"),
+        routing_bin,
+        work_dir: ctx.dir.join("out").join("routing-work"),
         plans_dir: ctx.dir.join("out").join("plans"),
         stem,
         grid: req_f64_or(req, "grid", r.grid_mm).or(Some(0.25)),
@@ -193,9 +193,9 @@ fn push_bool_arg(req: &Value, key: &str, flag: &str, args: &mut Vec<String>) {
 
 /// Translate a Web `route` command payload into `seda route` CLI arguments.
 ///
-/// `mode`: `route` (sPCB plan, routing stage only, keep placement), `optimize`
-/// (sPCB multi-strategy, add `place: true` to run a placement step first), `place`
-/// (`spcb plan --stage all`), `joint` (placement candidates + routing + refinement),
+/// `mode`: `route` (sEDA-Routing plan, routing stage only, keep placement), `optimize`
+/// (sEDA-Routing multi-strategy, add `place: true` to run a placement step first), `place`
+/// (`seda-routing plan --stage all`), `joint` (placement candidates + routing + refinement),
 /// or `incremental` (re-route `nets` / a `footprint`'s nets with other copper preserved).
 /// Requests without `mode` keep the legacy boolean mapping (`joint` > `incremental` >
 /// `optimize` > `place`).
@@ -275,7 +275,20 @@ pub(crate) fn route_cli_args(req: &Value) -> Result<Vec<String>, String> {
     push_bool_arg(req, "soft_pad_escape", "--soft-pad-escape", &mut args);
     push_bool_arg(req, "no_stitch_vias", "--no-stitch-vias", &mut args);
     push_bool_arg(req, "no_avoid_plane_voids", "--no-avoid-plane-voids", &mut args);
-    push_str_arg(req, "spcb", "--spcb", &mut args);
+    let routing_bin = req
+        .get("routing_bin")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            req.get("spcb")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        });
+    if let Some(p) = routing_bin {
+        args.extend(["--routing-bin".into(), p]);
+    }
     push_str_arg(req, "nets", "--nets", &mut args);
     push_str_arg(req, "footprint", "--footprint", &mut args);
     push_int_arg(req, "place_candidates", "--place-candidates", &mut args);
@@ -585,10 +598,10 @@ fn preview_move_reroute(project_dir: &Path, req: &Value) -> Result<Value, String
     let Some(mut cfg) = incremental_config_for(&ctx, req) else {
         return Ok(json!({
             "ok": false, "preview": true, "routed": false,
-            "error": "spcb executable not found"
+            "error": "seda-routing executable not found"
         }));
     };
-    cfg.work_dir = ctx.dir.join("out").join("spcb-work").join("preview");
+    cfg.work_dir = ctx.dir.join("out").join("routing-work").join("preview");
     cfg.plans_dir = ctx.dir.join("out").join("plans").join("preview");
     match crate::incremental::run_incremental_route(&mut ctx.project, &lib, &cfg, &nets) {
         Ok(rep) => Ok(json!({
@@ -727,8 +740,8 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
                             }
                         }
                     } else {
-                        warning = Some("spcb executable not found; footprint moved without rerouting".into());
-                        route_val = json!({"ok": false, "error": "spcb not found"});
+                        warning = Some("seda-routing executable not found; footprint moved without rerouting".into());
+                        route_val = json!({"ok": false, "error": "seda-routing not found"});
                     }
                 }
                 let drc = seda_cad::run_drc(&ctx.project, &lib);
@@ -750,7 +763,7 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
                 if nets.is_empty() {
                     return Err("incremental_route requires nets or a reference with routed nets".into());
                 }
-                let cfg = incremental_config_for(&ctx, req).ok_or("spcb executable not found")?;
+                let cfg = incremental_config_for(&ctx, req).ok_or("seda-routing executable not found")?;
                 match crate::incremental::run_incremental_route(&mut ctx.project, &lib, &cfg, &nets) {
                     Ok(rep) => {
                         let routed = rep.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -2289,6 +2302,30 @@ mod routing_serve_tests {
         let pos = a.iter().position(|x| x == "--nets").unwrap();
         assert_eq!(a[pos + 1], "GND,LED");
 
+        // Legacy Web payload key `spcb` is still accepted as the routing binary path.
+        let a = route_cli_args(&json!({"routing_bin": "/opt/seda-routing.exe"})).unwrap();
+        let pos = a.iter().position(|x| x == "--routing-bin").unwrap();
+        assert_eq!(a[pos + 1], "/opt/seda-routing.exe");
+        let a = route_cli_args(&json!({"spcb": "/old/spcb.exe"})).unwrap();
+        let pos = a.iter().position(|x| x == "--routing-bin").unwrap();
+        assert_eq!(a[pos + 1], "/old/spcb.exe");
+
+        // Web "Retry unrouted (rescue)" payload: incremental + rescue flags.
+        let a = route_cli_args(&json!({
+            "mode": "incremental",
+            "nets": "NRF_IRQ,CAM_RX",
+            "auto_neck_down": true,
+            "auto_neck_down_all": true,
+            "drc": false
+        }))
+        .unwrap();
+        assert!(a.iter().any(|x| x == "--incremental"));
+        assert!(a.iter().any(|x| x == "--auto-neck-down"));
+        assert!(a.iter().any(|x| x == "--auto-neck-down-all"));
+        assert!(!a.iter().any(|x| x == "--drc"));
+        let pos = a.iter().position(|x| x == "--nets").unwrap();
+        assert_eq!(a[pos + 1], "NRF_IRQ,CAM_RX");
+
         assert!(route_cli_args(&json!({"mode": "bogus"})).is_err());
     }
 
@@ -2340,12 +2377,14 @@ mod routing_serve_tests {
             "place_candidates": 3,
             "refine": 4,
             "place_iterations": 20,
+            "routing_bin": "/opt/sEDA-Routing/seda-routing.exe",
             "net_weights": ["RF=4", "  ", "GND=2"]
         }))
         .unwrap();
         let s = a.join(" ");
         for needle in [
             "--optimize",
+            "--routing-bin /opt/sEDA-Routing/seda-routing.exe",
             "--grid 0.2",
             "--grids 0.2,0.25",
             "--seeds 2,3",

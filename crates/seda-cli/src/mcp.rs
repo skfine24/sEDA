@@ -508,16 +508,16 @@ fn tools() -> Value {
         },
         {
             "name": "seda_route",
-            "description": "Route via sPCB-Routing: exports a clean work .kicad_pcb, runs `spcb plan` (or optimize), imports placement/route plans into the native board, saves and reports native DRC. Never modifies files outside the project.",
+            "description": "Route via sEDA-Routing: exports a clean work .kicad_pcb, runs `seda-routing plan` (or optimize), imports placement/route plans into the native board, saves and reports native DRC. Never modifies files outside the project.",
             "inputSchema": schema(json!({
                 "project": project,
-                "mode": {"type": "string", "enum": ["route", "optimize", "place", "joint", "incremental"], "description": "route = sPCB plan routing stage only (keep placement); optimize = multi-strategy routing (add place:true for a placement step first); place = plan --stage all; joint = placement candidates + routing + refinement; incremental = re-route nets/footprint nets"},
+                "mode": {"type": "string", "enum": ["route", "optimize", "place", "joint", "incremental"], "description": "route = sEDA-Routing plan routing stage only (keep placement); optimize = multi-strategy routing (add place:true for a placement step first); place = plan --stage all; joint = placement candidates + routing + refinement; incremental = re-route nets/footprint nets"},
                 "optimize": {"type": "boolean"},
                 "place": {"type": "boolean"},
                 "seed": {"type": "integer"},
                 "grid": {"type": "number"},
-                "grids": {"type": "string", "description": "Comma list of grids swept by spcb optimize"},
-                "seeds": {"type": "string", "description": "Additional seeds tried by spcb optimize, e.g. \"2,3\""},
+                "grids": {"type": "string", "description": "Comma list of grids swept by seda-routing optimize"},
+                "seeds": {"type": "string", "description": "Additional seeds tried by seda-routing optimize, e.g. \"2,3\""},
                 "passes": {"type": "integer"},
                 "attempts": {"type": "integer"},
                 "via_cost": {"type": "number"},
@@ -545,12 +545,13 @@ fn tools() -> Value {
                 "no_avoid_plane_voids": {"type": "boolean"},
                 "objective": {"type": "string", "enum": ["completion", "width", "vias"]},
                 "neck_caps": {"type": "string"},
-                "spcb": {"type": "string"},
+                "routing_bin": {"type": "string", "description": "Optional explicit path to the seda-routing executable"},
+                "spcb": {"type": "string", "description": "Legacy alias for routing_bin"},
                 "drc": {"type": "boolean"},
                 "joint": {"type": "boolean", "description": "Joint placement+routing: score routed placement candidates and refine movable footprints via incremental rerouting"},
                 "place_candidates": {"type": "integer", "description": "Placement candidates evaluated by joint mode (default 2)"},
                 "refine": {"type": "integer", "description": "Max incremental reroute evaluations for joint refinement (default 6; 0 disables)"},
-                "place_iterations": {"type": "integer", "description": "sPCB placement iterations per joint candidate"},
+                "place_iterations": {"type": "integer", "description": "sEDA-Routing placement iterations per joint candidate"},
                 "incremental": {"type": "boolean", "description": "Incremental routing: reroute only nets/footprint nets, preserving other copper"},
                 "nets": {"type": "string", "description": "Comma-separated nets for incremental routing"},
                 "footprint": {"type": "string", "description": "Footprint reference whose routed nets should be incrementally rerouted"}
@@ -1627,7 +1628,7 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
             if bool_arg(args, "no_avoid_plane_voids").unwrap_or(false) { cli.push("--no-avoid-plane-voids".into()); }
             if let Some(v) = str_arg(args, "objective") { cli.extend(["--objective".into(), v]); }
             if let Some(v) = str_arg(args, "neck_caps") { cli.extend(["--neck-caps".into(), v]); }
-            if let Some(v) = str_arg(args, "spcb") { cli.extend(["--spcb".into(), v]); }
+            if let Some(v) = str_arg(args, "routing_bin").or_else(|| str_arg(args, "spcb")) { cli.extend(["--routing-bin".into(), v]); }
             if bool_arg(args, "drc").unwrap_or(false) { cli.push("--drc".into()); }
             if let Some(v) = int_arg(args, "place_candidates") { cli.extend(["--place-candidates".into(), v.to_string()]); }
             if let Some(v) = int_arg(args, "refine") { cli.extend(["--refine".into(), v.to_string()]); }
@@ -1823,7 +1824,7 @@ fn handle_request(method: &str, req: &Value) -> Result<Value, (i64, String)> {
                 "protocolVersion": version,
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "seda", "version": env!("CARGO_PKG_VERSION")},
-                "instructions": "sEDA is an AI-first electronic design tool: schematic capture + ERC, BOM, PCB CAD, design skills, KiCad-compatible and native project save, Gerber/Excellon export, sPCB routing, manufacturing packages and a built-in AI assistant (seda_ai_status/seda_ai_setup/seda_ai_ask, also in the Web UI). Native .seda.json is the source of truth; .kicad_pcb/.kicad_sch are mirrors. Use seda_project_info -> seda_library_search -> schematic/board tools -> seda_erc -> seda_bom -> seda_board_sync -> seda_route -> seda_board_check -> seda_export_gerber -> seda_package."
+                "instructions": "sEDA is an AI-first electronic design tool: schematic capture + ERC, BOM, PCB CAD, design skills, KiCad-compatible and native project save, Gerber/Excellon export, sEDA-Routing routing, manufacturing packages and a built-in AI assistant (seda_ai_status/seda_ai_setup/seda_ai_ask, also in the Web UI). Native .seda.json is the source of truth; .kicad_pcb/.kicad_sch are mirrors. Use seda_project_info -> seda_library_search -> schematic/board tools -> seda_erc -> seda_bom -> seda_board_sync -> seda_route -> seda_board_check -> seda_export_gerber -> seda_package."
             }))
         }
         "ping" => Ok(json!({})),
