@@ -219,6 +219,7 @@ pub fn run_incremental_route(
             &warnings,
         );
     }
+    progress::check_cancelled()?;
     progress::emit("import", "Applying incremental route");
     let import = import_routing_incremental(project, &plan_path, nets)?;
     warnings.extend(import.warnings.clone());

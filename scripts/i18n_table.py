@@ -843,6 +843,10 @@ ROWS = [
     # ---------------- routing engine candidate progress ----------------
     ("sEDA-Routing candidates {n}/{total}...", "sEDA-Routing 후보 평가 {n}/{total}...", "Candidatos de sEDA-Routing {n}/{total}..."),
     ("sEDA-Routing optimizing...", "sEDA-Routing 최적화 중...", "Optimizando con sEDA-Routing..."),
+    # ---------------- routing cancel ----------------
+    ("Cancelling routing...", "라우팅 취소 중...", "Cancelando ruteo..."),
+    ("Routing cancelled", "라우팅이 취소되었습니다", "Ruteo cancelado"),
+    ("Cancel request failed: {err}", "취소 요청 실패: {err}", "Error en la solicitud de cancelación: {err}"),
 ]
 
 RULES = [

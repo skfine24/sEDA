@@ -4215,3 +4215,61 @@
     `opencode-bridge.exe` sha256 `9b72895ddc6316aef77e669950e3cb1891f5f0f2f702a0d955b90961acd8a70f`.
   - P3 1.0.4 native/PCB/schematic files untouched.
   - GitHub push intentionally skipped per user instruction; local commit only.
+
+## 2026-12-31 - Build 98 / v0.1.98 - Safe routing cancellation
+
+- **Summary:**
+  - Web routing overlay now shows a **Cancel** button during `routeBoard` runs. Each run
+    generates a `run_id` sent to `POST /api/route`; Cancel calls `cancelActiveRoute()`
+    (`POST /api/route/cancel {id}`) and shows "Cancelling routing..." until the stream ends.
+  - Server `stream_route` validates the run id (`sanitize_route_run_id`: ASCII alnum/-/_,
+    <=64 chars), maps it to a temp cancel flag file (`seda-route-cancel-<id>.flag`), passes
+    `--cancel-file <path>` to `seda route`, and cleans the flag via `CancelFileGuard` when
+    the stream ends. `POST /api/route/cancel` writes the flag (400 on invalid id/JSON).
+  - `progress::set_cancel_file` / `cancel_requested` / `check_cancelled`: `run_command`
+    polls the flag while the sEDA-Routing engine child runs and kills only that engine child
+    (it only writes plan JSON under out/), returning "routing cancelled". `cmd_route`
+    checks cancellation before loading, before placement/main imports, and before saving;
+    joint/incremental check before each import and before `save_project`, so the project
+    stays untouched on cancel.
+  - `/api/route` marks the final result `cancelled: true` when stdout/stderr mentions
+    "routing cancelled"; Web shows "Routing cancelled" warn status/toast and skips the result
+    modal/refresh error flow.
+  - 3 new ko/en/es labels (766 keys, 33 rules); version lockstep 0.1.98.
+- **Files Changed:** `crates/seda-cli/src/progress.rs`, `crates/seda-cli/src/lib.rs`,
+  `crates/seda-cli/src/joint.rs`, `crates/seda-cli/src/incremental.rs`,
+  `crates/seda-cli/src/serve.rs`, `crates/seda-cli/assets/editor.html`,
+  `crates/seda-cli/assets/i18n.json`, `scripts/i18n_table.py`, `Cargo.toml`, `Cargo.lock`,
+  `sEDA-Routing/{Cargo.toml,Cargo.lock}`, `opencode-bridge/{Cargo.toml,Cargo.lock,README.md,
+  src/main.rs}`, `scripts/seda.iss`, `README.md`, `docs/REFERENCE.md`, `log.md`.
+- **Reason:** user asked to continue improvements; long optimize/joint/plan runs previously
+  had no way to stop from the Web UI, and disconnect handling killed the CLI child directly.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 184 tests pass (32 suites), including new
+    `serve::tests::route_run_id_sanitization` (valid ids, trimmed, empty, path traversal,
+    spaces, >64 chars).
+  - `python scripts/check_i18n.py`: OK (766 keys, 33 rules, static uncovered 0, node --check ok).
+  - Node function check: `cancelActiveRoute()` with `activeRouteRunId="r-test-1"` sends
+    `fetch("/api/route/cancel", {id:"r-test-1"})` and sets the cancel-requested flag.
+  - Direct CLI cancel E2E (debug): blinky optimize 135 candidates with `--progress
+    --cancel-file <flag>` created flag on first engine event -> exit 1, stderr
+    "error: failed to run seda-routing ...: routing cancelled", native project hash unchanged.
+  - HTTP stream cancel E2E (debug server): `POST /api/route` with run_id
+    `r-httptest-98` and 135 candidates; cancel POST returned `{"id":"r-httptest-98","ok":true}`
+    after first engine event; stream emitted `start`, 5 `progress`, `result`
+    `{ok:false, cancelled:true, error:"route exited 1: ... routing cancelled"}`, `done`
+    exit_code 1 ok false; native hash unchanged; cancel flag file removed.
+  - Packaged release cancel E2E: `dist/seda-0.1.98-win64/seda.exe` with 108 candidates
+    triggered cancel at engine 59/108 -> exit 1, stdout empty, error "... routing cancelled",
+    native hash unchanged.
+  - Release 0.1.98 built: `dist/seda-0.1.98-win64.zip` 10,591,495 bytes sha256
+    `344d2433507dbb2ba0b5d3da574300708121b9f402410390311db43e627b91db`;
+    `dist/seda-0.1.98-setup.exe` 9,054,608 bytes sha256
+    `a59b0da2838046a0fbd5eade0a0d8e580046dc0b2c05f94e6cdc144fa6850d1f`;
+    `seda.exe` sha256 `32cc8dc211b9430beb7cae5db4f940f6bf28edd081dcb97b18f5ec1172091625`;
+    `seda-gui.exe` sha256 `32960ca3febe6560525812f8a329f12b22158bd9e646e37ad1f05df2000db65f`;
+    `seda-routing.exe` (sEDA-Routing 0.1.98) sha256
+    `3a25688773bcfd8c1eabbfc37fd9b40a94ab366a98f449333607bfa82f1de1c7`;
+    `opencode-bridge.exe` sha256 `e07fc6f9bb8e9e7e371bcce9fb3b5d83aba8a9619922a5fbdcdcb4e0915d5f54`.
+  - P3 1.0.4 native/PCB/schematic files untouched.
+  - GitHub push intentionally skipped per user instruction; local commit only.

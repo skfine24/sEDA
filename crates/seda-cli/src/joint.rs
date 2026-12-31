@@ -181,6 +181,7 @@ pub fn run_joint(
             }));
             continue;
         }
+        progress::check_cancelled()?;
         import_routing_plans(&mut trial, Some(&place_plan), None)?;
         // Re-export the placed board (clean) and fully route it.
         let (work_pcb, req_path) = export_work(&trial, library, cfg, false)?;
@@ -260,6 +261,7 @@ pub fn run_joint(
         }
         let metrics = read_plan_metrics(&route_plan)?;
         let score = routing_score(&metrics);
+        progress::check_cancelled()?;
         import_routing_plans(&mut trial, None, Some(&route_plan))?;
         let summary = json!({
             "candidate": idx, "ok": true,
@@ -503,6 +505,7 @@ pub fn run_joint(
                 };
                 let new_score = routing_score(&merged);
                 if new_score + 1e-6 < current_score {
+                    progress::check_cancelled()?;
                     import_routing_incremental(&mut trial, &refine_plan, &affected)?;
                     // Reject moves that would introduce native DRC errors (overlap, clearance, ...).
                     if !run_drc(&trial, library).ok {
@@ -539,6 +542,7 @@ pub fn run_joint(
     }
 
     // Save native + KiCad mirrors, run native DRC on the final joint result.
+    progress::check_cancelled()?;
     progress::emit("import", "Saving and running DRC");
     let save = save_project(ctx)?;
     let drc = run_drc(&ctx.project, library);

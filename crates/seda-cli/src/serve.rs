@@ -331,6 +331,34 @@ fn run_route_subprocess(project_dir: &Path, route_args: &[String]) -> Result<Val
     }
 }
 
+/// Validate a Web-generated routing run id used to map a cancel flag file.
+fn sanitize_route_run_id(raw: &str) -> Option<String> {
+    let t = raw.trim();
+    if !t.is_empty()
+        && t.len() <= 64
+        && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        Some(t.to_string())
+    } else {
+        None
+    }
+}
+
+fn route_cancel_path(id: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("seda-route-cancel-{id}.flag"))
+}
+
+/// Removes the cancel flag file when the stream ends (success, cancel or error).
+struct CancelFileGuard(Option<PathBuf>);
+
+impl Drop for CancelFileGuard {
+    fn drop(&mut self) {
+        if let Some(p) = &self.0 {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
 /// Streaming Web route endpoint (`POST /api/route`): spawns `seda route --progress` and
 /// forwards `@@SEDA_PROGRESS@@` stderr lines as NDJSON `progress` events, then emits the
 /// same route payload as `POST /api/command {cmd:"route"}` (type `result`) and a `done` event.
@@ -348,6 +376,15 @@ fn stream_route(stream: &mut TcpStream, project_dir: &Path, req: &Value) {
             return;
         }
     };
+    let cancel_path = req
+        .get("run_id")
+        .and_then(|v| v.as_str())
+        .and_then(sanitize_route_run_id)
+        .map(|id| route_cancel_path(&id));
+    if let Some(p) = cancel_path.as_ref() {
+        let _ = std::fs::remove_file(p);
+    }
+    let _cancel_guard = CancelFileGuard(cancel_path.clone());
     let head = "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson; charset=utf-8\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
     if stream.write_all(head.as_bytes()).is_err() || stream.flush().is_err() {
         return;
@@ -365,6 +402,10 @@ fn stream_route(stream: &mut TcpStream, project_dir: &Path, req: &Value) {
     let mut args: Vec<String> = vec!["--project".into(), dir.to_string_lossy().to_string()];
     args.extend(route_args.iter().cloned());
     args.push("--progress".into());
+    if let Some(p) = cancel_path.as_ref() {
+        args.push("--cancel-file".into());
+        args.push(p.to_string_lossy().to_string());
+    }
     let mut cmd = Command::new(&exe);
     cmd.args(&args);
     cmd.current_dir(project_dir);
@@ -499,7 +540,10 @@ fn stream_route(stream: &mut TcpStream, project_dir: &Path, req: &Value) {
     let code = final_status.and_then(|s| s.code()).unwrap_or(1);
     let stdout = stdout_lines.join("\n");
     let stderr = stderr_lines.join("\n");
-    let result = match serde_json::from_str::<Value>(stdout.trim()) {
+    let cancelled = format!("{stdout}\n{stderr}")
+        .to_ascii_lowercase()
+        .contains("routing cancelled");
+    let mut result = match serde_json::from_str::<Value>(stdout.trim()) {
         Ok(v) => json!({
             "ok": code == 0 && v.get("ok").and_then(|x| x.as_bool()).unwrap_or(false),
             "exit_code": code,
@@ -508,6 +552,11 @@ fn stream_route(stream: &mut TcpStream, project_dir: &Path, req: &Value) {
         }),
         Err(_) => json!({"ok": false, "error": format!("route exited {code}: {}", stderr.trim())}),
     };
+    if cancelled {
+        if let Some(o) = result.as_object_mut() {
+            o.insert("cancelled".into(), json!(true));
+        }
+    }
     let _ = write_event(
         stream,
         &json!({
@@ -2250,6 +2299,26 @@ fn handle_client(mut stream: TcpStream, project_dir: &Path) {
                 respond(&mut stream, 400, "application/json; charset=utf-8", text.as_bytes());
             }
         }
+    } else if method == "POST" && path_only == "/api/route/cancel" {
+        let res = match serde_json::from_slice::<Value>(&body) {
+            Ok(req) => match req
+                .get("id")
+                .and_then(|v| v.as_str())
+                .and_then(sanitize_route_run_id)
+            {
+                Some(id) => {
+                    let path = route_cancel_path(&id);
+                    match std::fs::write(&path, b"cancel") {
+                        Ok(()) => json!({"ok": true, "id": id}),
+                        Err(e) => json!({"ok": false, "error": format!("cannot write cancel flag: {e}")}),
+                    }
+                }
+                None => json!({"ok": false, "error": "invalid route run id"}),
+            },
+            Err(e) => json!({"ok": false, "error": format!("invalid JSON: {e}")}),
+        };
+        let status = if res.get("ok").and_then(|v| v.as_bool()).unwrap_or(false) { 200 } else { 400 };
+        respond(&mut stream, status, "application/json; charset=utf-8", res.to_string().as_bytes());
     } else if method == "POST" && path_only == "/api/command" {
         match serde_json::from_slice::<Value>(&body) {
             Ok(req) => {
@@ -2487,6 +2556,16 @@ mod routing_serve_tests {
         let stamp_b = b["stamp"].as_str().unwrap();
         assert_ne!(stamp_a, stamp_b, "native file rewrite must change the live stamp");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn route_run_id_sanitization() {
+        assert_eq!(sanitize_route_run_id("r-abc_123"), Some("r-abc_123".to_string()));
+        assert_eq!(sanitize_route_run_id("  id1  "), Some("id1".to_string()));
+        assert!(sanitize_route_run_id("").is_none());
+        assert!(sanitize_route_run_id("../evil").is_none());
+        assert!(sanitize_route_run_id("a b").is_none());
+        assert!(sanitize_route_run_id(&"a".repeat(65)).is_none());
     }
 
     #[test]

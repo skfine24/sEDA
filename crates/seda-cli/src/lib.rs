@@ -952,6 +952,9 @@ struct RouteArgs {
     /// Emit machine-readable progress lines to stderr (used by the Web editor stream).
     #[arg(long, hide = true)]
     progress: bool,
+    /// Cancel flag file: when it appears, stop the engine and abort before importing/saving.
+    #[arg(long, hide = true)]
+    cancel_file: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -2953,7 +2956,9 @@ fn run_kicad_drc(kicad_cli: &Path, pcb: &Path) -> Result<Value, String> {
 
 fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
     progress::enable(args.progress);
+    progress::set_cancel_file(args.cancel_file.clone());
     progress::emit("prepare", "Preparing work board");
+    progress::check_cancelled()?;
     let mut ctx = load_project(project_path)?;
     let library = load_library(&ctx)?;
     let routing_bin = find_routing_bin(args.routing_bin.as_deref())
@@ -3181,6 +3186,7 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         let mut report =
             incremental::run_incremental_route(&mut ctx.project, &library, &cfg, &nets)?;
         progress::emit("import", "Saving and running DRC");
+        progress::check_cancelled()?;
         let inc_ok = report.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
         // Incomplete incremental plans are rejected before import; keep the project untouched.
         let save = if inc_ok {
@@ -3303,6 +3309,7 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         let psum: Option<Value> = serde_json::from_str(pstdout.trim()).ok();
         let mut pimport: Option<seda_cad::PlanImportReport> = None;
         if place_plan.is_file() {
+            progress::check_cancelled()?;
             let rep = import_routing_plans(&mut ctx.project, Some(&place_plan), None)?;
             for w in &rep.warnings {
                 warnings.push(format!("placement step: {w}"));
@@ -3400,6 +3407,7 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
     let routing_summary: Option<Value> = serde_json::from_str(stdout.trim()).ok();
 
+    progress::check_cancelled()?;
     progress::emit("import", "Importing route and running DRC");
     let route_path = plans_dir.join(format!("{stem}.route.json"));
     let placement_path = plans_dir.join(format!("{stem}.placement.json"));
@@ -3415,6 +3423,7 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         } else {
             None
         };
+        progress::check_cancelled()?;
         let rep = import_routing_plans(&mut ctx.project, p, r)?;
         for w in &rep.warnings {
             warnings.push(w.clone());
@@ -3423,6 +3432,7 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
     }
 
     // Save native + KiCad with the imported placement/routes.
+    progress::check_cancelled()?;
     let save = if route_path.is_file() || placement_path.is_file() {
         Some(save_project(&mut ctx)?)
     } else {

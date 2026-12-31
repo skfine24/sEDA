@@ -773,7 +773,10 @@
     "Incremental rerouting...": "증분 재라우팅 중...",
     "Importing route and running DRC...": "라우팅 결과 가져오기 및 DRC 실행 중...",
     "sEDA-Routing candidates {n}/{total}...": "sEDA-Routing 후보 평가 {n}/{total}...",
-    "sEDA-Routing optimizing...": "sEDA-Routing 최적화 중..."
+    "sEDA-Routing optimizing...": "sEDA-Routing 최적화 중...",
+    "Cancelling routing...": "라우팅 취소 중...",
+    "Routing cancelled": "라우팅이 취소되었습니다",
+    "Cancel request failed: {err}": "취소 요청 실패: {err}"
   },
   "es": {
     "no project": "sin proyecto",
@@ -1538,7 +1541,10 @@
     "Incremental rerouting...": "Reenrutado incremental...",
     "Importing route and running DRC...": "Importando ruta y ejecutando DRC...",
     "sEDA-Routing candidates {n}/{total}...": "Candidatos de sEDA-Routing {n}/{total}...",
-    "sEDA-Routing optimizing...": "Optimizando con sEDA-Routing..."
+    "sEDA-Routing optimizing...": "Optimizando con sEDA-Routing...",
+    "Cancelling routing...": "Cancelando ruteo...",
+    "Routing cancelled": "Ruteo cancelado",
+    "Cancel request failed: {err}": "Error en la solicitud de cancelación: {err}"
   },
   "rules": {
     "ko": [

@@ -4,6 +4,7 @@
 //! editor's streaming `POST /api/route` endpoint parses them and forwards them
 //! as NDJSON `progress` events while the routing subprocess runs.
 
+use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
@@ -15,6 +16,7 @@ pub const PREFIX: &str = "@@SEDA_PROGRESS@@ ";
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static START: OnceLock<Instant> = OnceLock::new();
+static CANCEL_FILE: OnceLock<PathBuf> = OnceLock::new();
 
 /// Enable or disable progress emission for this process and start the clock.
 pub fn enable(on: bool) {
@@ -76,9 +78,36 @@ pub fn parse_line(line: &str) -> Option<Value> {
     serde_json::from_str(raw).ok()
 }
 
+/// Set the optional cancel flag file for this route process (first call wins).
+pub fn set_cancel_file(path: Option<PathBuf>) {
+    if let Some(p) = path {
+        let _ = CANCEL_FILE.set(p);
+    }
+}
+
+/// True when the Web cancel endpoint (or caller) created the cancel flag file.
+pub fn cancel_requested() -> bool {
+    CANCEL_FILE.get().map(|p| p.exists()).unwrap_or(false)
+}
+
+/// Abort the current route before it imports or saves anything.
+pub fn check_cancelled() -> Result<(), String> {
+    if cancel_requested() {
+        Err("routing cancelled".into())
+    } else {
+        Ok(())
+    }
+}
+
+fn cancelled_error() -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::Interrupted, "routing cancelled")
+}
+
 /// Run an sEDA-Routing engine command. With progress enabled the child inherits our
 /// stderr (so engine `@@SEDA_PROGRESS@@` lines stream straight to the CLI/Web stream)
 /// and gets `SEDA_ROUTING_PROGRESS=1`; stdout is always captured for the JSON result.
+/// When a cancel flag file is configured, the engine child is polled and killed on
+/// cancel (the engine only writes plan JSON under `out/`; the project is untouched).
 pub fn run_command(cmd: &mut Command) -> std::io::Result<Output> {
     if !enabled() {
         return cmd.output();
@@ -87,8 +116,25 @@ pub fn run_command(cmd: &mut Command) -> std::io::Result<Output> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit());
-    let child = cmd.spawn()?;
-    child.wait_with_output()
+    if CANCEL_FILE.get().is_none() {
+        let child = cmd.spawn()?;
+        return child.wait_with_output();
+    }
+    if cancel_requested() {
+        return Err(cancelled_error());
+    }
+    let mut child = cmd.spawn()?;
+    loop {
+        if let Some(_status) = child.try_wait()? {
+            return child.wait_with_output();
+        }
+        if cancel_requested() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(cancelled_error());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(60));
+    }
 }
 
 #[cfg(test)]
