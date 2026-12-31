@@ -4273,3 +4273,54 @@
     `opencode-bridge.exe` sha256 `e07fc6f9bb8e9e7e371bcce9fb3b5d83aba8a9619922a5fbdcdcb4e0915d5f54`.
   - P3 1.0.4 native/PCB/schematic files untouched.
   - GitHub push intentionally skipped per user instruction; local commit only.
+
+## 2026-12-31 - Build 99 / v0.1.99 - Expanded 33-type edit-action whitelist (board text, routing defaults, schematic/zone edits)
+
+- **Summary:**
+  - Shared edit-action executor (`actions.rs`) expanded from 23 to 33 action types:
+    - Schematic/zone actions previously only available in the legacy HTTP command path:
+      `remove_wire {id}`, `remove_label {id}`, `update_label {id,name}`, `remove_junction {x,y}`,
+      `remove_nc {x,y}`, `remove_symbol {reference}`, `remove_zone {id}`,
+      `move_footprints {moves:[{reference,x?,y?,rotation?,side?,locked?}]}` (all
+      references pre-validated before mutating so a bad entry cannot leave a partial move).
+    - `add_board_text {text,x,y,layer?,size?}` (non-empty text, finite x/y, positive size;
+      defaults `F.SilkS` / 1.0 mm via `seda_cad::add_board_text`).
+    - `update_routing` (routing defaults via `serve::apply_routing_patch`: grid_mm, via_cost,
+      soft_penalty, microvia_diameter/drill, route_passes, attempts, seed, strategy, objective,
+      via_pairs, auto_neck_down, auto_neck_down_all, fine_retry, microvias, soft_pad_escape,
+      no_stitch_vias, no_avoid_plane_voids, skip_zone_nets; `null` clears optional values;
+      requires at least one routing field).
+  - AI `seda_propose_edit` description and MCP `seda_apply_actions` description now list the
+    full 33-type whitelist; `docs/REFERENCE.md` whitelist (33 types, 12 rule fields) and
+    limitations text updated.
+- **Files Changed:** `crates/seda-cli/src/actions.rs`, `crates/seda-cli/src/ai.rs`,
+  `crates/seda-cli/src/mcp.rs`, `Cargo.toml`, `Cargo.lock`, `sEDA-Routing/{Cargo.toml,Cargo.lock}`,
+  `opencode-bridge/{Cargo.toml,Cargo.lock,README.md,src/main.rs}`, `scripts/seda.iss`,
+  `README.md`, `docs/REFERENCE.md`, `log.md`.
+- **Reason:** user asked to continue improvements; AI/apply_actions documentation promised
+  schematic/zone edits that were missing from the shared executor, and the whitelist did not
+  cover board text or routing defaults.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 185 tests pass (32 suites), including new
+    `actions::tests::extended_actions_cover_schematic_zone_text_and_routing` (10-action batch,
+    remove/update actions, validation errors, move_footprints pre-validation keeps H1 unchanged).
+  - `python scripts/check_i18n.py`: OK (766 keys, 33 rules, static uncovered 0, node --check ok).
+  - CLI E2E debug (blinky copy): `apply-actions` with add_board_text/update_routing/add_part/
+    remove_symbol -> ok=true applied 4; native routing `{grid_mm:0.2, route_passes:14, attempts:2,
+    objective:"vias", auto_neck_down:true, via_pairs:"F.Cu:In1.Cu"}`, board text
+    `E2E REV 99 / F.SilkS / 1.1 mm`, R99 symbol gone; invalid batch (`update_routing grid_mm:0`)
+    exits 1 and native file hash unchanged.
+  - Packaged release E2E: `dist/seda-0.1.99-win64/seda.exe apply-actions` applied 4 actions with
+    board text `PKG REV 99` and routing `{grid_mm:0.25, route_passes:12, attempts:2,
+    auto_neck_down:true}` saved.
+  - Release 0.1.99 built: `dist/seda-0.1.99-win64.zip` 10,602,961 bytes sha256
+    `8a8ff2751eee676957129b690fff52b1c168d888039807c88ac99eec6500cc9f`;
+    `dist/seda-0.1.99-setup.exe` 9,059,486 bytes sha256
+    `0572c9542bc99c5b6164416c063cfde0e404bbb4c0a97368e437ee99e1416564`;
+    `seda.exe` sha256 `890fea23a2582e6a7c6d9ad67b23c8d62d924d4e9e72cce8708c83f4b71e8d5d`;
+    `seda-gui.exe` sha256 `1cba4524d766e018ad385c131dfe1273fbface8f4550326deb1d3fd1307e21ea`;
+    `seda-routing.exe` (sEDA-Routing 0.1.99) sha256
+    `a9a7a5fbd6d5d901a477608af5faca55d88fe58c322da0d84d591fe0db042b8d`;
+    `opencode-bridge.exe` sha256 `77b1ab6842cefff18406f04982d49127a246d6484f6314bc1df414e2169d9535`.
+  - P3 1.0.4 native/PCB/schematic files untouched.
+  - GitHub push intentionally skipped per user instruction; local commit only.

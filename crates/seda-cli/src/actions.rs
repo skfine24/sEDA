@@ -6,9 +6,9 @@
 
 use serde_json::{json, Value};
 use seda_cad::{
-    add_board_footprint, add_track, add_via, add_zone, move_footprint, remove_footprint,
-    remove_track, remove_via, set_copper_layers, set_footprint_fields, set_footprint_model,
-    set_outline_rect,
+    add_board_footprint, add_board_text, add_track, add_via, add_zone, move_footprint,
+    remove_footprint, remove_track, remove_via, set_copper_layers, set_footprint_fields,
+    set_footprint_model, set_outline_rect,
 };
 use seda_core::{Point2, Project, Side};
 use seda_library::Library;
@@ -403,6 +403,196 @@ pub fn apply_edit_action(
             project.design_rules = rules;
             Ok(json!({"ok": true, "type": typ, "design_rules": project.design_rules}))
         }
+        "remove_wire" => {
+            let id = opt_str(action, "id").ok_or("missing id")?;
+            let before = project.schematic.wires.len();
+            project.schematic.wires.retain(|w| w.id != id);
+            if project.schematic.wires.len() == before {
+                return Err(format!("wire '{id}' not found"));
+            }
+            Ok(json!({"ok": true, "type": typ, "removed": id}))
+        }
+        "remove_label" => {
+            let id = opt_str(action, "id").ok_or("missing id")?;
+            let before = project.schematic.labels.len();
+            project.schematic.labels.retain(|l| l.id != id);
+            if project.schematic.labels.len() == before {
+                return Err(format!("label '{id}' not found"));
+            }
+            Ok(json!({"ok": true, "type": typ, "removed": id}))
+        }
+        "update_label" => {
+            let id = opt_str(action, "id").ok_or("missing id")?;
+            let name = opt_str(action, "name").ok_or("missing name")?.trim().to_string();
+            if name.is_empty() {
+                return Err("label name must not be empty".into());
+            }
+            let Some(l) = project.schematic.labels.iter_mut().find(|l| l.id == id) else {
+                return Err(format!("label '{id}' not found"));
+            };
+            l.name = name.clone();
+            Ok(json!({"ok": true, "type": typ, "id": id, "name": name}))
+        }
+        "remove_junction" => {
+            let x = opt_f64(action, "x")?.ok_or("missing x")?;
+            let y = opt_f64(action, "y")?.ok_or("missing y")?;
+            let before = project.schematic.junctions.len();
+            project
+                .schematic
+                .junctions
+                .retain(|p| (p.x - x).abs() > 0.05 || (p.y - y).abs() > 0.05);
+            if project.schematic.junctions.len() == before {
+                return Err(format!("junction near ({x}, {y}) not found"));
+            }
+            Ok(json!({"ok": true, "type": typ}))
+        }
+        "remove_nc" => {
+            let x = opt_f64(action, "x")?.ok_or("missing x")?;
+            let y = opt_f64(action, "y")?.ok_or("missing y")?;
+            let before = project.schematic.no_connects.len();
+            project
+                .schematic
+                .no_connects
+                .retain(|p| (p.x - x).abs() > 0.05 || (p.y - y).abs() > 0.05);
+            if project.schematic.no_connects.len() == before {
+                return Err(format!("no-connect near ({x}, {y}) not found"));
+            }
+            Ok(json!({"ok": true, "type": typ}))
+        }
+        "remove_symbol" => {
+            let reference = opt_str(action, "reference").ok_or("missing reference")?;
+            let before = project.schematic.symbols.len();
+            project.schematic.symbols.retain(|s| s.reference != reference);
+            if project.schematic.symbols.len() == before {
+                return Err(format!("symbol '{reference}' not found"));
+            }
+            Ok(json!({"ok": true, "type": typ, "removed": reference}))
+        }
+        "remove_zone" => {
+            let id = opt_str(action, "id").ok_or("missing id")?;
+            let before = project.board.zones.len();
+            project.board.zones.retain(|z| z.id != id);
+            if project.board.zones.len() == before {
+                return Err(format!("zone '{id}' not found"));
+            }
+            Ok(json!({"ok": true, "type": typ, "removed": id}))
+        }
+        "move_footprints" => {
+            let moves = action
+                .get("moves")
+                .and_then(|v| v.as_array())
+                .ok_or("missing moves array")?;
+            if moves.is_empty() {
+                return Err("moves must not be empty".into());
+            }
+            // Validate references before mutating so a bad entry cannot leave a partial move.
+            for mv in moves {
+                let reference = mv
+                    .get("reference")
+                    .and_then(|v| v.as_str())
+                    .ok_or("move entry missing reference")?;
+                if !project
+                    .board
+                    .footprints
+                    .iter()
+                    .any(|f| f.reference == reference)
+                {
+                    return Err(format!("unknown footprint '{reference}'"));
+                }
+            }
+            let mut moved: Vec<String> = Vec::new();
+            for mv in moves {
+                let reference = mv
+                    .get("reference")
+                    .and_then(|v| v.as_str())
+                    .ok_or("move entry missing reference")?;
+                let x = mv
+                    .get("x")
+                    .and_then(|v| v.as_f64());
+                let y = mv
+                    .get("y")
+                    .and_then(|v| v.as_f64());
+                let rotation = mv
+                    .get("rotation")
+                    .and_then(|v| v.as_f64());
+                if x.map(|v| !v.is_finite()).unwrap_or(false)
+                    || y.map(|v| !v.is_finite()).unwrap_or(false)
+                    || rotation.map(|v| !v.is_finite()).unwrap_or(false)
+                {
+                    return Err("move x, y and rotation must be finite numbers".into());
+                }
+                let side = match mv.get("side").and_then(|v| v.as_str()) {
+                    Some(s) if s.eq_ignore_ascii_case("top") => Some(Side::Top),
+                    Some(s) if s.eq_ignore_ascii_case("bottom") || s.eq_ignore_ascii_case("back") => {
+                        Some(Side::Bottom)
+                    }
+                    Some(other) => return Err(format!("unknown side '{other}' (top, bottom)")),
+                    None => None,
+                };
+                let locked = match mv.get("locked") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::Bool(b)) => Some(*b),
+                    Some(_) => return Err("move locked must be a boolean".into()),
+                };
+                move_footprint(project, reference, x, y, rotation, side, locked)?;
+                moved.push(reference.to_string());
+            }
+            Ok(json!({"ok": true, "type": typ, "moved": moved}))
+        }
+        "add_board_text" => {
+            let text = opt_str(action, "text").ok_or("missing text")?;
+            if text.trim().is_empty() {
+                return Err("text must not be empty".into());
+            }
+            let x = opt_f64(action, "x")?.ok_or("missing x")?;
+            let y = opt_f64(action, "y")?.ok_or("missing y")?;
+            if !x.is_finite() || !y.is_finite() {
+                return Err("x and y must be finite numbers".into());
+            }
+            let layer = opt_str(action, "layer");
+            let size = match opt_f64(action, "size")? {
+                Some(v) if !(v.is_finite() && v > 0.0) => {
+                    return Err("size must be a positive finite number".into());
+                }
+                other => other,
+            };
+            let id = add_board_text(project, text, x, y, layer, size)?;
+            Ok(json!({"ok": true, "type": typ, "id": id}))
+        }
+        "update_routing" => {
+            const KEYS: [&str; 19] = [
+                "grid_mm",
+                "via_cost",
+                "soft_penalty",
+                "microvia_diameter",
+                "microvia_drill",
+                "route_passes",
+                "attempts",
+                "seed",
+                "strategy",
+                "objective",
+                "via_pairs",
+                "auto_neck_down",
+                "auto_neck_down_all",
+                "fine_retry",
+                "microvias",
+                "soft_pad_escape",
+                "no_stitch_vias",
+                "no_avoid_plane_voids",
+                "skip_zone_nets",
+            ];
+            let has_key = action
+                .as_object()
+                .map(|o| KEYS.iter().any(|k| o.contains_key(*k)))
+                .unwrap_or(false);
+            if !has_key {
+                return Err("update_routing action needs at least one routing field".into());
+            }
+            let mut routing = project.routing.clone();
+            crate::serve::apply_routing_patch(&mut routing, action)?;
+            project.routing = routing;
+            Ok(json!({"ok": true, "type": typ, "routing": project.routing}))
+        }
         "add_waiver" => {
             let check = opt_str(action, "check").unwrap_or("").trim().to_string();
             let contains = opt_str(action, "contains").unwrap_or("").trim().to_string();
@@ -536,6 +726,78 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("action[0]") && err.contains("unknown library part"), "{err}");
+    }
+
+    #[test]
+    fn extended_actions_cover_schematic_zone_text_and_routing() {
+        let lib = Library::builtin();
+        let mut project = Project::new("extended");
+        let actions = vec![
+            json!({"type": "add_footprint", "part": "MountingHole_3.2mm", "reference": "H1", "x": 10, "y": 10}),
+            json!({"type": "add_part", "part": "R_0603", "reference": "R1", "x": 20, "y": 30}),
+            json!({"type": "add_wire", "points": [[30, 30], [40, 30]]}),
+            json!({"type": "add_label", "name": "N1", "x": 35, "y": 30}),
+            json!({"type": "add_junction", "x": 35, "y": 30}),
+            json!({"type": "add_nc", "x": 20, "y": 30}),
+            json!({"type": "add_zone", "net": "VCC", "layer": "F.Cu", "points": [[5, 5], [15, 5], [15, 15], [5, 15]]}),
+            json!({"type": "add_board_text", "text": "REV A", "x": 5, "y": 5, "layer": "B.SilkS", "size": 1.2}),
+            json!({"type": "move_footprints", "moves": [{"reference": "H1", "x": 25, "y": 35, "rotation": 90, "side": "top"}]}),
+            json!({"type": "update_routing", "grid_mm": 0.2, "route_passes": 16, "objective": "vias", "auto_neck_down": true, "via_pairs": "F.Cu:In1.Cu"}),
+        ];
+        let res = apply_edit_actions(&mut project, &lib, &actions).unwrap();
+        assert_eq!(res.len(), 10);
+        let h1 = project.board.footprints.iter().find(|f| f.reference == "H1").unwrap();
+        assert_eq!((h1.x, h1.y, h1.rotation), (25.0, 35.0, 90.0));
+        assert_eq!(project.board.texts.len(), 1);
+        assert_eq!(project.board.texts[0].text, "REV A");
+        assert_eq!(project.board.texts[0].layer, "B.SilkS");
+        assert_eq!(project.board.texts[0].size_mm, 1.2);
+        let routing = &project.routing;
+        assert_eq!(routing.grid_mm, Some(0.2));
+        assert_eq!(routing.route_passes, Some(16));
+        assert_eq!(routing.objective.as_deref(), Some("vias"));
+        assert!(routing.auto_neck_down);
+        assert_eq!(routing.via_pairs.as_deref(), Some("F.Cu:In1.Cu"));
+
+        let wire_id = project.schematic.wires[0].id.clone();
+        let label_id = project.schematic.labels[0].id.clone();
+        let zone_id = project.board.zones[0].id.clone();
+        apply_edit_action(
+            &mut project,
+            &lib,
+            &json!({"type": "update_label", "id": label_id, "name": "N2"}),
+        )
+        .unwrap();
+        assert_eq!(project.schematic.labels[0].name, "N2");
+        apply_edit_action(&mut project, &lib, &json!({"type": "remove_wire", "id": wire_id})).unwrap();
+        assert!(project.schematic.wires.is_empty());
+        apply_edit_action(&mut project, &lib, &json!({"type": "remove_label", "id": label_id})).unwrap();
+        assert!(project.schematic.labels.is_empty());
+        apply_edit_action(&mut project, &lib, &json!({"type": "remove_junction", "x": 35, "y": 30})).unwrap();
+        assert!(project.schematic.junctions.is_empty());
+        apply_edit_action(&mut project, &lib, &json!({"type": "remove_nc", "x": 20, "y": 30})).unwrap();
+        assert!(project.schematic.no_connects.is_empty());
+        apply_edit_action(&mut project, &lib, &json!({"type": "remove_symbol", "reference": "R1"})).unwrap();
+        assert!(project.schematic.symbols.is_empty());
+        apply_edit_action(&mut project, &lib, &json!({"type": "remove_zone", "id": zone_id})).unwrap();
+        assert!(project.board.zones.is_empty());
+
+        let err = apply_edit_action(&mut project, &lib, &json!({"type": "update_routing"})).unwrap_err();
+        assert!(err.contains("at least one routing field"), "{err}");
+        let err = apply_edit_action(&mut project, &lib, &json!({"type": "update_routing", "grid_mm": 0})).unwrap_err();
+        assert!(err.contains("grid_mm"), "{err}");
+        let err = apply_edit_action(&mut project, &lib, &json!({"type": "add_board_text", "text": "  ", "x": 1, "y": 1})).unwrap_err();
+        assert!(err.contains("must not be empty"), "{err}");
+        let err = apply_edit_action(
+            &mut project,
+            &lib,
+            &json!({"type": "move_footprints", "moves": [{"reference": "H1", "x": 1, "y": 1}, {"reference": "NOPE", "x": 2, "y": 2}]}),
+        )
+        .unwrap_err();
+        assert!(err.contains("unknown footprint 'NOPE'"), "{err}");
+        // The pre-validation keeps H1 at its previous position when a later move entry is bad.
+        let h1 = project.board.footprints.iter().find(|f| f.reference == "H1").unwrap();
+        assert_eq!((h1.x, h1.y), (25.0, 35.0));
     }
 
     #[test]

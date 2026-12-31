@@ -302,7 +302,7 @@ fn tools() -> Value {
         },
         {
             "name": "seda_apply_actions",
-            "description": "Apply an explicit list of 1..20 edit actions and save the project. Intended for user/agent-confirmed application of AI edit proposals (seda_ai_ask proposals[].actions) or automation. Action types: move_footprint, update_footprint, set_model, add_footprint, remove_footprint, update_symbol, add_part, add_wire, add_label, add_junction, add_nc, add_track, add_via, remove_track, remove_via, add_zone, set_outline, set_layers, set_netclass, remove_netclass, update_rules, add_waiver, remove_waiver (same shapes as the AI seda_propose_edit tool).",
+            "description": "Apply an explicit list of 1..20 edit actions and save the project. Intended for user/agent-confirmed application of AI edit proposals (seda_ai_ask proposals[].actions) or automation. Action types (33): move_footprint, update_footprint, set_model, add_footprint, remove_footprint, update_symbol, add_part, add_wire, add_label, add_junction, add_nc, add_track, add_via, remove_track, remove_via, add_zone, remove_wire, remove_label, update_label, remove_junction, remove_nc, remove_symbol, remove_zone, move_footprints, set_outline, set_layers, set_netclass, remove_netclass, update_rules, add_board_text, update_routing, add_waiver, remove_waiver (same shapes as the AI seda_propose_edit tool).",
             "inputSchema": schema(json!({
                 "project": project,
                 "actions": {
