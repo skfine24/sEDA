@@ -584,10 +584,10 @@ pub fn schematic_pdf(project: &Project, library: &Library) -> Result<Vec<u8>, St
             continue;
         }
         let pts: Vec<(f32, f32)> = w.points.iter().map(|p| view.pt(*p)).collect();
-        c.stroke_poly(&pts, wire_c, 1.25, false);
+        c.stroke_poly(&pts, wire_c, 1.45, false);
     }
     for j in &project.schematic.junctions {
-        c.fill_circle(view.pt(*j), 2.4, wire_c);
+        c.fill_circle(view.pt(*j), 2.7, wire_c);
     }
     for nc in &project.schematic.no_connects {
         let p = view.pt(*nc);
@@ -615,8 +615,9 @@ pub fn schematic_pdf(project: &Project, library: &Library) -> Result<Vec<u8>, St
             })
             .collect();
         let fill = if sym.dnp { rgb(243, 232, 232) } else { body_fill };
-        c.fill_stroke_poly(&wp, fill, body_stroke, 1.0);
-        let pin_size = (0.95 * view.scale).clamp(4.0, 8.0);
+        c.fill_stroke_poly(&wp, fill, body_stroke, 1.2);
+        let pin_size = (1.05 * view.scale).clamp(4.5, 8.5);
+        let pin_name_c = rgb(66, 74, 84);
         for pin in &part.symbol.pins {
             let local = symbol_local_to_sheet(pin.x, pin.y, sym.rotation);
             let end_w = Point2::new(sym.x + local.x, sym.y + local.y);
@@ -624,39 +625,81 @@ pub fn schematic_pdf(project: &Project, library: &Library) -> Result<Vec<u8>, St
             let toward_w = Point2::new(end_w.x + delta.x, end_w.y + delta.y);
             let end = view.pt(end_w);
             let toward = view.pt(toward_w);
-            c.line(end, toward, body_stroke, 0.8);
-            c.fill_circle(end, 1.4, body_stroke);
-            let px = end.0 + (toward.0 - end.0) * 0.55;
-            let py = end.1 + (toward.1 - end.1) * 0.55;
-            c.text(px, py + 2.0, pin_size, "F1", "center", &pin.number, ink);
+            let dxw = toward_w.x - end_w.x;
+            let dyw = toward_w.y - end_w.y;
+            let stub_len = (dxw * dxw + dyw * dyw).sqrt();
+            let (ux, uy) = if stub_len > 1e-9 {
+                (dxw / stub_len, dyw / stub_len)
+            } else {
+                (1.0, 0.0)
+            };
+            let mid = view.pt(Point2::new(
+                (end_w.x + toward_w.x) / 2.0,
+                (end_w.y + toward_w.y) / 2.0,
+            ));
+            let inside = view.pt(Point2::new(
+                toward_w.x + ux * 0.55,
+                toward_w.y + uy * 0.55,
+            ));
+            c.line(end, toward, body_stroke, 1.0);
+            c.fill_circle(end, 1.65, body_stroke);
+            if !pin.number.is_empty() {
+                if ux.abs() >= uy.abs() {
+                    c.text(mid.0, mid.1 - 1.4, pin_size, "F2", "center", &pin.number, ink);
+                } else {
+                    c.text(mid.0 + 2.2, mid.1 + pin_size * 0.3, pin_size, "F2", "left", &pin.number, ink);
+                }
+            }
             if !pin.name.is_empty() && pin.name != "~" && pin.name != pin.number {
-                c.text(px, py - 1.5, pin_size * 0.9, "F1", "center", &pin.name, muted);
+                if ux.abs() >= uy.abs() {
+                    if ux >= 0.0 {
+                        c.text(inside.0 + 1.0, inside.1 + pin_size * 0.32, pin_size * 0.95, "F1", "left", &pin.name, pin_name_c);
+                    } else {
+                        c.text(inside.0 - 1.0, inside.1 + pin_size * 0.32, pin_size * 0.95, "F1", "right", &pin.name, pin_name_c);
+                    }
+                } else {
+                    let yy = if uy >= 0.0 {
+                        inside.1 + pin_size * 0.95
+                    } else {
+                        inside.1 - 0.6
+                    };
+                    c.text(inside.0, yy, pin_size * 0.95, "F1", "center", &pin.name, pin_name_c);
+                }
             }
         }
         let xmin = wp.iter().map(|p| p.0).fold(f32::INFINITY, f32::min);
         let xmax = wp.iter().map(|p| p.0).fold(f32::NEG_INFINITY, f32::max);
         let ymin = wp.iter().map(|p| p.1).fold(f32::INFINITY, f32::min);
         let ymax = wp.iter().map(|p| p.1).fold(f32::NEG_INFINITY, f32::max);
-        let ref_size = (1.45 * view.scale).clamp(5.5, 11.0);
-        let val_size = (1.15 * view.scale).clamp(4.5, 9.0);
-        c.text((xmin + xmax) / 2.0, ymax + 3.0 + ref_size * 0.2, ref_size, "F2", "center", &sym.reference, ink);
-        c.text((xmin + xmax) / 2.0, (ymin + ymax) / 2.0 + val_size * 0.3, val_size, "F1", "center", &sym.value, ink);
+        let ref_size = (1.55 * view.scale).clamp(6.0, 12.0);
+        let val_size = (1.25 * view.scale).clamp(5.0, 9.5);
+        let cx = (xmin + xmax) / 2.0;
+        let ref_y = ymax + 3.0 + ref_size * 0.2;
+        let ref_w = sym.reference.chars().count() as f32 * ref_size * 0.62 + 3.0;
+        c.rect_fill(cx - ref_w / 2.0, ref_y - ref_size * 0.95, ref_w, ref_size * 1.25, rgb(255, 255, 255));
+        c.text(cx, ref_y, ref_size, "F2", "center", &sym.reference, ink);
+        c.text(cx, (ymin + ymax) / 2.0 + val_size * 0.3, val_size, "F1", "center", &sym.value, ink);
     }
     // labels
-    let label_size = (1.2 * view.scale).clamp(4.5, 9.0);
+    let label_size = (1.3 * view.scale).clamp(5.0, 9.5);
     for l in &project.schematic.labels {
         let p = view.pt(Point2::new(l.x, l.y));
-        let color = match l.kind {
-            LabelKind::Power => rgb(176, 0, 32),
-            LabelKind::Global => rgb(122, 61, 184),
-            LabelKind::Local => rgb(31, 75, 216),
+        let (color, marker) = match l.kind {
+            LabelKind::Power => (rgb(176, 0, 32), "P"),
+            LabelKind::Global => (rgb(122, 61, 184), "G"),
+            LabelKind::Local => (rgb(31, 75, 216), "L"),
         };
-        c.fill_circle(p, 2.2, color);
-        c.text(p.0 + 4.0, p.1 + 2.0, label_size, "F1", "left", &l.name, color);
+        let text = format!("[{}] {}", marker, l.name);
+        let w = text.chars().count() as f32 * label_size * 0.62 + 5.0;
+        let h = label_size + 3.0;
+        c.rect_fill(p.0 + 3.0, p.1 - h + 1.0, w, h, rgb(255, 255, 255));
+        c.rect(p.0 + 3.0, p.1 - h + 1.0, w, h, color, 0.6);
+        c.fill_circle(p, 2.4, color);
+        c.text(p.0 + 5.0, p.1 - 1.2, label_size, "F1", "left", &text, color);
     }
     for t in &project.schematic.texts {
         let p = view.pt(Point2::new(t.x, t.y));
-        c.text(p.0, p.1, 7.0, "F1", "left", &t.text, muted);
+        c.text(p.0, p.1, 7.5, "F1", "left", &t.text, ink);
     }
     if project.schematic.symbols.is_empty() && project.schematic.wires.is_empty() {
         c.text(A4_LANDSCAPE.0 / 2.0, A4_LANDSCAPE.1 / 2.0, 12.0, "F1", "center", "Empty schematic", muted);

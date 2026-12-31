@@ -733,14 +733,14 @@ pub fn render_schematic_svg(project: &Project, library: &Library) -> String {
             .map(|p| format!("{:.3},{:.3}", p.x, p.y))
             .collect();
         s.push_str(&format!(
-            "<polyline points=\"{}\" fill=\"none\" stroke=\"#0a7d32\" stroke-width=\"0.35\"/>\n",
+            "<polyline points=\"{}\" fill=\"none\" stroke=\"#0a7d32\" stroke-width=\"0.42\"/>\n",
             pts.join(" ")
         ));
     }
     // Junctions
     for j in &project.schematic.junctions {
         s.push_str(&format!(
-            "<circle cx=\"{:.3}\" cy=\"{:.3}\" r=\"0.6\" fill=\"#0a7d32\"/>\n",
+            "<circle cx=\"{:.3}\" cy=\"{:.3}\" r=\"0.7\" fill=\"#0a7d32\"/>\n",
             j.x, j.y
         ));
     }
@@ -776,7 +776,7 @@ pub fn render_schematic_svg(project: &Project, library: &Library) -> String {
         let pts: Vec<String> = wp.iter().map(|p| format!("{:.3},{:.3}", p.x, p.y)).collect();
         let fill = if sym.dnp { "#f3e8e8" } else { "#fff6e8" };
         s.push_str(&format!(
-            "<polygon points=\"{}\" fill=\"{}\" stroke=\"#8a2b18\" stroke-width=\"0.3\"/>\n",
+            "<polygon points=\"{}\" fill=\"{}\" stroke=\"#8a2b18\" stroke-width=\"0.36\"/>\n",
             pts.join(" "),
             fill
         ));
@@ -784,37 +784,69 @@ pub fn render_schematic_svg(project: &Project, library: &Library) -> String {
             let end = seda_core::symbol_local_to_sheet(pin.x, pin.y, sym.rotation)
                 .add(Point2::new(sym.x, sym.y));
             let toward = pin.toward_body_world_delta(sym.rotation).add(end);
+            let dx = toward.x - end.x;
+            let dy = toward.y - end.y;
+            let stub_len = (dx * dx + dy * dy).sqrt();
+            let (ux, uy) = if stub_len > 1e-9 {
+                (dx / stub_len, dy / stub_len)
+            } else {
+                (1.0, 0.0)
+            };
             s.push_str(&format!(
-                "<line x1=\"{:.3}\" y1=\"{:.3}\" x2=\"{:.3}\" y2=\"{:.3}\" stroke=\"#8a2b18\" stroke-width=\"0.25\"/>\n",
+                "<line x1=\"{:.3}\" y1=\"{:.3}\" x2=\"{:.3}\" y2=\"{:.3}\" stroke=\"#8a2b18\" stroke-width=\"0.3\"/>\n",
                 end.x, end.y, toward.x, toward.y
             ));
             s.push_str(&format!(
-                "<circle cx=\"{:.3}\" cy=\"{:.3}\" r=\"0.28\" fill=\"#8a2b18\"/>\n",
+                "<circle cx=\"{:.3}\" cy=\"{:.3}\" r=\"0.32\" fill=\"#8a2b18\"/>\n",
                 end.x, end.y
             ));
-            s.push_str(&format!(
-                "<text x=\"{:.3}\" y=\"{:.3}\" font-family=\"monospace\" font-size=\"1.0\" fill=\"#333\">{}</text>\n",
-                toward.x,
-                toward.y - 0.35,
-                xml_escape(&pin.number)
-            ));
-            if !pin.name.is_empty() && pin.name != "~" && pin.name != pin.number {
+            if !pin.number.is_empty() {
+                let mid = Point2::new((end.x + toward.x) / 2.0, (end.y + toward.y) / 2.0);
+                let (nx, ny, anchor) = if ux.abs() >= uy.abs() {
+                    (mid.x, mid.y - 0.34, "middle")
+                } else {
+                    (mid.x + 0.35, mid.y, "start")
+                };
                 s.push_str(&format!(
-                    "<text x=\"{:.3}\" y=\"{:.3}\" font-family=\"monospace\" font-size=\"0.9\" fill=\"#555\" text-anchor=\"middle\">{}</text>\n",
-                    (end.x + toward.x) / 2.0,
-                    (end.y + toward.y) / 2.0 - 0.45,
+                    "<text x=\"{:.3}\" y=\"{:.3}\" font-family=\"monospace\" font-size=\"1.15\" fill=\"#2b2f36\" text-anchor=\"{}\" dominant-baseline=\"middle\" paint-order=\"stroke\" stroke=\"#fafafa\" stroke-width=\"0.45\" stroke-linejoin=\"round\">{}</text>\n",
+                    nx,
+                    ny,
+                    anchor,
+                    xml_escape(&pin.number)
+                ));
+            }
+            if !pin.name.is_empty() && pin.name != "~" && pin.name != pin.number {
+                let inside = Point2::new(toward.x + ux * 0.55, toward.y + uy * 0.55);
+                let (tx, ty, anchor) = if ux.abs() >= uy.abs() {
+                    (
+                        inside.x + if ux >= 0.0 { 0.12 } else { -0.12 },
+                        inside.y,
+                        if ux >= 0.0 { "start" } else { "end" },
+                    )
+                } else {
+                    (
+                        inside.x,
+                        inside.y + if uy >= 0.0 { 0.18 } else { -0.18 },
+                        "middle",
+                    )
+                };
+                s.push_str(&format!(
+                    "<text x=\"{:.3}\" y=\"{:.3}\" font-family=\"monospace\" font-size=\"1.05\" fill=\"#465160\" text-anchor=\"{}\" dominant-baseline=\"middle\" paint-order=\"stroke\" stroke=\"#fff6e8\" stroke-width=\"0.4\" stroke-linejoin=\"round\">{}</text>\n",
+                    tx,
+                    ty,
+                    anchor,
                     xml_escape(&pin.name)
                 ));
             }
         }
         s.push_str(&format!(
-            "<text x=\"{:.3}\" y=\"{:.3}\" font-family=\"monospace\" font-size=\"1.6\" font-weight=\"bold\" fill=\"#111\" text-anchor=\"middle\">{}</text>\n",
+            "<text x=\"{:.3}\" y=\"{:.3}\" font-family=\"monospace\" font-size=\"1.8\" font-weight=\"bold\" fill=\"#111\" text-anchor=\"middle\" paint-order=\"stroke\" stroke=\"#fafafa\" stroke-width=\"0.55\" stroke-linejoin=\"round\">{}</text>\n",
             sym.x,
             sym.y - br[3].abs() - 1.0,
             xml_escape(&sym.reference)
         ));
         s.push_str(&format!(
-            "<text x=\"{:.3}\" y=\"{:.3}\" font-family=\"monospace\" font-size=\"1.2\" fill=\"#333\" text-anchor=\"middle\">{}</text>\n",
+            "<text x=\"{:.3}\" y=\"{:.3}\" font-family=\"monospace\" font-size=\"1.35\" fill=\"#26303b\" text-anchor=\"middle\" paint-order=\"stroke\" stroke=\"#fff6e8\" stroke-width=\"0.45\" stroke-linejoin=\"round\">{}</text>\n",
             sym.x,
             sym.y + 0.4,
             xml_escape(&sym.value)
@@ -827,22 +859,32 @@ pub fn render_schematic_svg(project: &Project, library: &Library) -> String {
             LabelKind::Global => ("#7a3db8", "G"),
             LabelKind::Local => ("#1f4bd8", "L"),
         };
+        let text = format!("[{}] {}", marker, l.name);
+        let font_size = 1.3;
+        let w = text.chars().count() as f64 * font_size * 0.62 + 0.55;
+        let h = font_size + 0.55;
+        let bx = l.x + 0.55;
+        let by = l.y - h + 0.25;
         s.push_str(&format!(
-            "<circle cx=\"{:.3}\" cy=\"{:.3}\" r=\"0.35\" fill=\"{}\"/>\n",
+            "<circle cx=\"{:.3}\" cy=\"{:.3}\" r=\"0.38\" fill=\"{}\"/>\n",
             l.x, l.y, color
         ));
         s.push_str(&format!(
-            "<text x=\"{:.3}\" y=\"{:.3}\" font-family=\"monospace\" font-size=\"1.25\" fill=\"{}\">[{}] {}</text>\n",
-            l.x + 0.8,
-            l.y - 0.6,
+            "<rect x=\"{:.3}\" y=\"{:.3}\" width=\"{:.3}\" height=\"{:.3}\" rx=\"0.32\" fill=\"#ffffff\" fill-opacity=\"0.9\" stroke=\"{}\" stroke-width=\"0.12\"/>\n",
+            bx, by, w, h, color
+        ));
+        s.push_str(&format!(
+            "<text x=\"{:.3}\" y=\"{:.3}\" font-family=\"monospace\" font-size=\"{:.2}\" fill=\"{}\" dominant-baseline=\"middle\">{}</text>\n",
+            bx + 0.28,
+            by + h / 2.0,
+            font_size,
             color,
-            marker,
-            xml_escape(&l.name)
+            xml_escape(&text)
         ));
     }
     for t in &project.schematic.texts {
         s.push_str(&format!(
-            "<text x=\"{:.3}\" y=\"{:.3}\" font-family=\"monospace\" font-size=\"1.2\" fill=\"#444\">{}</text>\n",
+            "<text x=\"{:.3}\" y=\"{:.3}\" font-family=\"monospace\" font-size=\"1.3\" fill=\"#2b2f36\">{}</text>\n",
             t.x,
             t.y,
             xml_escape(&t.text)

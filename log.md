@@ -4486,3 +4486,50 @@
     `opencode-bridge.exe` sha256 `a749898e391e4ac440dc229d843d5a6359d03e27fbef259197dbe71048af2260`.
   - P3 1.0.4 native/PCB/schematic files untouched.
   - GitHub push intentionally skipped per user instruction; local commit only.
+
+## 2026-12-31 - Build 103 / v0.1.103 - Schematic readability (Web canvas, SVG, PDF)
+
+- **Summary:**
+  - Web schematic canvas (`drawSch`): wires drawn with a dark halo + brighter `#3ddc84`
+    stroke (4.2/2.2 px) and larger outlined junction dots; no-connect marks larger/brighter;
+    pin stubs/dots brighter/larger with 600-weight pin number/name text (9/9.5 px); symbol
+    reference and value labels get dark translucent rounded backgrounds; net labels get
+    larger dots, rounded dark background with colored border and bolder 11 px monospace text.
+  - SVG export (`render_schematic_svg`): pin number near stub midpoint and pin name inside
+    the body (body-color halo, `dominant-baseline="middle"`), separating previously
+    overlapping labels; larger/brighter text (number 1.15 mm, name 1.05 mm, reference 1.8 mm
+    bold, value 1.35 mm) with `paint-order="stroke"` white/body halos; thicker wires (0.42),
+    junctions (0.7), body (0.36), pin stubs (0.3) and dots (0.32); net labels drawn on white
+    rounded pills with colored border and `[P]/[G]/[L]` markers.
+  - PDF schematic (`schematic_pdf`): pin number at stub midpoint, pin name inside body with
+    direction-aware alignment; larger pin/ref/value fonts; thicker wire/junction/body/pin
+    strokes; white background behind references; label pills with colored border and
+    `[P]/[G]/[L]` markers; board texts use ink color and 7.5 pt.
+- **Files Changed:** `crates/seda-schematic/src/lib.rs`, `crates/seda-export/src/pdf.rs`,
+  `crates/seda-export/tests/export.rs`, `crates/seda-cli/assets/editor.html`, `Cargo.toml`,
+  `Cargo.lock`, `sEDA-Routing/{Cargo.toml,Cargo.lock}`, `opencode-bridge/{Cargo.toml,Cargo.lock,
+  README.md,src/main.rs}`, `scripts/seda.iss`, `README.md`, `docs/REFERENCE.md`, `log.md`.
+- **Reason:** user asked to improve schematic readability; exported SVG/PDF stacked pin
+  number and name at nearly the same point and used small/low-contrast text, and the Web
+  canvas text/labels lacked contrast over wires and symbol fill.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 189 tests pass (32 suites), including new
+    `schematic_svg_and_pdf_improve_pin_and_label_legibility` (named-pin MCU symbol added to
+    fixture; asserts SVG halos, pin font sizes 1.15/1.05, dominant-baseline, `[L] N1`, pill
+    rx 0.32, wire stroke 0.42, PDF `[L] N1` marker; PDF remains valid A4 landscape).
+  - `python scripts/check_i18n.py`: OK (772 keys, 33 rules, static uncovered 0, node --check ok).
+  - CLI `sch render` / `sch pdf` on blinky copy: SVG 23,487 bytes with 56 `paint-order`
+    halos, 18 label pills, `[L]` marker; PDF 26,155 bytes valid `%PDF-1.4` with `[L]` marker.
+  - Packaged release E2E: `dist/seda-0.1.103-win64/seda.exe sch render/sch pdf` on blinky copy
+    exit 0, SVG halos/pills/`[L]` and PDF `[L]` present.
+  - Release 0.1.103 built: `dist/seda-0.1.103-win64.zip` 10,661,538 bytes sha256
+    `91622474793e992af25014331ea697c8d33947dc8752ea6d8e9000264ce74811`;
+    `dist/seda-0.1.103-setup.exe` 9,100,787 bytes sha256
+    `b67391dcf2063e6faa5c0eeac077369850a66ef7ff8e1081c98f491ee9b26d8e`;
+    `seda.exe` sha256 `c193b39e743a3b4ffe23069d858898e949fcbe8b048ae6dafde678ef3f664e1c`;
+    `seda-gui.exe` sha256 `817789d3da6ec47561b6fa36ee7097e2c1312ec9e101c5588dd7c4b982cf57f5`;
+    `seda-routing.exe` (sEDA-Routing 0.1.103) sha256
+    `32c73fc96fe5e6384bd7a7843b2237b29612298b24ee12e50d7fd3465d77fc55`;
+    `opencode-bridge.exe` sha256 `6e2b2094261f0945a383f201569c113c8729ca0308cbf58959b653ed9d0a09ef`.
+  - P3 1.0.4 native/PCB/schematic files untouched.
+  - GitHub push intentionally skipped per user instruction; local commit only.

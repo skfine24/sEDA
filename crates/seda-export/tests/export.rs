@@ -7,7 +7,7 @@ use seda_export::{
 };
 use seda_library::Library;
 use seda_bom::{build_bom, BomOptions};
-use seda_schematic::find_pin_position;
+use seda_schematic::{find_pin_position, render_schematic_svg};
 
 fn fixture() -> (Library, Project) {
     let lib = Library::builtin();
@@ -88,6 +88,42 @@ fn schematic_pdf_is_a4_landscape_with_xref() {
     assert!(text.contains("Schematic"));
     assert!(text.contains("A4 Landscape"));
     assert!(text.contains("R1"));
+}
+
+#[test]
+fn schematic_svg_and_pdf_improve_pin_and_label_legibility() {
+    let (lib, mut project) = fixture();
+    // Add a part with named pins so pin-name placement/size is exercised too.
+    let mcu = lib.get("STM32F103C8T6").expect("builtin STM32F103C8T6");
+    project.schematic.symbols.push(SchSymbol {
+        id: "sym-U9".into(),
+        part_id: mcu.id.clone(),
+        reference: "U9".into(),
+        value: "STM32F103C8T6".into(),
+        footprint_id: mcu.default_footprint().map(|f| f.id.clone()).unwrap_or_default(),
+        x: 90.0,
+        y: 50.0,
+        rotation: 0.0,
+        unit: 1,
+        dnp: false,
+        locked: false,
+    });
+    project.schematic.wires.push(seda_core::SchWire {
+        id: "w-test".into(),
+        points: vec![Point2::new(30.0, 60.0), Point2::new(45.0, 60.0)],
+    });
+    let svg = render_schematic_svg(&project, &lib);
+    assert!(svg.contains("paint-order=\"stroke\""), "text halo missing");
+    assert!(svg.contains("font-size=\"1.15\""), "pin number size missing");
+    assert!(svg.contains("font-size=\"1.05\""), "pin name size missing");
+    assert!(svg.contains("dominant-baseline=\"middle\""));
+    assert!(svg.contains("[L] N1"), "label marker missing from SVG");
+    assert!(svg.contains("rx=\"0.32\""), "label pill missing from SVG");
+    assert!(svg.contains("stroke-width=\"0.42\""), "wire stroke width not upgraded");
+    let pdf = schematic_pdf(&project, &lib).unwrap();
+    assert_valid_pdf(&pdf, 1);
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.contains("[L] N1"), "label marker missing from PDF");
 }
 
 #[test]
