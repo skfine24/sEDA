@@ -812,6 +812,10 @@ ROWS = [
     ("Via to SMD pad", "비아-SMD 패드 간격", "Vía a pad SMD"),
     ("Min text height", "최소 텍스트 높이", "Altura mínima de texto"),
     ("Min text thickness", "최소 텍스트 두께", "Grosor mínimo de texto"),
+    # ---------------- DRC locate ----------------
+    ("Locate", "위치 보기", "Ubicar"),
+    ("Locate on PCB", "PCB에서 위치 보기", "Ubicar en PCB"),
+    ("Located: {x}, {y} mm", "위치: {x}, {y} mm", "Ubicado: {x}, {y} mm"),
 ]
 
 RULES = [

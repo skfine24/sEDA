@@ -3893,3 +3893,48 @@
     `opencode-bridge.exe` (0.1.91) sha256
     `85dae9f1816a3fd5033fd97172c3ce90a882195ef8663799e05b91dc81e41241`.
   - GitHub push intentionally skipped per user instruction; local commit only.
+
+## 2026-12-31 - Build 92 / v0.1.92 - DRC result Locate cross-probing in Web editor
+
+- **Summary:**
+  - Web Check view DRC items now get a **Locate** button when the item text
+    contains a board footprint reference and/or numeric coordinate `(x, y)`.
+    `drcItemTarget(item)` scans board references longest-first with identifier
+    boundaries and extracts the first `(x, y)` pair (falling back to footprint
+    position); `focusDrcItem(item)` switches to the PCB tab (setTab resets
+    selection), selects the footprint + opens Inspect, centers/zooms the PCB
+    canvas (`scale >= 8`) on the point, redraws and reports `Located: x, y mm`.
+    Items without a parseable target keep only the existing Waive button.
+  - Added ko/en/es strings `Locate`, `Locate on PCB`, `Located: {x}, {y} mm`
+    (740 keys / 33 rules); UI static markers updated.
+- **Files Changed:** `crates/seda-cli/assets/editor.html`,
+  `crates/seda-cli/assets/i18n.json`, `scripts/i18n_table.py`,
+  `crates/seda-cli/tests/cli_flow.rs`, `Cargo.toml`, `Cargo.lock`,
+  `sPCB-Routing/Cargo.toml`, `sPCB-Routing/Cargo.lock`,
+  `opencode-bridge/Cargo.toml`, `opencode-bridge/Cargo.lock`,
+  `opencode-bridge/README.md`, `opencode-bridge/src/main.rs`,
+  `scripts/seda.iss`, `README.md`, `docs/REFERENCE.md`, `log.md`.
+- **Reason:** continue design-function/UI improvements: DRC results were text
+  lists with Waive only; users can now jump from a violation (including the new
+  via_smd_clearance LED2 item) to the exact board location and selected part.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 177 tests pass (32 suites); static UI marker
+    list extended with `focusDrcItem`/`drcItemTarget`.
+  - `check_i18n.py`: OK (ko/es 740 keys, 33 rules, static uncovered 0,
+    node --check ok).
+  - In-app browser on a P3 1.0.4 copy: rendered a synthetic via_smd_clearance
+    item `via spcb-inc-via-0 ... at (135.000, 101.720) ... SMD pad LED2.2`;
+    `drcItemTarget` returned `{ref:'LED2', x:135, y:101.72}`; first item showed
+    buttons `?? ??` + `?? ??`, second unrelated item showed only `?? ??`;
+    clicking Locate selected LED2, switched to PCB tab and centered the canvas at
+    (135,101.72) (view center = canvas center 362.6,693.8).
+  - Release 0.1.92 built: `dist/seda-0.1.92-win64.zip` 10,536,902 bytes sha256
+    `843c6231500c09aa38259db03c2f3431e55e1996ae9d227ff8f8cafedda8c08a`;
+    `dist/seda-0.1.92-setup.exe` 9,103,266 bytes sha256
+    `2f80a563a13ed1dfe0ca1a2941ee26df414e190f9f6688c2de302fad1a7b6e24`;
+    `seda.exe` sha256 `1b58ee38d91d4b751bd0c4e03f1a9bc0888f688449f6341133b6112382730ee9`;
+    `seda-gui.exe` sha256 `6deef33dfc442a771b7018fb31ac6ba38969c9e75b22833810a18be9e290a2b8`;
+    `spcb.exe` (0.1.92) sha256 `26162e77786dedc05750799db37a26c297359191fcbe7e5439ee09ec9f539a88`;
+    `opencode-bridge.exe` (0.1.92) sha256
+    `db8579e56c42724dc75ddd1bd66d186cb5672ea3243b32c8a168ae3cdf0b7a3d`.
+  - GitHub push intentionally skipped per user instruction; local commit only.

@@ -1555,6 +1555,8 @@ fn serve_http_editing_commands_and_library_search() {
         "renderDrcCheckView",
         "renderErcCheckView",
         "waiveDrcItem",
+        "focusDrcItem",
+        "drcItemTarget",
         "waive-btn",
         "ai-proposal",
         "applyAiProposal",

@@ -747,7 +747,10 @@
     "Solder mask web": "솔더 마스크 웹",
     "Via to SMD pad": "비아-SMD 패드 간격",
     "Min text height": "최소 텍스트 높이",
-    "Min text thickness": "최소 텍스트 두께"
+    "Min text thickness": "최소 텍스트 두께",
+    "Locate": "위치 보기",
+    "Locate on PCB": "PCB에서 위치 보기",
+    "Located: {x}, {y} mm": "위치: {x}, {y} mm"
   },
   "es": {
     "no project": "sin proyecto",
@@ -1486,7 +1489,10 @@
     "Solder mask web": "Puente de máscara de solda",
     "Via to SMD pad": "Vía a pad SMD",
     "Min text height": "Altura mínima de texto",
-    "Min text thickness": "Grosor mínimo de texto"
+    "Min text thickness": "Grosor mínimo de texto",
+    "Locate": "Ubicar",
+    "Locate on PCB": "Ubicar en PCB",
+    "Located: {x}, {y} mm": "Ubicado: {x}, {y} mm"
   },
   "rules": {
     "ko": [
