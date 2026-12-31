@@ -3696,6 +3696,7 @@ fn cmd_package(project_path: &Path, args: PackageArgs) -> Result<i32, String> {
     // Manufacturing quality gate: never emit a release package from a DRC-failing board unless
     // the caller explicitly opts in (`--allow-drc-errors`); the manifest always records DRC.
     let drc = run_drc(&ctx.project, &library);
+    let model_check = model_check_report(&ctx.project, &library, ctx.dir.as_path());
     let failed_checks: Vec<Value> = drc
         .checks
         .iter()
@@ -3849,6 +3850,7 @@ fn cmd_package(project_path: &Path, args: PackageArgs) -> Result<i32, String> {
         "bom_errors": bom.errors,
         "bom_warnings": bom.warnings,
         "drc": drc_summary,
+        "model_check": model_check.clone(),
         "gerber": {
             "files": gerber_report.files.len(),
             "drills": gerber_report.drills,
@@ -3901,6 +3903,7 @@ fn cmd_package(project_path: &Path, args: PackageArgs) -> Result<i32, String> {
         "drc_ok": drc.ok,
         "drc_errors": drc.errors,
         "drc_failed_checks": failed_names,
+        "model_check": model_check,
         "zones_filled": gerber_report.zones_filled,
         "zone_features": gerber_report.zone_features,
         "warnings": warnings,

@@ -772,6 +772,10 @@ fn full_headless_workflow_from_schematic_to_gerber() {
     }
     let manifest: Value = serde_json::from_str(&std::fs::read_to_string(pkg.join("manifest.json")).unwrap()).unwrap();
     assert_eq!(manifest["schema"], "seda-package/1");
+    let fp_total = native["board"]["footprints"].as_array().unwrap().len() as u64;
+    assert_eq!(manifest["model_check"]["total"].as_u64().unwrap(), fp_total, "{manifest}");
+    assert!(manifest["model_check"]["problems"].is_array(), "{manifest}");
+    assert_eq!(pj["model_check"]["total"].as_u64().unwrap(), fp_total, "{pj}");
     assert_eq!(manifest["archives"]["gerbers"], "gerbers.zip");
     assert_eq!(manifest["archives"]["package"], "package.zip");
     let pkg_files = manifest["files"].as_array().unwrap();
@@ -2329,6 +2333,10 @@ fn project_archive_export_import_roundtrip() {
     assert_eq!(code, 0, "{err}");
     let (code, _, err) = run(Some(&project), &["board", "rules", "--hole-to-board-edge", "0.5"]);
     assert_eq!(code, 0, "{err}");
+    // Uploaded local 3D models under libs/3dmodels must travel with the project archive.
+    let stl = "solid tri\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid tri\n";
+    std::fs::create_dir_all(project.join("libs").join("3dmodels")).unwrap();
+    std::fs::write(project.join("libs").join("3dmodels").join("testbox.stl"), stl).unwrap();
     // AI config (secret) and history must never be archived.
     std::fs::write(
         project.join(".seda").join("ai.json"),
@@ -2357,6 +2365,7 @@ fn project_archive_export_import_roundtrip() {
     assert!(text.contains("archive.json"), "manifest entry missing");
     assert!(text.contains("arch.seda.json"), "native project missing from archive");
     assert!(text.contains("arch.kicad_pcb"), "KiCad mirror missing from archive");
+    assert!(text.contains("libs/3dmodels/testbox.stl"), "local 3D model missing from archive");
     assert!(!text.contains(".seda/ai.json"), "AI config must be excluded");
     assert!(!text.contains("SECRET-ARCHIVE-KEY"), "AI key must not be archived");
     assert!(!text.contains(".seda/history"), "history snapshots must be excluded");
@@ -2372,6 +2381,7 @@ fn project_archive_export_import_roundtrip() {
     assert!(dest.join("arch.kicad_pcb").is_file());
     assert!(dest.join("out").join("netlist.json").is_file());
     assert!(dest.join("out").join("schematic.pdf").is_file());
+    assert_eq!(std::fs::read_to_string(dest.join("libs").join("3dmodels").join("testbox.stl")).unwrap(), stl);
     assert!(!dest.join(".seda").join("ai.json").exists());
     let (code, sd, _) = run(Some(&dest), &["sch", "describe"]);
     assert_eq!(code, 0);

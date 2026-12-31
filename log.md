@@ -3761,3 +3761,41 @@
     `opencode-bridge.exe` (0.1.88) sha256
     `b3f77b17ee55f59994d2428d1b9c0b71d71119444c94d045f1d139b276ee1570`.
   - GitHub push intentionally skipped per user instruction; local commit only.
+
+## 2026-12-31 - Build 89 / v0.1.89 - 3D model coverage in manufacturing package manifest
+
+- **Summary:**
+  - `seda package` now computes `model_check_report` with the project base dir
+    and includes the full report (`ok`, `total`, `resolved`, `missing_file`,
+    `no_model`, `board_only`, `problems`) in `manifest.json` as `model_check`
+    and in the package command JSON result as `model_check`.
+  - Archive roundtrip verification now covers uploaded local model assets under
+    `libs/3dmodels/` (archive export/import preserves them; no code change
+    needed since project files are collected, test locks the behavior).
+  - REFERENCE package manifest docs updated.
+- **Files Changed:** `crates/seda-cli/src/lib.rs`,
+  `crates/seda-cli/tests/cli_flow.rs`, `Cargo.toml`, `Cargo.lock`,
+  `sPCB-Routing/Cargo.toml`, `sPCB-Routing/Cargo.lock`,
+  `opencode-bridge/Cargo.toml`, `opencode-bridge/Cargo.lock`,
+  `opencode-bridge/README.md`, `opencode-bridge/src/main.rs`,
+  `scripts/seda.iss`, `README.md`, `docs/REFERENCE.md`, `log.md`.
+- **Reason:** continue 3D model coverage workflow: manufacturing packages now
+  record which footprints resolved external models vs. fallback/heuristic bodies
+  for release review.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 176 tests pass (32 suites); package flow test
+    asserts manifest/result `model_check.total == footprints` and problems array;
+    archive roundtrip test verifies `libs/3dmodels/testbox.stl` export and restore.
+  - P3 1.0.4 release 0.1.89 `package` (~10.8 s): ok=true, drc_ok=true,
+    model_check total 139 / resolved 129 / missing_file 2 / no_model 4 /
+    board_only 4 / problems 6; manifest.json includes `model_check` (23 files).
+  - Release 0.1.89 built: `dist/seda-0.1.89-win64.zip` 10,530,747 bytes sha256
+    `6bbe6558da8ab36cec9cf9fe02828241e676b808df217e0f9c1c4c3012b1d374`;
+    `dist/seda-0.1.89-setup.exe` 9,098,928 bytes sha256
+    `5f24219c422488fdefae001a452f7077cb4d12c8d7a966057c7ab2673af9df78`;
+    `seda.exe` sha256 `3a09cfe223b38457edc09d7dafc2ece9bd97fe40ada17a8326c551a83ce45646`;
+    `seda-gui.exe` sha256 `d9721c85ea14f4deebde59ca9e4f5b66e135e2e2754406c87d767be724b16d9b`;
+    `spcb.exe` (0.1.89) sha256 `36e87be19f919c822735b6d827fd6093b2d9231d83e8d76554ddc97f26a971a8`;
+    `opencode-bridge.exe` (0.1.89) sha256
+    `5d10ae5227a2f075189389ca3d1b7acf667f9bd6f126a8353bcab55bdaa1e4fe`.
+  - GitHub push intentionally skipped per user instruction; local commit only.
