@@ -3661,3 +3661,56 @@
     `opencode-bridge.exe` (0.1.86) sha256
     `de04608a94799014f8a5e08fc47e85dd3410ec5bcf53a65c60fcc858dcdc3a23`.
   - GitHub push intentionally skipped per user instruction; local commit only.
+
+## 2026-12-31 - Build 87 / v0.1.87 - Web 3D model file upload into project libs/3dmodels
+
+- **Summary:**
+  - New `POST /api/upload-model?name=<file>` accepts raw model bytes (body limit
+    64 MB for this path only; other endpoints keep 4 MB), sanitizes the basename
+    to safe ASCII `A-Za-z0-9._-`, requires a `.step/.stp/.stl/.obj` extension and
+    non-empty content, creates the project `libs/3dmodels/` directory and writes
+    the file there. Returns `{ok, name, path: "libs/3dmodels/<name>", model:
+    "${KIPRJMOD}/libs/3dmodels/<name>", bytes}`; invalid names/extensions/empty
+    bodies return HTTP 400 JSON.
+  - The **3D Model** modal adds a file input (`#model-edit-file`, accept
+    `.step,.stp,.stl,.obj`) and **Upload** button (`modelEditUpload()`): uploads
+    the selected file, fills the model path field with the returned
+    `${KIPRJMOD}` path and shows `Uploaded: libs/3dmodels/<name>`; Apply then
+    saves the model and resolves it in `/api/modelcheck`/the 3D preview.
+  - Added 6 ko/en/es strings (`Upload 3D model`, `Upload`, `Choose a 3D model
+    file first`, `Uploading...`, `Uploaded: {path}`, `Upload failed: {err}`),
+    i18n now 731 keys / 33 rules.
+- **Files Changed:** `crates/seda-cli/src/serve.rs`,
+  `crates/seda-cli/tests/cli_flow.rs`, `crates/seda-cli/assets/editor.html`,
+  `crates/seda-cli/assets/i18n.json`, `scripts/i18n_table.py`,
+  `Cargo.toml`, `Cargo.lock`, `sPCB-Routing/Cargo.toml`,
+  `sPCB-Routing/Cargo.lock`, `opencode-bridge/Cargo.toml`,
+  `opencode-bridge/Cargo.lock`, `opencode-bridge/README.md`,
+  `opencode-bridge/src/main.rs`, `scripts/seda.iss`, `README.md`,
+  `docs/REFERENCE.md`, `log.md`.
+- **Reason:** continue model-assignment UI improvement: users can now upload a
+  local STEP/STL/OBJ file from the browser instead of manually copying it into
+  `libs/3dmodels` and typing the path.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 175 tests pass (32 suites); extended serve
+    test uploads an ASCII STL as `..%2F..%2Fmy%20model.stl` -> saved as
+    `libs/3dmodels/my_model.stl` with content match and `${KIPRJMOD}` model
+    string, rejects `evil.exe` and empty body with HTTP 400.
+  - `check_i18n.py`: OK (ko/es 731 keys, 33 rules, static uncovered 0,
+    node --check ok).
+  - In-app browser on a P3 1.0.4 copy: opened 3D Model editor for J1, uploaded
+    `testbox.stl` through a File/DataTransfer, path filled with
+    `${KIPRJMOD}/libs/3dmodels/testbox.stl`, status `????:
+    libs/3dmodels/testbox.stl`; Apply -> J1 resolved in `/api/modelcheck`
+    (resolved 130/139, missing_file 1, no_model 4) and model line updated to
+    `?? 130/139 ? ?? ??: F1, JP1, U5, J2, SW3`.
+  - Release 0.1.87 built: `dist/seda-0.1.87-win64.zip` 10,517,537 bytes sha256
+    `718c5803e0a32901c3dd73d1695b933aa14c5f5fedee15b09483c10fe68e8c79`;
+    `dist/seda-0.1.87-setup.exe` 9,083,762 bytes sha256
+    `c63c5dff39f1b4e5f3cd0223f969c9a283ca5f9a07b0e06c8c973a1e4df9e438`;
+    `seda.exe` sha256 `66a5f2f8204efcafed00c564917657762009a2bd5a9d9f21126245bdd0a6e7f9`;
+    `seda-gui.exe` sha256 `c707848e144475ee89b87621a0a5c37b11b628fec1e6d31a7eed442a6bef258a`;
+    `spcb.exe` (0.1.87) sha256 `f05d1e4f908fe4c10caded24ae96ac3fe4044a1a6814d5acf2501b4078353e41`;
+    `opencode-bridge.exe` (0.1.87) sha256
+    `f4af82ba4d7270be06b6206330a03b56614c126563417f904d527259a54b52ed`.
+  - GitHub push intentionally skipped per user instruction; local commit only.

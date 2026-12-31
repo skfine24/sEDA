@@ -1438,6 +1438,33 @@ fn handle_library_query(project_dir: &Path, path: &str) -> Value {
     result.unwrap_or_else(|e| json!({"ok": false, "error": e}))
 }
 
+fn sanitize_model_filename(raw: &str) -> Result<String, String> {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or(raw).trim();
+    let mut out = String::new();
+    for ch in base.chars() {
+        if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-') {
+            out.push(ch);
+        } else {
+            out.push('_');
+        }
+    }
+    while out.starts_with('.') {
+        out.remove(0);
+    }
+    if out.is_empty() {
+        return Err("model filename must not be empty".into());
+    }
+    let ext = Path::new(&out)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if !matches!(ext.as_str(), "step" | "stp" | "stl" | "obj") {
+        return Err("model file must be .step, .stp, .stl or .obj".into());
+    }
+    Ok(out)
+}
+
 fn read_http_request(stream: &mut TcpStream) -> Result<(String, String, Vec<u8>), String> {
     let mut buf: Vec<u8> = Vec::new();
     let mut tmp = [0u8; 4096];
@@ -1470,7 +1497,12 @@ fn read_http_request(stream: &mut TcpStream) -> Result<(String, String, Vec<u8>)
             }
         }
     }
-    if content_length > 4 * 1024 * 1024 {
+    let max_body = if path.starts_with("/api/upload-model") {
+        64 * 1024 * 1024
+    } else {
+        4 * 1024 * 1024
+    };
+    if content_length > max_body {
         return Err("request body too large".into());
     }
     while buf.len() < header_end + content_length {
@@ -1974,6 +2006,32 @@ fn handle_client(mut stream: TcpStream, project_dir: &Path) {
                 respond(&mut stream, 400, "application/json; charset=utf-8", text.as_bytes());
             }
         }
+    } else if method == "POST" && path_only == "/api/upload-model" {
+        let res = (|| -> Result<Value, String> {
+            let qs = path.split_once('?').map(|(_, q)| q).unwrap_or("");
+            let raw_name = query_param(qs, "name").unwrap_or_default();
+            let name = sanitize_model_filename(&raw_name)?;
+            if body.is_empty() {
+                return Err("model file is empty".into());
+            }
+            let ctx = load_project(project_dir)?;
+            let dir = ctx.dir.join("libs").join("3dmodels");
+            std::fs::create_dir_all(&dir)
+                .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+            let target = dir.join(&name);
+            std::fs::write(&target, &body)
+                .map_err(|e| format!("cannot write {}: {e}", target.display()))?;
+            Ok(json!({
+                "ok": true,
+                "name": name,
+                "path": format!("libs/3dmodels/{name}"),
+                "model": format!("${{KIPRJMOD}}/libs/3dmodels/{name}"),
+                "bytes": body.len(),
+            }))
+        })();
+        let status = if res.is_ok() { 200 } else { 400 };
+        let value = res.unwrap_or_else(|e| json!({"ok": false, "error": e}));
+        respond(&mut stream, status, "application/json; charset=utf-8", value.to_string().as_bytes());
     } else if method == "POST" && path_only == "/api/command" {
         match serde_json::from_slice::<Value>(&body) {
             Ok(req) => {
@@ -2175,6 +2233,8 @@ mod routing_serve_tests {
             "openModelEditor",
             "modelEditFill",
             "preview3d-model-edit",
+            "modelEditUpload",
+            "/api/upload-model",
             "btn-3d",
             "tab-blocks",
             "block-view",

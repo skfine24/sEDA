@@ -797,6 +797,13 @@ ROWS = [
     ("Model transform values must be finite numbers", "모델 변환 값은 유한한 숫자여야 합니다", "Los valores de transformación del modelo deben ser números finitos"),
     ("Model assignment applied", "모델 지정이 적용되었습니다", "Asignación de modelo aplicada"),
     ("No footprints on board", "보드에 풋프린트가 없습니다", "No hay huellas en la placa"),
+    # ---------------- 3D model upload ----------------
+    ("Upload 3D model", "3D 모델 업로드", "Subir modelo 3D"),
+    ("Upload", "업로드", "Subir"),
+    ("Choose a 3D model file first", "먼저 3D 모델 파일을 선택하세요", "Seleccione primero un archivo de modelo 3D"),
+    ("Uploading...", "업로드 중...", "Subiendo..."),
+    ("Uploaded: {path}", "업로드됨: {path}", "Subido: {path}"),
+    ("Upload failed: {err}", "업로드 실패: {err}", "Error al subir: {err}"),
 ]
 
 RULES = [

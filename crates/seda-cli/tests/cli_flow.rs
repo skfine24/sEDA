@@ -3650,6 +3650,22 @@ fn schematic_blocks_cli_render_and_serve() {
         .sum::<u64>();
     assert_eq!(sum, total, "{mc_body}");
     assert!(mc["problems"].is_array(), "{mc_body}");
+    // Model file upload: raw bytes saved under libs/3dmodels with a sanitized name.
+    let stl = "solid tri\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid tri\n";
+    let (st5, up_body) = http_request(port, "POST", "/api/upload-model?name=..%2F..%2Fmy%20model.stl", Some(stl));
+    assert_eq!(st5, 200, "{up_body}");
+    let up: Value = serde_json::from_str(&up_body).unwrap();
+    assert_eq!(up["ok"], true, "{up_body}");
+    assert_eq!(up["name"], "my_model.stl", "{up_body}");
+    assert_eq!(up["model"], "${KIPRJMOD}/libs/3dmodels/my_model.stl", "{up_body}");
+    assert_eq!(std::fs::read_to_string(project.join("libs").join("3dmodels").join("my_model.stl")).unwrap(), stl);
+    // Invalid extension and empty body are rejected.
+    let (st6, bad_body) = http_request(port, "POST", "/api/upload-model?name=evil.exe", Some("MZ"));
+    assert_eq!(st6, 400, "{bad_body}");
+    let bad: Value = serde_json::from_str(&bad_body).unwrap();
+    assert_eq!(bad["ok"], false, "{bad_body}");
+    let (st7, empty_body) = http_request(port, "POST", "/api/upload-model?name=empty.step", Some(""));
+    assert_eq!(st7, 400, "{empty_body}");
     let _ = child.kill();
     let _ = child.wait();
     let _ = std::fs::remove_dir_all(&dir);

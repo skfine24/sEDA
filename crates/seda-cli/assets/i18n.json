@@ -735,7 +735,13 @@
     "Leave the path empty to clear the model and use the fallback body.": "경로를 비우면 모델을 지우고 대체 본체를 사용합니다.",
     "Model transform values must be finite numbers": "모델 변환 값은 유한한 숫자여야 합니다",
     "Model assignment applied": "모델 지정이 적용되었습니다",
-    "No footprints on board": "보드에 풋프린트가 없습니다"
+    "No footprints on board": "보드에 풋프린트가 없습니다",
+    "Upload 3D model": "3D 모델 업로드",
+    "Upload": "업로드",
+    "Choose a 3D model file first": "먼저 3D 모델 파일을 선택하세요",
+    "Uploading...": "업로드 중...",
+    "Uploaded: {path}": "업로드됨: {path}",
+    "Upload failed: {err}": "업로드 실패: {err}"
   },
   "es": {
     "no project": "sin proyecto",
@@ -1462,7 +1468,13 @@
     "Leave the path empty to clear the model and use the fallback body.": "Deje la ruta vacía para borrar el modelo y usar el cuerpo de respaldo.",
     "Model transform values must be finite numbers": "Los valores de transformación del modelo deben ser números finitos",
     "Model assignment applied": "Asignación de modelo aplicada",
-    "No footprints on board": "No hay huellas en la placa"
+    "No footprints on board": "No hay huellas en la placa",
+    "Upload 3D model": "Subir modelo 3D",
+    "Upload": "Subir",
+    "Choose a 3D model file first": "Seleccione primero un archivo de modelo 3D",
+    "Uploading...": "Subiendo...",
+    "Uploaded: {path}": "Subido: {path}",
+    "Upload failed: {err}": "Error al subir: {err}"
   },
   "rules": {
     "ko": [
