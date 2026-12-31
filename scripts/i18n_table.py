@@ -807,6 +807,11 @@ ROWS = [
     # ---------------- via to SMD clearance rule ----------------
     ("via_smd_clearance", "비아-SMD 패드 간격", "Separación vía-pad SMD"),
     ("disabled (via_smd_clearance_mm = 0)", "비활성화됨 (via_smd_clearance_mm = 0)", "desactivado (via_smd_clearance_mm = 0)"),
+    # ---------------- design rules panel labels ----------------
+    ("Solder mask web", "솔더 마스크 웹", "Puente de máscara de solda"),
+    ("Via to SMD pad", "비아-SMD 패드 간격", "Vía a pad SMD"),
+    ("Min text height", "최소 텍스트 높이", "Altura mínima de texto"),
+    ("Min text thickness", "최소 텍스트 두께", "Grosor mínimo de texto"),
 ]
 
 RULES = [

@@ -3849,3 +3849,47 @@
     `opencode-bridge.exe` (0.1.90) sha256
     `01cde9910cb63e05ac04debc0f8613bf62a74b44131c7aaa975152193fb2a76c`.
   - GitHub push intentionally skipped per user instruction; local commit only.
+
+## 2026-12-31 - Build 91 / v0.1.91 - Complete Web Rules panel coverage (via-SMD clearance, mask web, text rules)
+
+- **Summary:**
+  - Web Design Rules form now edits 12 `RULE_FIELDS` instead of 8: added
+    `solder_mask_web_mm` (`rule-solder-mask-web`), `via_smd_clearance_mm`
+    (`rule-via-smd-clearance`), `min_text_height` (`rule-min-text-height`) and
+    `min_text_thickness` (`rule-min-text-thickness`), so the new via-to-SMD-pad
+    clearance rule and existing opt-in rules can be configured from the UI.
+  - DRC waiver check datalist (`DRC_CHECK_NAMES`) now lists the full check set:
+    added `via_smd_clearance`, `solder_mask_web`, `isolated_copper`,
+    `starved_thermal`, `reference_plane`, `impedance`, `net_length`, `diff_pair`.
+  - New ko/en/es labels for the four rules (737 keys / 33 rules); serve/CLI UI
+    static markers updated.
+- **Files Changed:** `crates/seda-cli/assets/editor.html`,
+  `crates/seda-cli/assets/i18n.json`, `scripts/i18n_table.py`,
+  `crates/seda-cli/tests/cli_flow.rs`, `Cargo.toml`, `Cargo.lock`,
+  `sPCB-Routing/Cargo.toml`, `sPCB-Routing/Cargo.lock`,
+  `opencode-bridge/Cargo.toml`, `opencode-bridge/Cargo.lock`,
+  `opencode-bridge/README.md`, `opencode-bridge/src/main.rs`,
+  `scripts/seda.iss`, `README.md`, `docs/REFERENCE.md`, `log.md`.
+- **Reason:** user requested design-function improvements; rules added in CLI/
+  MCP/actions (solder mask web, via-SMD clearance, silkscreen text minimums) were
+  not configurable in the Web Rules panel.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 177 tests pass (32 suites); static UI marker
+    list extended with new rule input ids and `via_smd_clearance_mm`.
+  - `check_i18n.py`: OK (ko/es 737 keys, 33 rules, static uncovered 0,
+    node --check ok).
+  - In-app browser on a P3 1.0.4 copy: rules panel labels localized (?? ??? ?,
+    ??-SMD ?? ??), initial values 0/0/0.35/0.06 loaded from state; setting
+    via_smd_clearance to 0.2 + Apply saved `via_smd_clearance_mm = 0.2` (message
+    `???`), resetting to 0 saved 0; RULE_FIELDS length 12; DRC_CHECK_NAMES
+    includes via_smd_clearance and solder_mask_web.
+  - Release 0.1.91 built: `dist/seda-0.1.91-win64.zip` 10,535,463 bytes sha256
+    `3d5df94479935d922b75650e9c356184c4c5f2d4601653c071fb54087231f64d`;
+    `dist/seda-0.1.91-setup.exe` 9,103,529 bytes sha256
+    `23b2372c95ae69dd3e5b4cafa63dd629b325f8b83e0cd9b71e82357c7c956836`;
+    `seda.exe` sha256 `5f575cca26e64064183054d96dcc53c6b8a4751e2a7f7f0726cc5d82b00f3576`;
+    `seda-gui.exe` sha256 `6445797a9cd9a5553f77c47070ab341a0831f58b0e27b2cd6bb49a11da4f37f1`;
+    `spcb.exe` (0.1.91) sha256 `d25d399ba3c69c80c21af0e4ab60a494c40edee9d16e1de21dd261949ad80b15`;
+    `opencode-bridge.exe` (0.1.91) sha256
+    `85dae9f1816a3fd5033fd97172c3ce90a882195ef8663799e05b91dc81e41241`.
+  - GitHub push intentionally skipped per user instruction; local commit only.

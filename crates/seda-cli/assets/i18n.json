@@ -743,7 +743,11 @@
     "Uploaded: {path}": "업로드됨: {path}",
     "Upload failed: {err}": "업로드 실패: {err}",
     "via_smd_clearance": "비아-SMD 패드 간격",
-    "disabled (via_smd_clearance_mm = 0)": "비활성화됨 (via_smd_clearance_mm = 0)"
+    "disabled (via_smd_clearance_mm = 0)": "비활성화됨 (via_smd_clearance_mm = 0)",
+    "Solder mask web": "솔더 마스크 웹",
+    "Via to SMD pad": "비아-SMD 패드 간격",
+    "Min text height": "최소 텍스트 높이",
+    "Min text thickness": "최소 텍스트 두께"
   },
   "es": {
     "no project": "sin proyecto",
@@ -1478,7 +1482,11 @@
     "Uploaded: {path}": "Subido: {path}",
     "Upload failed: {err}": "Error al subir: {err}",
     "via_smd_clearance": "Separación vía-pad SMD",
-    "disabled (via_smd_clearance_mm = 0)": "desactivado (via_smd_clearance_mm = 0)"
+    "disabled (via_smd_clearance_mm = 0)": "desactivado (via_smd_clearance_mm = 0)",
+    "Solder mask web": "Puente de máscara de solda",
+    "Via to SMD pad": "Vía a pad SMD",
+    "Min text height": "Altura mínima de texto",
+    "Min text thickness": "Grosor mínimo de texto"
   },
   "rules": {
     "ko": [
