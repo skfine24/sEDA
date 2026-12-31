@@ -23,6 +23,36 @@ use seda_routing_validate::{check_connectivity, validate_plan, ValidationReport}
 
 const APPLY_SCRIPT: &str = include_str!("../../../scripts/apply_plan.py");
 
+/// True when the parent sEDA process requested streamed progress events.
+fn routing_progress_enabled() -> bool {
+    std::env::var("SEDA_ROUTING_PROGRESS")
+        .map(|v| {
+            let t = v.trim();
+            t == "1" || t.eq_ignore_ascii_case("true") || t.eq_ignore_ascii_case("yes")
+        })
+        .unwrap_or(false)
+}
+
+/// Format one `@@SEDA_PROGRESS@@` line understood by `seda serve`'s `/api/route` stream.
+fn routing_progress_line(stage: &str, detail: &str, current: usize, total: usize) -> String {
+    let ev = serde_json::json!({
+        "type": "progress",
+        "stage": stage,
+        "detail": detail,
+        "current": current,
+        "total": total,
+        "elapsed_ms": 0,
+    });
+    format!("@@SEDA_PROGRESS@@ {ev}")
+}
+
+fn emit_routing_progress(stage: &str, detail: &str, current: usize, total: usize) {
+    if !routing_progress_enabled() {
+        return;
+    }
+    eprintln!("{}", routing_progress_line(stage, detail, current, total));
+}
+
 #[derive(Parser)]
 #[command(name = "seda-routing", version, about = "sEDA-Routing: Rust 3D placement and routing engine for KiCad 9/10/11")]
 struct Cli {
@@ -1715,6 +1745,9 @@ fn cmd_optimize(args: OptimizeArgs) -> i32 {
             return 1;
         }
     };
+    let total_jobs = jobs.len();
+    let done_jobs = std::sync::atomic::AtomicUsize::new(0);
+    emit_routing_progress("engine", "Starting candidates", 0, total_jobs);
     let results: Vec<Option<(String, RouteRules, RoutePlan, ValidationReport, OptimizeCandidate)>> = {
         use rayon::prelude::*;
         jobs.par_iter()
@@ -1775,6 +1808,8 @@ fn cmd_optimize(args: OptimizeArgs) -> i32 {
                 let mut plan = match route_board(&board, &crules, &ropts) {
                     Ok(p) => p,
                     Err(e) => {
+                        let done = done_jobs.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                        emit_routing_progress("engine", &label, done, total_jobs);
                         eprintln!("candidate {label}: routing error: {e}");
                         return None;
                     }
@@ -1848,6 +1883,8 @@ fn cmd_optimize(args: OptimizeArgs) -> i32 {
                     hard_ok,
                     passes: plan.stats.passes,
                 };
+                let done = done_jobs.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                emit_routing_progress("engine", &label, done, total_jobs);
                 Some((label, crules, plan, validation, cand))
             })
             .collect()
@@ -2524,5 +2561,23 @@ fn cmd_dump(args: DumpArgs) -> i32 {
             eprintln!("error: {e}");
             1
         }
+    }
+}
+
+#[cfg(test)]
+mod progress_tests {
+    use super::*;
+
+    #[test]
+    fn engine_progress_line_is_valid_prefixed_json() {
+        let line = routing_progress_line("engine", "full_g0.250_s1", 2, 5);
+        assert!(line.starts_with("@@SEDA_PROGRESS@@ "));
+        let ev: serde_json::Value =
+            serde_json::from_str(line.strip_prefix("@@SEDA_PROGRESS@@ ").unwrap()).unwrap();
+        assert_eq!(ev["type"], "progress");
+        assert_eq!(ev["stage"], "engine");
+        assert_eq!(ev["detail"], "full_g0.250_s1");
+        assert_eq!(ev["current"], 2);
+        assert_eq!(ev["total"], 5);
     }
 }

@@ -840,6 +840,9 @@ ROWS = [
     ("Refining placement ({n}/{total})...", "배치 개선 평가 ({n}/{total})...", "Refinando colocación ({n}/{total})..."),
     ("Incremental rerouting...", "증분 재라우팅 중...", "Reenrutado incremental..."),
     ("Importing route and running DRC...", "라우팅 결과 가져오기 및 DRC 실행 중...", "Importando ruta y ejecutando DRC..."),
+    # ---------------- routing engine candidate progress ----------------
+    ("sEDA-Routing candidates {n}/{total}...", "sEDA-Routing 후보 평가 {n}/{total}...", "Candidatos de sEDA-Routing {n}/{total}..."),
+    ("sEDA-Routing optimizing...", "sEDA-Routing 최적화 중...", "Optimizando con sEDA-Routing..."),
 ]
 
 RULES = [

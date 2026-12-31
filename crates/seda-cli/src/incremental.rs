@@ -190,9 +190,9 @@ pub fn run_incremental_route(
         args.push("--no-avoid-plane-voids".into());
     }
     progress::emit("incremental", "Incremental rerouting");
-    let output = Command::new(&cfg.routing_bin)
-        .args(&args)
-        .output()
+    let mut cmd = Command::new(&cfg.routing_bin);
+    cmd.args(&args);
+    let output = progress::run_command(&mut cmd)
         .map_err(|e| format!("failed to run seda-routing {}: {e}", cfg.routing_bin.display()))?;
     let exit_code = output.status.code().unwrap_or(1);
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();

@@ -771,7 +771,9 @@
     "Refining placement...": "배치 개선 중...",
     "Refining placement ({n}/{total})...": "배치 개선 평가 ({n}/{total})...",
     "Incremental rerouting...": "증분 재라우팅 중...",
-    "Importing route and running DRC...": "라우팅 결과 가져오기 및 DRC 실행 중..."
+    "Importing route and running DRC...": "라우팅 결과 가져오기 및 DRC 실행 중...",
+    "sEDA-Routing candidates {n}/{total}...": "sEDA-Routing 후보 평가 {n}/{total}...",
+    "sEDA-Routing optimizing...": "sEDA-Routing 최적화 중..."
   },
   "es": {
     "no project": "sin proyecto",
@@ -1534,7 +1536,9 @@
     "Refining placement...": "Refinando colocación...",
     "Refining placement ({n}/{total})...": "Refinando colocación ({n}/{total})...",
     "Incremental rerouting...": "Reenrutado incremental...",
-    "Importing route and running DRC...": "Importando ruta y ejecutando DRC..."
+    "Importing route and running DRC...": "Importando ruta y ejecutando DRC...",
+    "sEDA-Routing candidates {n}/{total}...": "Candidatos de sEDA-Routing {n}/{total}...",
+    "sEDA-Routing optimizing...": "Optimizando con sEDA-Routing..."
   },
   "rules": {
     "ko": [

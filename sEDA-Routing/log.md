@@ -2032,3 +2032,12 @@
   new `.seda-routing/` config is preferred when both exist.
 - Version 0.1.94 (lockstep with sEDA 0.1.94). Tests: 87 pass (including legacy config and
   schema fallback tests). README, installer scripts and examples updated.
+
+## 2026-12-31 - Build 97 / 0.1.97 - Engine candidate progress events
+
+- `seda-routing optimize` emits `@@SEDA_PROGRESS@@` JSON progress lines to stderr when
+  `SEDA_ROUTING_PROGRESS=1` (set by sEDA CLI `route --progress`): start `0/total` then one
+  `stage:"engine"` event per finished candidate with `current`/`total` and candidate label.
+- Added `routing_progress_line` / `emit_routing_progress` helpers and a unit test
+  (`progress_tests::engine_progress_line_is_valid_prefixed_json`); version 0.1.97 lockstep
+  with sEDA; 88 tests pass.

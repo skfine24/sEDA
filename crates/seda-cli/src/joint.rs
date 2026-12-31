@@ -83,9 +83,9 @@ fn export_work(
 }
 
 fn run_routing_bin(routing_bin: &Path, args: &[String]) -> Result<(i32, String, Option<Value>), String> {
-    let output = std::process::Command::new(routing_bin)
-        .args(args)
-        .output()
+    let mut cmd = std::process::Command::new(routing_bin);
+    cmd.args(args);
+    let output = progress::run_command(&mut cmd)
         .map_err(|e| format!("failed to run seda-routing {}: {e}", routing_bin.display()))?;
     let code = output.status.code().unwrap_or(1);
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();

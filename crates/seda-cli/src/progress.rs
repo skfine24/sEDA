@@ -4,6 +4,7 @@
 //! editor's streaming `POST /api/route` endpoint parses them and forwards them
 //! as NDJSON `progress` events while the routing subprocess runs.
 
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use std::time::Instant;
@@ -73,6 +74,21 @@ pub fn emit(stage: &str, detail: &str) {
 pub fn parse_line(line: &str) -> Option<Value> {
     let raw = line.trim().strip_prefix(PREFIX)?;
     serde_json::from_str(raw).ok()
+}
+
+/// Run an sEDA-Routing engine command. With progress enabled the child inherits our
+/// stderr (so engine `@@SEDA_PROGRESS@@` lines stream straight to the CLI/Web stream)
+/// and gets `SEDA_ROUTING_PROGRESS=1`; stdout is always captured for the JSON result.
+pub fn run_command(cmd: &mut Command) -> std::io::Result<Output> {
+    if !enabled() {
+        return cmd.output();
+    }
+    cmd.env("SEDA_ROUTING_PROGRESS", "1");
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit());
+    let child = cmd.spawn()?;
+    child.wait_with_output()
 }
 
 #[cfg(test)]

@@ -4160,3 +4160,58 @@
     `opencode-bridge.exe` sha256 `685fca2664e8ae8fd830e0a7fb451da91d805bd89c2792acd25b58783dfd687f`.
   - P3 1.0.4 native/PCB/schematic files untouched.
   - GitHub push intentionally skipped per user instruction; local commit only.
+
+## 2026-12-31 - Build 97 / v0.1.97 - Engine-level routing candidate progress
+
+- **Summary:**
+  - `progress::run_command` in sEDA CLI runs the sEDA-Routing child with
+    `SEDA_ROUTING_PROGRESS=1` and inherited stderr when `seda route --progress` is
+    active (stdout still captured), so engine progress lines stream straight into the
+    CLI/Web `POST /api/route` NDJSON stream without extra plumbing. Applied to main
+    route/optimize spawns, optimize+place placement step, joint engine calls and
+    incremental routing.
+  - `seda-routing optimize` (sEDA-Routing CLI) emits `@@SEDA_PROGRESS@@` events with
+    `stage:"engine"`, `current`/`total` (start `0/total` then one per finished candidate,
+    including routing-error candidates) and the candidate label as `detail`.
+  - Web `routeStageText` renders `stage:"engine"` as `sEDA-Routing candidates {n}/{total}...`
+    (fallback `sEDA-Routing optimizing...`); 2 new ko/en/es labels (763 keys, 33 rules).
+  - Docs limitations line updated: joint refinement now reports per-net unrouted_details from
+    the best routed candidate plan (matches Build 95).
+- **Files Changed:** `crates/seda-cli/src/progress.rs`, `crates/seda-cli/src/lib.rs`,
+  `crates/seda-cli/src/joint.rs`, `crates/seda-cli/src/incremental.rs`,
+  `crates/seda-cli/assets/editor.html`, `crates/seda-cli/assets/i18n.json`,
+  `sEDA-Routing/crates/seda-routing-cli/src/main.rs`, `scripts/i18n_table.py`,
+  `Cargo.toml`, `Cargo.lock`, `sEDA-Routing/{Cargo.toml,Cargo.lock}`,
+  `opencode-bridge/{Cargo.toml,Cargo.lock,README.md,src/main.rs}`, `scripts/seda.iss`,
+  `README.md`, `docs/REFERENCE.md`, `log.md`.
+- **Reason:** user asked to continue improvements; during optimize/joint engine calls the
+  Web progress overlay previously stayed on the generic "Routing board..." stage for the
+  whole multi-candidate sweep, hiding real candidate progress.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 183 tests pass (32 suites).
+  - `cargo test --workspace -j 2` in `sEDA-Routing`: 88 tests pass (18 suites), including new
+    `progress_tests::engine_progress_line_is_valid_prefixed_json`.
+  - `python scripts/check_i18n.py`: OK (763 keys, 33 rules, static uncovered 0, node --check ok).
+  - Node function check for `routeStageText`: engine 4/24 -> `sEDA-Routing candidates 4/24...`;
+    place/route/refine/incremental/import labels unchanged.
+  - CLI E2E blinky (debug, explicit debug engine) `seda route --optimize --grids 0.2,0.25
+    --seeds 1,2 --via-costs 9,12 ... --progress`: 28 progress lines, engine 0/24..24/24;
+    joint 2 candidates + refine 1: sequence `prepare`, `place 1/2`, `route 1/2`, `engine 0..3/3`,
+    `place 2/2`, `route 2/2`, `engine 0..3/3`, `refine 1/1`, `engine 0..3/3`, `import`.
+  - Streaming endpoint E2E: `POST /api/route` (optimize, grids/seeds) returned NDJSON
+    `start`, 16 `progress` events including `engine 0..11/12`, `result` (ok=true, tracks=13),
+    `done` (exit 0, elapsed 392 ms).
+  - Packaged release E2E: `dist/seda-0.1.97-win64/seda.exe route --optimize --grids 0.2,0.25
+    --progress` produced 10 progress events with 7 engine events ending at 6/6, ok=true,
+    routing_bin `seda-routing.exe`, 13 tracks.
+  - Release 0.1.97 built: `dist/seda-0.1.97-win64.zip` 10,582,544 bytes sha256
+    `5c17e20d5deac28351a251650ee3c88c22987fbbd53d709102991bc2ec22876d`;
+    `dist/seda-0.1.97-setup.exe` 9,049,379 bytes sha256
+    `f26b569893302d458c6de1071aab9afbc8e07fb3c10c4c607ebe2203e8de77bd`;
+    `seda.exe` sha256 `8abd95e766b3df91c6bc13c1e6fe0304a7ff9a77bd71f9b394a56c87d8ab76d0`;
+    `seda-gui.exe` sha256 `48ce73b7c32329877f09de6c224955cedb87f70f1486517f872c89449fadeaf4`;
+    `seda-routing.exe` (sEDA-Routing 0.1.97) sha256
+    `23198e55336126fdf710bb55350474c62ef6718729e0ebaf91d8da9d894da888`;
+    `opencode-bridge.exe` sha256 `9b72895ddc6316aef77e669950e3cb1891f5f0f2f702a0d955b90961acd8a70f`.
+  - P3 1.0.4 native/PCB/schematic files untouched.
+  - GitHub push intentionally skipped per user instruction; local commit only.

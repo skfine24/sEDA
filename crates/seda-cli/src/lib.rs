@@ -3293,9 +3293,9 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
             pargs.extend(["--net-weight".into(), format!("{net}={weight}")]);
         }
         progress::emit("place", "Placement step");
-        let pout = Command::new(&routing_bin)
-            .args(&pargs)
-            .output()
+        let mut pcmd = Command::new(&routing_bin);
+        pcmd.args(&pargs);
+        let pout = progress::run_command(&mut pcmd)
             .map_err(|e| format!("failed to run seda-routing placement {}: {e}", routing_bin.display()))?;
         let pexit = pout.status.code().unwrap_or(1);
         let pstdout = String::from_utf8_lossy(&pout.stdout).to_string();
@@ -3391,9 +3391,9 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
     }
 
     progress::emit("route", "Routing board");
-    let output = Command::new(&routing_bin)
-        .args(&routing_args)
-        .output()
+    let mut rcmd = Command::new(&routing_bin);
+    rcmd.args(&routing_args);
+    let output = progress::run_command(&mut rcmd)
         .map_err(|e| format!("failed to run seda-routing {}: {e}", routing_bin.display()))?;
     let routing_exit = output.status.code().unwrap_or(1);
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
