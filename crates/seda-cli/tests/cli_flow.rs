@@ -3790,6 +3790,71 @@ fn gui_binary_project_argument_opens_explicit_project() {
 }
 
 #[test]
+fn board_set_model_assigns_transform_checks_and_clears() {
+    let dir = temp_dir("setmodel");
+    let project = dir.join("p");
+    let project_s = project.to_string_lossy().to_string();
+    let (code, _, err) = run(None, &["new", &project_s, "--name", "mdl"]);
+    assert_eq!(code, 0, "{err}");
+    let (code, _, err) = run(
+        Some(&project),
+        &["board", "add-footprint", "--part", "MountingHole_3.2mm", "--ref", "H1", "--x", "50", "--y", "30"],
+    );
+    assert_eq!(code, 0, "{err}");
+    let (code, r, err) = run(
+        Some(&project),
+        &[
+            "board", "set-model", "H1",
+            "--model", "${KIPRJMOD}/libs/3dmodels/hole.step",
+            "--offset", "0.1,-0.2,0.3",
+            "--rotate", "0,0,90",
+            "--scale", "2,1,1",
+        ],
+    );
+    assert_eq!(code, 0, "{err} {r}");
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["model"], "${KIPRJMOD}/libs/3dmodels/hole.step", "{r}");
+    assert_eq!(r["offset"], serde_json::json!([0.1, -0.2, 0.3]), "{r}");
+    assert_eq!(r["rotation"], serde_json::json!([0.0, 0.0, 90.0]), "{r}");
+    assert_eq!(r["scale"], serde_json::json!([2.0, 1.0, 1.0]), "{r}");
+    let native = std::fs::read_to_string(project.join("mdl.seda.json")).unwrap();
+    let doc: Value = serde_json::from_str(&native).unwrap();
+    let fp = doc["board"]["footprints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["reference"] == "H1")
+        .unwrap();
+    assert_eq!(fp["model_scale_xyz"], serde_json::json!([2.0, 1.0, 1.0]), "{fp}");
+    assert_eq!(fp["model_offset"], serde_json::json!([0.1, -0.2, 0.3]), "{fp}");
+    let (code, mc, _) = run(Some(&project), &["board", "model-check"]);
+    assert_eq!(code, 2, "{mc}");
+    let probs = mc["problems"].as_array().unwrap();
+    assert_eq!(probs.len(), 1, "{mc}");
+    assert_eq!(probs[0]["reference"], "H1", "{mc}");
+    assert_eq!(probs[0]["status"], "missing_file", "{mc}");
+    let (code, r, err) = run(Some(&project), &["board", "set-model", "H1", "--scale", "1,1,1"]);
+    assert_eq!(code, 0, "{err} {r}");
+    assert_eq!(r["scale"], serde_json::json!([1.0, 1.0, 1.0]), "{r}");
+    let (code, _, err) = run(Some(&project), &["board", "set-model", "H1", "--scale=-1,1,1"]);
+    assert_ne!(code, 0, "negative scale must fail");
+    assert!(err.to_ascii_lowercase().contains("positive"), "{err}");
+    let (code, _, err) = run(Some(&project), &["board", "set-model", "H1", "--offset", "1,2"]);
+    assert_ne!(code, 0, "bad offset must fail");
+    assert!(err.to_ascii_lowercase().contains("offset"), "{err}");
+    let (code, r, err) = run(Some(&project), &["board", "set-model", "H1", "--clear"]);
+    assert_eq!(code, 0, "{err} {r}");
+    assert!(r["model"].is_null(), "{r}");
+    assert_eq!(r["offset"], serde_json::json!([0.0, 0.0, 0.0]), "{r}");
+    assert_eq!(r["rotation"], serde_json::json!([0.0, 0.0, 0.0]), "{r}");
+    assert_eq!(r["scale"], serde_json::json!([1.0, 1.0, 1.0]), "{r}");
+    let (code, _, err) = run(Some(&project), &["board", "set-model", "H1", "--clear", "--offset", "1,2,3"]);
+    assert_ne!(code, 0, "clear combined with fields must fail");
+    assert!(err.to_ascii_lowercase().contains("clear"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn board_image_engine_option_native_and_invalid() {
     let dir = temp_dir("imgengine");
     let project = dir.join("p");

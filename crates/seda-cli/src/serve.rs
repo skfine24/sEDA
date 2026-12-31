@@ -786,6 +786,77 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
                 }
                 json!({"ok": true, "reference": reference})
             }
+            "set_model" => {
+                let reference = req.get("reference").and_then(|v| v.as_str()).ok_or("missing reference")?;
+                let clear = req.get("clear").and_then(|v| v.as_bool()).unwrap_or(false);
+                let parse_vec = |key: &str| -> Result<Option<[f64; 3]>, String> {
+                    match req.get(key) {
+                        None | Some(Value::Null) => Ok(None),
+                        Some(Value::Array(a)) if a.len() == 3 => {
+                            let mut out = [0.0f64; 3];
+                            for (i, v) in a.iter().enumerate() {
+                                let n = v.as_f64().ok_or_else(|| format!("{key} must contain numbers"))?;
+                                if !n.is_finite() {
+                                    return Err(format!("{key} must be finite"));
+                                }
+                                out[i] = n;
+                            }
+                            Ok(Some(out))
+                        }
+                        Some(Value::String(text)) => {
+                            let vals: Vec<f64> = text
+                                .split(',')
+                                .map(|s| s.trim().parse::<f64>())
+                                .collect::<Result<Vec<_>, _>>()
+                                .map_err(|_| format!("{key} must be three comma-separated numbers"))?;
+                            if vals.len() != 3 || vals.iter().any(|v| !v.is_finite()) {
+                                return Err(format!("{key} must be three finite numbers (x,y,z)"));
+                            }
+                            Ok(Some([vals[0], vals[1], vals[2]]))
+                        }
+                        Some(_) => Err(format!("{key} must be an array [x,y,z] or 'x,y,z'")),
+                    }
+                };
+                let model = req.get("model").and_then(|v| v.as_str());
+                let offset = parse_vec("offset")?;
+                let rotation = parse_vec("rotation")?;
+                let scale = parse_vec("scale")?;
+                if clear && (model.is_some() || offset.is_some() || rotation.is_some() || scale.is_some()) {
+                    return Err("clear cannot be combined with model/offset/rotation/scale".into());
+                }
+                if !clear && model.is_none() && offset.is_none() && rotation.is_none() && scale.is_none() {
+                    return Err("set_model requires model, offset, rotation, scale or clear".into());
+                }
+                seda_cad::set_footprint_model(
+                    &mut ctx.project,
+                    reference,
+                    model,
+                    offset,
+                    rotation,
+                    scale,
+                    clear,
+                )?;
+                let fp = ctx
+                    .project
+                    .board
+                    .footprints
+                    .iter()
+                    .find(|f| f.reference == reference)
+                    .ok_or("reference not found")?;
+                let scale_out = fp
+                    .model_scale_xyz
+                    .map(|s| vec![s[0], s[1], s[2]])
+                    .or_else(|| fp.model_scale.map(|s| vec![s, s, s]))
+                    .unwrap_or_else(|| vec![1.0, 1.0, 1.0]);
+                json!({
+                    "ok": true,
+                    "reference": reference,
+                    "model": fp.model,
+                    "offset": fp.model_offset,
+                    "rotation": fp.model_rotation,
+                    "scale": scale_out,
+                })
+            }
             "add_footprint" => {
                 let part = req
                     .get("part")

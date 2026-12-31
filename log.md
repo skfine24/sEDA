@@ -3518,3 +3518,48 @@
     `spcb.exe` (0.1.83) sha256 `4ed4d028083028004baf08e0c7d46bc790fa58f85fead772d7f10249369e0124`;
     `opencode-bridge.exe` (0.1.83) sha256
     `871c1d428eec701b3d9cbe21141b030e35816bbaa1c0f2c515a1fbf10f6e1475`.
+
+## 2026-12-31 - Build 84 / v0.1.84 - 3D model assignment CLI/API (`board set-model`)
+
+- **Summary:**
+  - New `seda_cad::set_footprint_model(project, reference, model, offset,
+    rotation, scale, clear)` updates a footprint's external 3D model path and
+    footprint-local transform: validates finite offsets/rotations and positive
+    finite scales, stores uniform scale in `model_scale` and non-uniform scale in
+    `model_scale_xyz`, and clears model + scale + offset/rotation with `clear`.
+  - New CLI `seda board set-model <REF> [--model <path>] [--offset x,y,z]
+    [--rotate x,y,z] [--scale x,y,z] [--clear]`: rejects non-finite/negative
+    values, bad triple formats, `--clear` combined with fields, and empty updates;
+    auto-saves via the normal board mutation path and prints the updated
+    `model/offset/rotation/scale` JSON.
+  - Web `/api/command` gains `set_model` with the same validation (accepts arrays
+    `[x,y,z]` or `"x,y,z"` strings), returning updated model/offset/rotation/scale.
+- **Files Changed:** `crates/seda-cad/src/lib.rs`, `crates/seda-cli/src/lib.rs`,
+  `crates/seda-cli/src/serve.rs`, `crates/seda-cli/tests/cli_flow.rs`,
+  `Cargo.toml`, `Cargo.lock`, `sPCB-Routing/Cargo.toml`,
+  `sPCB-Routing/Cargo.lock`, `opencode-bridge/Cargo.toml`,
+  `opencode-bridge/Cargo.lock`, `opencode-bridge/README.md`,
+  `opencode-bridge/src/main.rs`, `scripts/seda.iss`, `README.md`,
+  `docs/REFERENCE.md`, `log.md`.
+- **Reason:** continue feature improvements for standalone 3D workflow: users
+  could inspect model coverage and use fallback bodies, but had no CLI/API way
+  to assign a real model path and transforms without editing JSON.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 175 tests pass (32 suites). New
+    `board_set_model_assigns_transform_checks_and_clears` covers non-uniform
+    scale/offset/rotation persistence, `model-check` missing_file report, uniform
+    scale `1,1,1`, negative-scale and malformed-offset rejection, `--clear`,
+    and `--clear` conflict rejection.
+  - Release 0.1.84 `--version` -> `seda 0.1.84`; `seda board --help` lists
+    `set-model` and `model-check`.
+  - Release 0.1.84 built: `dist/seda-0.1.84-win64.zip` 10,497,952 bytes sha256
+    `dac9f9501035177cf902ef022078146f31b07595c015157a94767069b4fe311a`;
+    `dist/seda-0.1.84-setup.exe` 9,083,069 bytes sha256
+    `7b3ef9b4ba19ed0e96873445ca52ac261379a823e76b0d995c7213f6007ca5b6`;
+    `seda.exe` sha256 `dcd543fa80914fabb6119f898abe0b5edfcc640d2e058596d4540b9bab0c7e48`;
+    `seda-gui.exe` sha256 `cb444fd7f3ad659137e41800d1df3862cd5be4782d49f9cd04efc4a5692b2aeb`;
+    `spcb.exe` (0.1.84) sha256 `78b13d142a55edef68c26e40730c05362d54daf48d80ea2e20d048c4681ac539`;
+    `opencode-bridge.exe` (0.1.84) sha256
+    `42374cc852c6d347df20880b2167f918315c1a9b397471605b78a37d97bce247`.
+  - GitHub push intentionally skipped per user instruction (push only when
+    requested); local commit only.

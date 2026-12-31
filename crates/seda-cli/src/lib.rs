@@ -31,7 +31,8 @@ use seda_bom::{bom_to_csv, bom_to_jlc_csv, bom_to_markdown, build_bom, BomOption
 use seda_cad::{
     add_board_footprint, add_board_text, add_track, add_via, add_zone, board_stats,
     board_summary, import_spcb_plans, move_footprint, remove_footprint, render_board_svg,
-    run_drc, set_copper_layers, set_footprint_fields, set_outline_rect, sync_board,
+    run_drc, set_copper_layers, set_footprint_fields, set_footprint_model, set_outline_rect,
+    sync_board,
 };
 use seda_core::{PartDef, Project};
 use seda_export::{
@@ -470,6 +471,25 @@ enum BoardCmd {
         value: Option<String>,
         #[arg(long)]
         mpn: Option<String>,
+    },
+    /// Assign or clear a footprint's 3D model path and optional transform.
+    SetModel {
+        reference: String,
+        /// Model path (STEP/STL/OBJ; variables like ${KIPRJMOD} allowed).
+        #[arg(long)]
+        model: Option<String>,
+        /// Model offset `x,y,z` in mm (footprint-local).
+        #[arg(long)]
+        offset: Option<String>,
+        /// Model rotation `x,y,z` in degrees (footprint-local).
+        #[arg(long)]
+        rotate: Option<String>,
+        /// Model scale `x,y,z` (positive; uniform or non-uniform).
+        #[arg(long)]
+        scale: Option<String>,
+        /// Clear the model path and transforms.
+        #[arg(long)]
+        clear: bool,
     },
     /// Remove a footprint from the board (locked footprints must be unlocked first).
     RemoveFootprint {
@@ -2205,6 +2225,18 @@ fn set_rule_value(name: &str, val: Option<f64>, slot: &mut f64) -> Result<bool, 
     }
 }
 
+fn parse_vec3_spec(spec: &str, flag: &str) -> Result<[f64; 3], String> {
+    let vals: Vec<f64> = spec
+        .split(',')
+        .map(|s| s.trim().parse::<f64>())
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| format!("--{flag} must be three comma-separated numbers"))?;
+    if vals.len() != 3 || vals.iter().any(|v| !v.is_finite()) {
+        return Err(format!("--{flag} must be three finite numbers (x,y,z)"));
+    }
+    Ok([vals[0], vals[1], vals[2]])
+}
+
 fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32, String> {
     let mut ctx = load_project(project_path)?;
     let library = load_library(&ctx)?;
@@ -2424,6 +2456,53 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             }
             set_footprint_fields(&mut ctx.project, &reference, value.as_deref(), mpn.as_deref())?;
             result = json!({"ok": true, "reference": reference});
+        }
+        BoardCmd::SetModel {
+            reference,
+            model,
+            offset,
+            rotate,
+            scale,
+            clear,
+        } => {
+            if clear && (model.is_some() || offset.is_some() || rotate.is_some() || scale.is_some()) {
+                return Err("--clear cannot be combined with --model/--offset/--rotate/--scale".into());
+            }
+            if !clear && model.is_none() && offset.is_none() && rotate.is_none() && scale.is_none() {
+                return Err("board set-model requires --model, --offset, --rotate, --scale or --clear".into());
+            }
+            let offset = offset.as_deref().map(|s| parse_vec3_spec(s, "offset")).transpose()?;
+            let rotation = rotate.as_deref().map(|s| parse_vec3_spec(s, "rotate")).transpose()?;
+            let scale = scale.as_deref().map(|s| parse_vec3_spec(s, "scale")).transpose()?;
+            set_footprint_model(
+                &mut ctx.project,
+                &reference,
+                model.as_deref(),
+                offset,
+                rotation,
+                scale,
+                clear,
+            )?;
+            let fp = ctx
+                .project
+                .board
+                .footprints
+                .iter()
+                .find(|f| f.reference == reference)
+                .ok_or_else(|| format!("footprint '{reference}' not found on board"))?;
+            let scale_out = fp
+                .model_scale_xyz
+                .map(|s| vec![s[0], s[1], s[2]])
+                .or_else(|| fp.model_scale.map(|s| vec![s, s, s]))
+                .unwrap_or_else(|| vec![1.0, 1.0, 1.0]);
+            result = json!({
+                "ok": true,
+                "reference": reference,
+                "model": fp.model,
+                "offset": fp.model_offset,
+                "rotation": fp.model_rotation,
+                "scale": scale_out,
+            });
         }
         BoardCmd::RemoveFootprint { reference } => {
             remove_footprint(&mut ctx.project, &reference)?;

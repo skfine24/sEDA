@@ -630,6 +630,66 @@ pub fn set_footprint_fields(
     Ok(())
 }
 
+/// Set or clear a board footprint's external 3D model path and transform.
+/// `scale` must be positive finite; offset/rotation must be finite. Passing
+/// `clear = true` clears the model path, scale and offset/rotation transforms.
+pub fn set_footprint_model(
+    project: &mut Project,
+    reference: &str,
+    model: Option<&str>,
+    offset: Option<[f64; 3]>,
+    rotation: Option<[f64; 3]>,
+    scale: Option<[f64; 3]>,
+    clear: bool,
+) -> Result<(), String> {
+    let fp = project
+        .board
+        .footprints
+        .iter_mut()
+        .find(|f| f.reference == reference)
+        .ok_or_else(|| format!("footprint '{reference}' not found on board"))?;
+    if clear {
+        fp.model = None;
+        fp.model_scale = None;
+        fp.model_scale_xyz = None;
+        fp.model_offset = [0.0; 3];
+        fp.model_rotation = [0.0; 3];
+        return Ok(());
+    }
+    if let Some(m) = model {
+        let m = m.trim();
+        if m.is_empty() {
+            return Err("model path must not be empty (use clear)".into());
+        }
+        fp.model = Some(m.to_string());
+    }
+    if let Some(off) = offset {
+        if off.iter().any(|v| !v.is_finite()) {
+            return Err("model offset must contain finite numbers".into());
+        }
+        fp.model_offset = off;
+    }
+    if let Some(rot) = rotation {
+        if rot.iter().any(|v| !v.is_finite()) {
+            return Err("model rotation must contain finite numbers".into());
+        }
+        fp.model_rotation = rot;
+    }
+    if let Some(sc) = scale {
+        if sc.iter().any(|v| !v.is_finite() || *v <= 0.0) {
+            return Err("model scale must contain positive finite numbers".into());
+        }
+        if (sc[0] - sc[1]).abs() <= 1e-9 && (sc[0] - sc[2]).abs() <= 1e-9 {
+            fp.model_scale = Some(sc[0]);
+            fp.model_scale_xyz = None;
+        } else {
+            fp.model_scale = None;
+            fp.model_scale_xyz = Some(sc);
+        }
+    }
+    Ok(())
+}
+
 /// Remove a footprint from the board by reference. Locked footprints must be unlocked first.
 /// For schematic-synced footprints the symbol remains; `board sync` can add it back.
 pub fn remove_footprint(project: &mut Project, reference: &str) -> Result<(), String> {
