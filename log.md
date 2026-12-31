@@ -4061,3 +4061,50 @@
   - Package contains `seda-routing.exe` and `docs/sEDA-Routing-README.md` (no `spcb.exe`).
   - P3 1.0.4 native/PCB/schematic files untouched (hashes verified unchanged).
   - GitHub push intentionally skipped per user instruction; local commit only.
+
+## 2026-12-31 - Build 95 / v0.1.95 - Routing failure diagnostics for incremental and joint modes
+
+- **Summary:**
+  - Incomplete incremental routing now returns a structured report instead of an error
+    string: `ok:false`, `incomplete:true`, `existing_copper_kept:true`, `error`, `plan`,
+    `tracks`/`vias`/`length_mm`, `unrouted`, `unrouted_details`, `routing_args`/
+    `routing_exit_code`/`routing_stderr`/`routing_summary` (`incremental.rs`
+    `incomplete_incremental_report`). The project is not saved/mutated when the plan is
+    rejected (`save` is null in the route report).
+  - Joint mode summaries now include real `unrouted_nets` and `unrouted_details` parsed from
+    the best routed candidate plan (`final.unrouted_details` in the joint report) instead of
+    an empty `unrouted_nets`, so joint results also show per-net reasons, localized hints and
+    the **Retry unrouted (rescue)** action in the Web result dialog.
+  - Web `routeSummaryFrom` falls back to `route.error`, so structured failures show the
+    incomplete-route message plus reasons/hints/retry button in the result modal.
+  - Version lockstep 0.1.95 (sEDA, sEDA-Routing, opencode-bridge); docs updated.
+- **Files Changed:** `crates/seda-cli/src/incremental.rs`, `crates/seda-cli/src/joint.rs`,
+  `crates/seda-cli/src/lib.rs`, `crates/seda-cli/assets/editor.html`, `Cargo.toml`,
+  `Cargo.lock`, `sEDA-Routing/Cargo.toml`, `sEDA-Routing/Cargo.lock`,
+  `opencode-bridge/{Cargo.toml,Cargo.lock,README.md,src/main.rs}`, `scripts/seda.iss`,
+  `README.md`, `docs/REFERENCE.md`, `log.md`.
+- **Reason:** continue improving routing diagnostics; incomplete incremental failures and
+  joint results previously lost per-net reasons/hints (incremental returned a plain error;
+  joint summary hard-coded empty unrouted nets).
+- **Validation:**
+  - `cargo test --workspace -j 2`: 181 tests pass (32 suites), including new
+    `incremental::tests::incomplete_incremental_report_keeps_copper_and_exposes_diagnostics`.
+  - `python scripts/check_i18n.py`: OK (752 keys, 33 rules, static uncovered 0, node --check ok).
+  - In-app browser on P3 1.0.4 copy: synthetic structured incremental failure renders error
+    text, per-net reason, localized hint, failed heading and Retry button; synthetic joint
+    summary with unrouted_details maps nets/details and renders hint/retry.
+  - CLI E2E blinky `seda route --joint --place-candidates 1 --refine 0 --grid 0.25 --passes 8
+    --attempts 1`: ok=true, summary includes unrouted_count/unrouted_nets/unrouted_details
+    (0/[], []), final includes unrouted_details; 13 tracks / 1 via.
+  - Release 0.1.95 built: `dist/seda-0.1.95-win64.zip` 10,541,779 bytes sha256
+    `bbfc4209ba324a1e6db60b475ce1b06f360f6eba0a30b4a1dc8f6cfc049573fa`;
+    `dist/seda-0.1.95-setup.exe` 9,022,642 bytes sha256
+    `0eb1c1f1585b4d489894005359a35cffec92d6c156dda368df076ce39731ec8e`;
+    `seda.exe` sha256 `30461319c865c3ebf29eb684b69940134ccf9201e507d417b324156c48814934`;
+    `seda-gui.exe` sha256 `37e7674e4f6870ccb3a8cc37d4484e2f37ebe7615a6639aceffb9196656f1400`;
+    `seda-routing.exe` (sEDA-Routing 0.1.95) sha256
+    `b18a2faca62d58a89403c4debd60769c7c2cc51a80b95c4940178670159add7d`;
+    `opencode-bridge.exe` sha256 `f82f72b9c0b96baee38504a6ae8c18fbf77d83aade7476e78c7b199665806026`.
+  - P3 1.0.4 native/PCB/schematic untouched (hashes verified unchanged earlier this build
+    cycle; no edits to P3 files).
+  - GitHub push intentionally skipped per user instruction; local commit only.

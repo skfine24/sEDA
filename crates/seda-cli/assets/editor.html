@@ -2086,7 +2086,7 @@ function routeSummaryFrom(res, elapsedMs) {
     unroutedNets: Array.isArray(sm.unrouted_nets) ? sm.unrouted_nets : [],
     unroutedDetails: Array.isArray(sm.unrouted_details) ? sm.unrouted_details : [],
     drcOk, drcErrors, elapsedMs: elapsedMs || null,
-    error: (res && res.error) ? res.error : ((r.routing_stderr || r.spcb_stderr || null))
+    error: (res && res.error) ? res.error : ((r && (r.error || r.routing_stderr || r.spcb_stderr)) || null)
   };
 }
 function routeSummaryText(sm) {

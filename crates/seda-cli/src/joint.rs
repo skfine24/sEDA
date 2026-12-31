@@ -19,7 +19,8 @@ use seda_kicad::{write_kicad_pcb, write_kicad_pro};
 use seda_library::Library;
 
 use crate::incremental::{
-    read_plan_metrics, routed_footprint_nets, routing_score, track_length, PlanMetrics,
+    read_plan_metrics, read_plan_unrouted_details, routed_footprint_nets, routing_score,
+    track_length, PlanMetrics,
 };
 use crate::project::{save_project, ProjectCtx};
 use crate::route_req::build_routing_requirements;
@@ -538,6 +539,14 @@ pub fn run_joint(
         length_mm: track_length(&ctx.project),
     };
     let ok = current_unrouted == 0 && drc.ok;
+    // Unrouted diagnostics come from the best routed candidate plan; accepted refinement
+    // moves only re-route already routed nets (the unrouted count carries over unchanged).
+    let unrouted_details: Vec<Value> = best_summary
+        .get("route_plan")
+        .and_then(|p| p.as_str())
+        .map(std::path::PathBuf::from)
+        .and_then(|p| read_plan_unrouted_details(&p).ok())
+        .unwrap_or_default();
     let report = json!({
         "ok": ok,
         "mode": "joint",
@@ -559,6 +568,7 @@ pub fn run_joint(
         "final": {
             "metrics": final_metrics,
             "score": routing_score(&final_metrics),
+            "unrouted_details": unrouted_details,
         },
         "drc": {
             "ok": drc.ok,

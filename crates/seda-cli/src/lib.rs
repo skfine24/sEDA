@@ -3104,13 +3104,23 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
             .and_then(|p| p.get("best_candidate"))
             .cloned()
             .unwrap_or(Value::Null);
+        let final_details: Vec<Value> = report
+            .get("final")
+            .and_then(|f| f.get("unrouted_details"))
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default();
+        let final_unrouted: Vec<String> = final_details
+            .iter()
+            .filter_map(|d| d.get("net").and_then(|n| n.as_str()).map(|s| s.to_string()))
+            .collect();
         let joint_summary = json!({
             "mode": "joint",
             "tracks": final_metrics.get("tracks").cloned().unwrap_or(json!(0)),
             "vias": final_metrics.get("vias").cloned().unwrap_or(json!(0)),
             "length_mm": final_metrics.get("length_mm").cloned().unwrap_or(json!(0.0)),
             "unrouted_count": final_metrics.get("unrouted").cloned().unwrap_or(json!(0)),
-            "unrouted_nets": [],
+            "unrouted_nets": final_unrouted,
+            "unrouted_details": final_details,
             "best": best_candidate,
         });
         if let Some(o) = report.as_object_mut() {
@@ -3165,7 +3175,12 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         let mut report =
             incremental::run_incremental_route(&mut ctx.project, &library, &cfg, &nets)?;
         let inc_ok = report.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
-        let save = save_project(&mut ctx)?;
+        // Incomplete incremental plans are rejected before import; keep the project untouched.
+        let save = if inc_ok {
+            Some(save_project(&mut ctx)?)
+        } else {
+            None
+        };
         let drc = run_drc(&ctx.project, &library);
         let mut ok = inc_ok && drc.ok;
         let mut kicad_drc = Value::Null;
@@ -3186,17 +3201,34 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
                 kicad_drc = json!({"skipped": "kicad-cli not found"});
             }
         }
-        let inc_unrouted = report
+        let inc_details: Vec<Value> = report
+            .get("unrouted_details")
+            .and_then(|v| v.as_array().cloned())
+            .filter(|v| !v.is_empty())
+            .or_else(|| {
+                report
+                    .get("plan")
+                    .and_then(|p| p.as_str())
+                    .map(PathBuf::from)
+                    .and_then(|p| incremental::read_plan_unrouted_details(&p).ok())
+            })
+            .unwrap_or_default();
+        let inc_unrouted: Vec<String> = report
             .get("imported")
             .and_then(|i| i.get("unrouted"))
-            .cloned()
-            .unwrap_or(json!([]));
-        let inc_details: Vec<Value> = report
-            .get("plan")
-            .and_then(|p| p.as_str())
-            .map(PathBuf::from)
-            .and_then(|p| incremental::read_plan_unrouted_details(&p).ok())
-            .unwrap_or_default();
+            .and_then(|v| v.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                    .collect::<Vec<_>>()
+            })
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| {
+                inc_details
+                    .iter()
+                    .filter_map(|d| d.get("net").and_then(|n| n.as_str()).map(|s| s.to_string()))
+                    .collect()
+            });
         let inc_summary = json!({
             "mode": "incremental",
             "tracks": report.get("tracks").cloned().unwrap_or(json!(0)),

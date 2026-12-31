@@ -205,28 +205,17 @@ pub fn run_incremental_route(
     let metrics = read_plan_metrics(&plan_path)?;
     if metrics.unrouted > 0 {
         // Never replace existing copper with an incomplete incremental route.
-        let names: Vec<String> = {
-            let text = seda_core::read_text_bom(&plan_path)?;
-            let plan: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-            plan.get("unrouted")
-                .and_then(|v| v.as_array())
-                .map(|arr| {
-                    arr.iter()
-                        .map(|u| {
-                            u.get("net")
-                                .and_then(|n| n.as_str())
-                                .map(|s| s.to_string())
-                                .unwrap_or_else(|| u.to_string())
-                        })
-                        .collect()
-                })
-                .unwrap_or_default()
-        };
-        return Err(format!(
-            "incremental routing incomplete ({} unrouted net(s): {}); existing copper kept",
-            metrics.unrouted,
-            if names.is_empty() { nets.join(",") } else { names.join(",") }
-        ));
+        return incomplete_incremental_report(
+            &plan_path,
+            nets,
+            &args,
+            exit_code,
+            &stderr,
+            stdout_summary,
+            metrics,
+            &req_summary,
+            &warnings,
+        );
     }
     let import = import_routing_incremental(project, &plan_path, nets)?;
     warnings.extend(import.warnings.clone());
@@ -243,6 +232,51 @@ pub fn run_incremental_route(
         "vias": metrics.vias,
         "length_mm": metrics.length_mm,
         "unrouted": metrics.unrouted,
+        "requirements_summary": req_summary,
+        "warnings": warnings,
+    }))
+}
+
+/// Build the incomplete incremental routing report without modifying the project:
+/// the plan stays on disk for diagnostics and existing copper is untouched.
+#[allow(clippy::too_many_arguments)]
+fn incomplete_incremental_report(
+    plan_path: &Path,
+    nets: &[String],
+    args: &[String],
+    exit_code: i32,
+    stderr: &str,
+    stdout_summary: Option<Value>,
+    metrics: PlanMetrics,
+    req_summary: &Value,
+    warnings: &[String],
+) -> Result<Value, String> {
+    let details = read_plan_unrouted_details(plan_path)?;
+    let names: Vec<String> = details
+        .iter()
+        .filter_map(|d| d.get("net").and_then(|n| n.as_str()).map(|s| s.to_string()))
+        .collect();
+    let display = if names.is_empty() { nets.join(",") } else { names.join(",") };
+    let message = format!(
+        "incremental routing incomplete ({} unrouted net(s): {display}); existing copper kept",
+        metrics.unrouted
+    );
+    Ok(json!({
+        "ok": false,
+        "incomplete": true,
+        "existing_copper_kept": true,
+        "error": message,
+        "nets": nets,
+        "routing_args": args,
+        "routing_exit_code": exit_code,
+        "routing_stderr": if stderr.is_empty() { Value::Null } else { json!(stderr) },
+        "routing_summary": stdout_summary,
+        "plan": plan_path,
+        "tracks": metrics.tracks,
+        "vias": metrics.vias,
+        "length_mm": metrics.length_mm,
+        "unrouted": metrics.unrouted,
+        "unrouted_details": details,
         "requirements_summary": req_summary,
         "warnings": warnings,
     }))
@@ -456,6 +490,40 @@ mod tests {
         assert!(details[0]["hint"].as_str().unwrap().contains("passes/attempts"));
         assert_eq!(details[1]["kind"], "pad_access");
         assert!(details[1]["hint"].as_str().unwrap().contains("fine retry"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn incomplete_incremental_report_keeps_copper_and_exposes_diagnostics() {
+        let dir = std::env::temp_dir().join(format!("seda-inc-report-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let plan = dir.join("inc.route.json");
+        std::fs::write(
+            &plan,
+            r#"{"tracks":[{"net":"NRF_IRQ","layer":0,"width":0.2,"points":[{"x":0,"y":0},{"x":1,"y":0}]}],"vias":[],"unrouted":[{"net":"NRF_IRQ","reason":"congestion cleanup: no path to pad U1.22"}]}"#,
+        )
+        .unwrap();
+        let report = incomplete_incremental_report(
+            &plan,
+            &["NRF_IRQ".to_string()],
+            &["optimize".to_string(), "--include-nets".to_string()],
+            0,
+            "",
+            None,
+            PlanMetrics { tracks: 1, vias: 0, unrouted: 1, length_mm: 1.0 },
+            &json!({"ok": true}),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(report["ok"], false);
+        assert_eq!(report["incomplete"], true);
+        assert_eq!(report["existing_copper_kept"], true);
+        assert!(report["error"].as_str().unwrap().contains("NRF_IRQ"));
+        assert!(report["error"].as_str().unwrap().contains("existing copper kept"));
+        assert_eq!(report["unrouted_details"][0]["net"], "NRF_IRQ");
+        assert_eq!(report["unrouted_details"][0]["kind"], "congestion");
+        assert_eq!(report["routing_args"][0], "optimize");
+        assert_eq!(report["tracks"], 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
