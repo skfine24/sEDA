@@ -1191,6 +1191,10 @@ pub struct DesignRules {
     /// outer side (mm). 0 disables the check (silkscreen-to-pad DRC).
     #[serde(default)]
     pub silk_pad_clearance_mm: f64,
+    /// Accept via drill holes inside SMD pads for filled/capped via processes: the native
+    /// `via_in_pad` DRC check passes and sEDA-Routing receives `--allow-via-in-pad`.
+    #[serde(default)]
+    pub allow_via_in_pad: bool,
 }
 
 fn default_min_text_height() -> f64 {
@@ -1216,6 +1220,7 @@ impl Default for DesignRules {
             solder_mask_web_mm: 0.0,
             via_smd_clearance_mm: 0.0,
             silk_pad_clearance_mm: 0.0,
+            allow_via_in_pad: false,
         }
     }
 }

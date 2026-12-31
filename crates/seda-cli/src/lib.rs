@@ -470,6 +470,9 @@ enum BoardCmd {
         /// Minimum clearance between silkscreen text ink and exposed pad copper (mm; 0 disables).
         #[arg(long)]
         silk_pad_clearance: Option<f64>,
+        /// Accept via drill holes inside SMD pads for filled/capped via processes (true/false).
+        #[arg(long, value_name = "BOOL", num_args = 0..=1, default_missing_value = "true")]
+        allow_via_in_pad: Option<bool>,
     },
     /// Update a board footprint's value/MPN (value is mirrored to the schematic symbol).
     Set {
@@ -2471,6 +2474,7 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             solder_mask_web,
             via_smd_clearance,
             silk_pad_clearance,
+            allow_via_in_pad,
         } => {
             let mut rules = ctx.project.design_rules.clone();
             let mut changed = false;
@@ -2489,6 +2493,12 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             changed |= set_rule_value("--solder-mask-web", solder_mask_web, &mut rules.solder_mask_web_mm)?;
             changed |= set_rule_value("--via-smd-clearance", via_smd_clearance, &mut rules.via_smd_clearance_mm)?;
             changed |= set_rule_value("--silk-pad-clearance", silk_pad_clearance, &mut rules.silk_pad_clearance_mm)?;
+            if let Some(v) = allow_via_in_pad {
+                if rules.allow_via_in_pad != v {
+                    rules.allow_via_in_pad = v;
+                    changed = true;
+                }
+            }
             if !changed {
                 print_json(&json!({"ok": true, "design_rules": rules}))?;
                 return Ok(0);
@@ -2973,6 +2983,7 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
     let library = load_library(&ctx)?;
     let routing_bin = find_routing_bin(args.routing_bin.as_deref())
         .ok_or_else(|| "seda-routing executable not found (set SEDA_ROUTING_BIN, --routing-bin, or build sEDA-Routing)".to_string())?;
+    let allow_via_in_pad = ctx.project.design_rules.allow_via_in_pad;
     let (skills, skill_warnings) = load_enabled_skills(&ctx.dir, &ctx.project)?;
     let merged = merged_pcb(&skills);
 
@@ -3094,6 +3105,7 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
             no_avoid_plane_voids: eff.no_avoid_plane_voids,
             skip_zone_nets: eff.skip_zone_nets,
             objective: eff.objective.clone(),
+            allow_via_in_pad,
         };
         let (mut report, joint_ok) = joint::run_joint(&mut ctx, &library, &cfg)?;
         let mut ok = joint_ok;
@@ -3192,6 +3204,7 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
             soft_pad_escape: eff.soft_pad_escape,
             no_stitch_vias: eff.no_stitch_vias,
             no_avoid_plane_voids: eff.no_avoid_plane_voids,
+            allow_via_in_pad,
         };
         let mut report =
             incremental::run_incremental_route(&mut ctx.project, &library, &cfg, &nets)?;
@@ -3308,6 +3321,9 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         for (net, weight) in &net_weights {
             pargs.extend(["--net-weight".into(), format!("{net}={weight}")]);
         }
+        if allow_via_in_pad {
+            pargs.push("--allow-via-in-pad".into());
+        }
         progress::emit("place", "Placement step");
         let mut pcmd = Command::new(&routing_bin);
         pcmd.args(&pargs);
@@ -3398,6 +3414,9 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
     }
     if !merged.plane_layers.is_empty() {
         routing_args.extend(["--plane-layers".into(), merged.plane_layers.join(",")]);
+    }
+    if allow_via_in_pad {
+        routing_args.push("--allow-via-in-pad".into());
     }
     routing_args.extend(["--requirements".into(), req_path.to_string_lossy().to_string()]);
     // `seda-routing optimize` is routing-only and does not take placement net weights.

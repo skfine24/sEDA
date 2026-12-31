@@ -37,6 +37,7 @@ pub struct IncrementalConfig {
     pub objective: Option<String>,
     pub rescue: bool,
     pub skip_zone_nets: bool,
+    pub allow_via_in_pad: bool,
 }
 
 /// All non-empty net names on a footprint's pads (schematic netlist + imported pad nets).
@@ -188,6 +189,9 @@ pub fn run_incremental_route(
     }
     if cfg.no_avoid_plane_voids {
         args.push("--no-avoid-plane-voids".into());
+    }
+    if cfg.allow_via_in_pad {
+        args.push("--allow-via-in-pad".into());
     }
     progress::emit("incremental", "Incremental rerouting");
     let mut cmd = Command::new(&cfg.routing_bin);

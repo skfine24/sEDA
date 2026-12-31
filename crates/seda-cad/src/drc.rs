@@ -959,19 +959,27 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
                 }
             }
         }
-        let ok = items_vip.is_empty();
+        let allow = project.design_rules.allow_via_in_pad;
+        let ok = allow || items_vip.is_empty();
         checks.push(DrcCheck {
             name: "via_in_pad".into(),
             ok,
             detail: if ok {
-                format!("{} via(s) clear of SMD pad copper", board.vias.len())
+                if allow && !items_vip.is_empty() {
+                    format!(
+                        "{} via hole(s) in SMD pads allowed (filled/capped via process)",
+                        items_vip.len()
+                    )
+                } else {
+                    format!("{} via(s) clear of SMD pad copper", board.vias.len())
+                }
             } else {
                 format!(
                     "{} via hole(s) overlap SMD pad copper (solder wicking risk)",
                     items_vip.len()
                 )
             },
-            items: items_vip,
+            items: if allow { Vec::new() } else { items_vip },
         });
     }
 
@@ -2685,6 +2693,59 @@ mod tests {
         assert_eq!(regions[2], regions[4]);
         assert_ne!(regions[0], regions[2], "same-row runs separated by a blocked gap stay separate");
         assert_ne!(regions[0], regions[5], "a far row does not connect");
+    }
+
+    #[test]
+    fn via_in_pad_rule_accepts_filled_capped_via_process() {
+        let lib = Library::builtin();
+        let mut project = Project::new("vip");
+        crate::set_outline_rect(&mut project, 0.0, 0.0, 40.0, 30.0).unwrap();
+        crate::add_board_footprint(
+            &mut project,
+            &lib,
+            "R_0603",
+            Some("R1"),
+            10.0,
+            10.0,
+            0.0,
+            None,
+            false,
+        )
+        .unwrap();
+        let pads = collect_pads(&project, &lib);
+        let pad = pads.iter().find(|p| p.smd && p.layers.contains(&0)).unwrap();
+        crate::add_via(
+            &mut project,
+            "VCC",
+            pad.center.x,
+            pad.center.y,
+            Some(0.8),
+            Some(0.4),
+        )
+        .unwrap();
+        let report = run_drc(&project, &lib);
+        let check = report
+            .checks
+            .iter()
+            .find(|c| c.name == "via_in_pad")
+            .unwrap();
+        assert!(!check.ok, "{check:?}");
+        assert!(!check.items.is_empty());
+
+        project.design_rules.allow_via_in_pad = true;
+        let report = run_drc(&project, &lib);
+        let check = report
+            .checks
+            .iter()
+            .find(|c| c.name == "via_in_pad")
+            .unwrap();
+        assert!(check.ok, "{check:?}");
+        assert!(check.items.is_empty());
+        assert!(
+            check.detail.contains("allowed (filled/capped via process)"),
+            "{}",
+            check.detail
+        );
     }
 
     #[test]

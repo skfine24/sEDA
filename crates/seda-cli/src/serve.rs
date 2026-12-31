@@ -156,6 +156,7 @@ fn incremental_config_for(ctx: &ProjectCtx, req: &Value) -> Option<crate::increm
         soft_pad_escape: req_bool_or(req, "soft_pad_escape", r.soft_pad_escape),
         no_stitch_vias: req_bool_or(req, "no_stitch_vias", r.no_stitch_vias),
         no_avoid_plane_voids: req_bool_or(req, "no_avoid_plane_voids", r.no_avoid_plane_voids),
+        allow_via_in_pad: ctx.project.design_rules.allow_via_in_pad,
     })
 }
 
@@ -1177,6 +1178,18 @@ fn handle_command(project_dir: &Path, req: &Value) -> Value {
                     if let Some(v) = rule_value(req, key)? {
                         *slot = v;
                         changed = true;
+                    }
+                }
+                if let Some(v) = req.get("allow_via_in_pad") {
+                    match v {
+                        Value::Null => {}
+                        Value::Bool(b) => {
+                            if rules.allow_via_in_pad != *b {
+                                rules.allow_via_in_pad = *b;
+                                changed = true;
+                            }
+                        }
+                        _ => return Err("allow_via_in_pad must be a boolean".into()),
                     }
                 }
                 if changed {

@@ -854,6 +854,8 @@ ROWS = [
     # ---------------- track current DRC ----------------
     ("Max current (A)", "최대 전류 (A)", "Corriente máxima (A)"),
     ("track_current_capacity", "트랙 전류 용량", "Capacidad de corriente de pista"),
+    # ---------------- filled/capped via-in-pad rule ----------------
+    ("Allow filled via-in-pad", "충전 비아-인-패드 허용", "Permitir vía en pad rellena"),
 ]
 
 RULES = [

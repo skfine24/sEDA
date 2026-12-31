@@ -325,7 +325,7 @@ fn tools() -> Value {
         },
         {
             "name": "seda_board_rules",
-            "description": "Show or update native DRC design rules (min track width, min clearance, via diameter/drill, hole clearance, copper-to-edge clearance, min annular ring, hole-to-board-edge, solder_mask_web, via_smd_clearance, silk_pad_clearance). Omit all rule values to read the current rules; provided values must be finite and >= 0 and are saved.",
+            "description": "Show or update native DRC design rules (min track width, min clearance, via diameter/drill, hole clearance, copper-to-edge clearance, min annular ring, hole-to-board-edge, solder_mask_web, via_smd_clearance, silk_pad_clearance, allow_via_in_pad). Omit all rule values to read the current rules; provided values must be finite and >= 0 and are saved.",
             "inputSchema": schema(json!({
                 "project": project,
                 "min_track_width": {"type": "number"},
@@ -338,7 +338,8 @@ fn tools() -> Value {
                 "hole_to_board_edge": {"type": "number"},
                 "solder_mask_web": {"type": "number"},
                 "via_smd_clearance": {"type": "number"},
-                "silk_pad_clearance": {"type": "number"}
+                "silk_pad_clearance": {"type": "number"},
+                "allow_via_in_pad": {"type": "boolean", "description": "Accept via-in-pad drill holes (filled/capped via process)"}
             }), &[])
         },
         {
@@ -1211,6 +1212,12 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                         return Err(format!("{key} must be a finite non-negative number"));
                     }
                     *slot = v;
+                    changed = true;
+                }
+            }
+            if let Some(v) = bool_arg(args, "allow_via_in_pad") {
+                if rules.allow_via_in_pad != v {
+                    rules.allow_via_in_pad = v;
                     changed = true;
                 }
             }

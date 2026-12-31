@@ -4433,3 +4433,56 @@
     `opencode-bridge.exe` sha256 `0679e9c1e1f33d077d9b125d38fd5eac61d39dc63638c21411f55e7c39c08838`.
   - P3 1.0.4 native/PCB/schematic files untouched.
   - GitHub push intentionally skipped per user instruction; local commit only.
+
+## 2026-12-31 - Build 102 / v0.1.102 - Filled/capped via-in-pad process rule and route forwarding
+
+- **Summary:**
+  - New `design_rules.allow_via_in_pad: bool` (serde default false, existing projects
+    unchanged). When true, the native `via_in_pad` DRC check passes with
+    `N via hole(s) in SMD pads allowed (filled/capped via process)` and suppresses its items;
+    boards without the rule keep the strict solder-wicking check unchanged.
+  - `seda route` forwards `--allow-via-in-pad` to the sEDA-Routing engine for plan/optimize
+    (including optimize+place placement step), joint candidate placement/routing/refinement
+    and incremental routing, so the engine may intentionally place vias in SMD pads for
+    filled/capped processes. Web incremental config also uses the project rule.
+  - Exposed via `board rules --allow-via-in-pad [BOOL]` (no value = true, explicit
+    true/false accepted), `update_rules` HTTP/action (`allow_via_in_pad` boolean), MCP
+    `seda_board_rules` (`allow_via_in_pad`), AI `seda_propose_edit` `update_rules` schema,
+    and Web Rules checkbox `Allow filled via-in-pad`; 1 new ko/en/es label (772 keys,
+    33 rules).
+- **Files Changed:** `crates/seda-core/src/model.rs`, `crates/seda-cad/src/drc.rs`,
+  `crates/seda-cli/src/lib.rs`, `crates/seda-cli/src/joint.rs`,
+  `crates/seda-cli/src/incremental.rs`, `crates/seda-cli/src/serve.rs`,
+  `crates/seda-cli/src/actions.rs`, `crates/seda-cli/src/mcp.rs`,
+  `crates/seda-cli/src/ai.rs`, `crates/seda-cli/assets/editor.html`,
+  `crates/seda-cli/assets/i18n.json`, `scripts/i18n_table.py`, `Cargo.toml`, `Cargo.lock`,
+  `sEDA-Routing/{Cargo.toml,Cargo.lock}`, `opencode-bridge/{Cargo.toml,Cargo.lock,README.md,
+  src/main.rs}`, `scripts/seda.iss`, `README.md`, `docs/REFERENCE.md`, `log.md`.
+- **Reason:** user asked for continued feature improvements in PCB design quality; P3 and
+  dense boards with intentionally filled/capped via-in-pad processes previously had to rely
+  only on DRC waivers and the router always avoided via-in-pad.
+- **Validation:**
+  - `cargo test --workspace -j 2`: 188 tests pass (32 suites), including new
+    `drc::tests::via_in_pad_rule_accepts_filled_capped_via_process` (via on SMD pad fails
+    by default; rule true passes with allowed detail and empty items) and extended
+    `actions` test asserting `update_rules allow_via_in_pad` boolean update.
+  - `python scripts/check_i18n.py`: OK (772 keys, 33 rules, static uncovered 0, node --check ok).
+  - CLI E2E debug (blinky copy): `board rules` shows false; `--allow-via-in-pad` sets true;
+    `--allow-via-in-pad false` clears; adding a via at pad U1.1 center made `via_in_pad` fail
+    by default; with rule true `board check` passed with `1 via hole(s) in SMD pads allowed
+    (filled/capped via process)` and empty items; `route --optimize` returned ok=true with
+    `--allow-via-in-pad` present in `routing_args`.
+  - Packaged release E2E: `dist/seda-0.1.102-win64/seda.exe board rules --allow-via-in-pad`
+    saved true; `board check` exit 0, 27 checks, `via_in_pad` clear (no via-in-pad on clean
+    blinky).
+  - Release 0.1.102 built: `dist/seda-0.1.102-win64.zip` 10,657,234 bytes sha256
+    `6ee841a7066151161bd4df18efd705e233072cee3666d95a89fd357425caf880`;
+    `dist/seda-0.1.102-setup.exe` 9,098,372 bytes sha256
+    `0feefed61386c4c788b4447c8d928cf9ff53b64af3569b991c118154edbb14a5`;
+    `seda.exe` sha256 `8400195f13689522452e43b00dac333e6a98839504786511790b423503f05d7d`;
+    `seda-gui.exe` sha256 `031caae183800718ac06a97ce9f8bfaef5f4ea621a921532d43d084534766fc7`;
+    `seda-routing.exe` (sEDA-Routing 0.1.102) sha256
+    `8da28621784b956b44adad42aca90f5f50e4a5d01b36c1c88bd4e8ef2c43f9b0`;
+    `opencode-bridge.exe` sha256 `a749898e391e4ac440dc229d843d5a6359d03e27fbef259197dbe71048af2260`.
+  - P3 1.0.4 native/PCB/schematic files untouched.
+  - GitHub push intentionally skipped per user instruction; local commit only.

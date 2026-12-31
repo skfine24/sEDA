@@ -55,6 +55,7 @@ pub struct JointConfig {
     pub no_avoid_plane_voids: bool,
     pub skip_zone_nets: bool,
     pub objective: String,
+    pub allow_via_in_pad: bool,
 }
 
 fn round3(v: f64) -> f64 {
@@ -171,6 +172,9 @@ pub fn run_joint(
         if !cfg.plane_layers.is_empty() {
             pargs.extend(["--plane-layers".into(), cfg.plane_layers.join(",")]);
         }
+        if cfg.allow_via_in_pad {
+            pargs.push("--allow-via-in-pad".into());
+        }
         progress::emit_counts("place", "Placement candidate", idx + 1, candidates);
         let (pexit, perr, psum) = run_routing_bin(&cfg.routing_bin, &pargs)?;
         if !place_plan.is_file() {
@@ -247,6 +251,9 @@ pub fn run_joint(
         }
         if cfg.no_avoid_plane_voids {
             rargs.push("--no-avoid-plane-voids".into());
+        }
+        if cfg.allow_via_in_pad {
+            rargs.push("--allow-via-in-pad".into());
         }
         progress::emit_counts("route", "Routing candidate", idx + 1, candidates);
         let (rexit, rerr, rsum) = run_routing_bin(&cfg.routing_bin, &rargs)?;
@@ -463,6 +470,9 @@ pub fn run_joint(
                 }
                 if cfg.no_avoid_plane_voids {
                     args.push("--no-avoid-plane-voids".into());
+                }
+                if cfg.allow_via_in_pad {
+                    args.push("--allow-via-in-pad".into());
                 }
                 progress::emit_counts(
                     "refine",

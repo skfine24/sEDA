@@ -398,6 +398,12 @@ pub fn apply_edit_action(
                     changed = true;
                 }
             }
+            if let Some(v) = opt_bool(action, "allow_via_in_pad")? {
+                if rules.allow_via_in_pad != v {
+                    rules.allow_via_in_pad = v;
+                    changed = true;
+                }
+            }
             if !changed {
                 return Err("update_rules action needs at least one rule field".into());
             }
@@ -790,6 +796,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(res["design_rules"]["silk_pad_clearance_mm"], 0.15, "{res}");
+        let res = apply_edit_action(
+            &mut project,
+            &lib,
+            &json!({"type": "update_rules", "allow_via_in_pad": true}),
+        )
+        .unwrap();
+        assert_eq!(res["design_rules"]["allow_via_in_pad"], true, "{res}");
         let err = apply_edit_action(&mut project, &lib, &json!({"type": "update_routing"})).unwrap_err();
         assert!(err.contains("at least one routing field"), "{err}");
         let err = apply_edit_action(&mut project, &lib, &json!({"type": "update_routing", "grid_mm": 0})).unwrap_err();
