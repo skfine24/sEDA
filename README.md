@@ -3,7 +3,7 @@
   <h1>sEDA</h1>
   <p><strong>AI-first electronic design automation — schematic, BOM, PCB, routing, firmware logic and manufacturing outputs in one self-contained Rust toolkit.</strong></p>
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-0.1.105-4c9aff">
+    <img alt="Version" src="https://img.shields.io/badge/version-0.1.106-4c9aff">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-3fb950">
     <img alt="Rust" src="https://img.shields.io/badge/Rust-2021-black?logo=rust">
     <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0078d4">
@@ -186,7 +186,10 @@ routing/invalid firmware), `1` usage or runtime error.
 - **Realistic 3D preview**: `seda board image --view 3d [--engine native|kicad|auto] [--yaw deg --pitch deg]`
   (native camera angles; `/api/render3d?yaw=&pitch=` in degrees; auto uses native when angles are given) loads
   footprint STEP/STL/OBJ models (`${KICAD*_3DMODEL_DIR}` / `${KIPRJMOD}` / project
-  `libs/3dmodels` resolved) with full model offset/rotation/scale transforms, smooth shading,
+  `libs/3dmodels` resolved, then the embedded built-in STEP model store in
+  `library/builtin/3dmodels` keyed by file name; built-in catalog footprints carry their model
+  path so new placements reuse it without downloading, and `builtin:3dmodels/<file>` forces the
+  embedded model) with full model offset/rotation/scale transforms, smooth shading,
   component colours, top and bottom copper/silkscreen, floor shadow and bottom-side parts;
   footprints without a model get oriented procedural fallback bodies (USB-C shell/slot,
   pin headers, ICs with leads, fuses, switches) derived from pads/package/refdes in both the

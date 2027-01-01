@@ -251,7 +251,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c307331.step"
         }
       ],
       "default_footprint": "C_0402_1005Metric",
@@ -656,7 +657,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c23742.step"
         }
       ],
       "default_footprint": "C_1210_3225Metric",
@@ -791,7 +793,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c1554.step"
         }
       ],
       "default_footprint": "C_0402_1005Metric",
@@ -1196,7 +1199,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c1531.step"
         }
       ],
       "default_footprint": "C_0402_1005Metric",
@@ -1331,7 +1335,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c318595.step"
         }
       ],
       "default_footprint": "C_0402_1005Metric",
@@ -1466,7 +1471,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c1552.step"
         }
       ],
       "default_footprint": "C_0402_1005Metric",
@@ -1601,7 +1607,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c1550.step"
         }
       ],
       "default_footprint": "C_0402_1005Metric",
@@ -1736,7 +1743,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c7065828.step"
         }
       ],
       "default_footprint": "C_0402_1005Metric",
@@ -1871,7 +1879,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c1523.step"
         }
       ],
       "default_footprint": "C_0402_1005Metric",
@@ -2006,7 +2015,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c15195.step"
         }
       ],
       "default_footprint": "C_0402_1005Metric",
@@ -2141,7 +2151,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c552879.step"
         }
       ],
       "default_footprint": "Nexperia_CFP3_SOD-123W",
@@ -2277,7 +2288,8 @@
               0.0
             ],
             "color": "#d9c27a"
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c48467.step"
         }
       ],
       "default_footprint": "Fuse_2410_6125Metric",
@@ -3224,7 +3236,8 @@
               1.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c131337.step"
         }
       ],
       "default_footprint": "JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical",
@@ -3810,7 +3823,8 @@
               3.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c131334.step"
         }
       ],
       "default_footprint": "JST_PH_B4B-PH-K_1x04_P2.00mm_Vertical",
@@ -3959,7 +3973,8 @@
               -0.475,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c88374.step"
         }
       ],
       "default_footprint": "U.FL_Hirose_U.FL-R-SMT-1_Vertical",
@@ -4117,7 +4132,8 @@
               2.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c131339.step"
         }
       ],
       "default_footprint": "JST_PH_B3B-PH-K_1x03_P2.00mm_Vertical",
@@ -4518,7 +4534,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c913699.step"
         }
       ],
       "default_footprint": "L_0402_1005Metric",
@@ -4653,7 +4670,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c98003.step"
         }
       ],
       "default_footprint": "L_0402_1005Metric",
@@ -4788,7 +4806,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c434826.step"
         }
       ],
       "default_footprint": "L_0402_1005Metric",
@@ -4923,7 +4942,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c77109.step"
         }
       ],
       "default_footprint": "L_0402_1005Metric",
@@ -5059,7 +5079,8 @@
               0.0
             ],
             "color": "#e8e8e8"
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c130724.step"
         }
       ],
       "default_footprint": "LED_0402_1005Metric",
@@ -5195,7 +5216,8 @@
               0.0
             ],
             "color": "#e8e8e8"
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c25503345.step"
         }
       ],
       "default_footprint": "LED_0402_1005Metric",
@@ -5354,7 +5376,8 @@
               0.0
             ],
             "color": "#23272d"
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c20917.step"
         }
       ],
       "default_footprint": "SOT-23",
@@ -5513,7 +5536,8 @@
               0.0
             ],
             "color": "#23272d"
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c5122041.step"
         }
       ],
       "default_footprint": "SOT-23",
@@ -5648,7 +5672,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c25905.step"
         }
       ],
       "default_footprint": "R_0402_1005Metric",
@@ -5783,7 +5808,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c25100.step"
         }
       ],
       "default_footprint": "R_0402_1005Metric",
@@ -6053,7 +6079,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c25741.step"
         }
       ],
       "default_footprint": "R_0402_1005Metric",
@@ -6188,7 +6215,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c132339.step"
         }
       ],
       "default_footprint": "R_0402_1005Metric",
@@ -6323,7 +6351,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c25744.step"
         }
       ],
       "default_footprint": "R_0402_1005Metric",
@@ -6458,7 +6487,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c26083.step"
         }
       ],
       "default_footprint": "R_0402_1005Metric",
@@ -6593,7 +6623,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c25768.step"
         }
       ],
       "default_footprint": "R_0402_1005Metric",
@@ -6728,7 +6759,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c25900.step"
         }
       ],
       "default_footprint": "R_0402_1005Metric",
@@ -6863,7 +6895,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c25076.step"
         }
       ],
       "default_footprint": "R_0402_1005Metric",
@@ -6998,7 +7031,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c25077.step"
         }
       ],
       "default_footprint": "R_0402_1005Metric",
@@ -7133,7 +7167,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c25091.step"
         }
       ],
       "default_footprint": "R_0402_1005Metric",
@@ -7268,7 +7303,8 @@
               0.0,
               0.0
             ]
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c25104.step"
         }
       ],
       "default_footprint": "R_0402_1005Metric",
@@ -7404,7 +7440,8 @@
               0.0
             ],
             "color": "#22252b"
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c231329.step"
         }
       ],
       "default_footprint": "SW_SPST_B3U-1000P",
@@ -9540,7 +9577,8 @@
               0.0
             ],
             "color": "#23272d"
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c2836813.step"
         }
       ],
       "default_footprint": "Bosch_LGA-14_3x2.5mm_P0.5mm",
@@ -9860,7 +9898,8 @@
               0.0
             ],
             "color": "#23272d"
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c22391138.step"
         }
       ],
       "default_footprint": "BMP581",
@@ -11390,7 +11429,8 @@
               0.0
             ],
             "color": "#c8c8c8"
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c2842282.step"
         }
       ],
       "default_footprint": "Crystal_SMD_3225-4Pin_3.2x2.5mm",
@@ -11572,7 +11612,8 @@
               0.0
             ],
             "color": "#c8c8c8"
-          }
+          },
+          "model": "libs/3dmodels/lcsc_c13738.step"
         }
       ],
       "default_footprint": "Crystal_SMD_3225-4Pin_3.2x2.5mm",

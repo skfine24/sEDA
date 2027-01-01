@@ -4775,3 +4775,50 @@
 - **Note:** `target/release/seda.exe` may remain locked by already-running MCP
   processes; use `dist/seda.exe` (0.1.105) for CLI work and restart the MCP client
   to pick up the new binary.
+
+## 2027-01-01 - v0.1.106: embedded built-in 3D STEP model store (stack35 models)
+
+- **Summary:** Embedded the 3D STEP models used by the stack35 P3-class drone
+  boards into the sEDA binary as a built-in gzip-compressed model store, with a
+  resolver fallback so existing model paths (`libs/3dmodels/<file>.step`) resolve
+  locally first and then from the embedded store. Built-in catalog footprints
+  now carry their model path so new placements get the model automatically
+  without downloading or copying files.
+- **Assets (`library/builtin/3dmodels/`):**
+  - `manifest.json`: 59 model file aliases -> 34 unique gzip blobs + SHA-256 and
+    raw/gzip sizes.
+  - `blobs/<id>.step.gz`: 34 gzip-compressed unique STEP contents, 54.27 MB raw
+    -> 9.58 MB compressed (deterministic gzip mtime=0).
+- **Files Changed:**
+  - `library/builtin/3dmodels/*` (new), `crates/seda-library/src/builtin_models.rs`
+    (new: `MODEL_MANIFEST` + `MODEL_BLOBS` via `include_bytes!`, `find/contains/stats`)
+  - `crates/seda-library/src/lib.rs` (module + test verifying built-in catalog model
+    references are embedded: 41 parts, >=59 aliases, 34 blobs)
+  - `crates/seda-export/src/image.rs`: `ModelSource { File, Builtin }`,
+    `resolve_model` (explicit `builtin:` prefix support, local override first,
+    built-in fallback by basename), `load_model_mesh` (gzip decompress + STEP parse),
+    render cache keyed by `ModelSource`, `model_inventory` resolved labels
+    (`builtin:3dmodels/<file>`), unit test resolving/parsing USB-C built-in STEP
+  - `crates/seda-export/src/step.rs`: use `resolve_model`/`load_model_mesh` with a
+    mesh cache shared across footprints
+  - `library/builtin/catalog_drone_esp32_2e.json`: model field added to the default
+    footprint of 41 used `DES_*` parts (`libs/3dmodels/lcsc_cXXXX.step`)
+  - `Cargo.toml`/`Cargo.lock`/`README.md` version 0.1.106 + README 3D preview docs
+- **Validation:**
+  - `cargo test --release -p seda-library` 2/2 unit + 3/3 integration passed
+    (incl. new `builtin_catalog_models_are_embedded`).
+  - `cargo test --release -p seda-export` 1/1 new `builtin_model_resolves_and_parses_without_project_files`
+    + 30/30 integration tests passed.
+  - stack35 original projects: model-check main ok=true resolved=78 board_only=5,
+    power ok=true resolved=60 board_only=4.
+  - Temp copies of both stack35 projects **without `libs/3dmodels`**:
+    model-check same counts (resolved 78/60, missing_file 0); native 3D renders
+    bit-identical to original (`main 9486D836...`, `power bottom 88815990...`);
+    `seda board step` main ok 5.8 s warnings=0, power ok 4.5 s warnings=0.
+  - Release build `dist/seda.exe`: `seda 0.1.106`, 23,639,040 bytes
+    (previous 14,000,640), sha256
+    `EA93A26A270F1B0D4DA135F5CC564A54C2C3149B66D706E31788E5704F577B75`.
+- **Note:** stack35 project-local `libs/3dmodels` folders are intentionally kept
+  for existing project compatibility / KiCad mirror 3D model paths; the embedded
+  store is used automatically when local files are absent (and via
+  `builtin:3dmodels/<file>` if explicit).

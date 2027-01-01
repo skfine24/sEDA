@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use seda_core::{read_text_bom, PartDef, Project};
 
 pub mod builtin;
+pub mod builtin_models;
 
 #[derive(Debug, Clone)]
 pub struct Library {
@@ -406,5 +407,32 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "builtin footprint issues: {:?}", bad);
+    }
+
+    #[test]
+    fn builtin_catalog_models_are_embedded() {
+        let lib = Library::builtin();
+        let mut referenced = 0usize;
+        for part in lib.list() {
+            for fp in &part.footprints {
+                if let Some(model) = fp.model.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
+                    referenced += 1;
+                    assert!(
+                        builtin_models::contains(model),
+                        "part {} footprint {} model '{}' is not embedded",
+                        part.id,
+                        fp.id,
+                        model
+                    );
+                }
+            }
+        }
+        assert!(
+            referenced >= 41,
+            "expected built-in catalog model references, got {referenced}"
+        );
+        let (files, blobs) = builtin_models::stats();
+        assert!(files >= 59, "expected at least 59 embedded model file aliases, got {files}");
+        assert_eq!(blobs, 34);
     }
 }

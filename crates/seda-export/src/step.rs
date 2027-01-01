@@ -23,8 +23,8 @@ use seda_library::Library;
 
 use crate::image::{
     component_model_color, fallback_body_box, fallback_body_def, footprint_reference_pose,
-    load_mesh_triangles, render_component_body, resolve_model_path, transform_model_point,
-    MeshSink, Vec3,
+    load_model_mesh, render_component_body, resolve_model, transform_model_point, MeshSink,
+    ModelSource, Vec3,
 };
 
 /// Result of a STEP export.
@@ -1090,6 +1090,7 @@ pub fn board_step_with_options(
     let mut surface_models = 0usize;
     let mut used_names: BTreeSet<String> = BTreeSet::new();
     used_names.insert("PCB".into());
+    let mut mesh_cache: BTreeMap<ModelSource, Option<Vec<[Vec3; 3]>>> = BTreeMap::new();
     if !opts.board_only {
         for fp in &project.board.footprints {
             if fp.board_only {
@@ -1099,9 +1100,12 @@ pub fn board_step_with_options(
             let mut fp_already_local = false;
             let mut used_external = false;
             if let Some(model) = &fp.model {
-                if let Some(path) = resolve_model_path(model, base_dir, library, &fp.part_id) {
-                    match load_mesh_triangles(&path) {
-                        Ok(tris) => {
+                if let Some(source) = resolve_model(model, base_dir, library, &fp.part_id) {
+                    let loaded = mesh_cache
+                        .entry(source.clone())
+                        .or_insert_with(|| load_model_mesh(&source).ok())
+                        .clone();
+                    if let Some(tris) = loaded {
                             used_external = true;
                             let color = component_model_color(fp, library);
                             let thickness = project.board.thickness_mm as f32;
@@ -1127,8 +1131,12 @@ pub fn board_step_with_options(
                                 });
                                 surface_models += 1;
                             }
-                        }
-                        Err(e) => warnings.push(format!("{}: {e}", fp.reference)),
+                    } else {
+                        warnings.push(format!(
+                            "{}: cannot load 3D model {}",
+                            fp.reference,
+                            source.label()
+                        ));
                     }
                 }
             }

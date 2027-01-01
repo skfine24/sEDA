@@ -1,0 +1,305 @@
+{
+  "schema": "seda-builtin-3dmodels/1",
+  "note": "Built-in STEP 3D models used by the stack35 P3-class drone boards; compressed with gzip (mtime=0).",
+  "blobs": [
+    {
+      "id": "05b22e1e8ef0",
+      "file": "blobs/05b22e1e8ef0.step.gz",
+      "sha256": "05b22e1e8ef01866ddfb2339a6768d839a7a4555372ad2b0435533b77ad01d04",
+      "raw_bytes": 1607202,
+      "gzip_bytes": 280805
+    },
+    {
+      "id": "0ca13e031cb1",
+      "file": "blobs/0ca13e031cb1.step.gz",
+      "sha256": "0ca13e031cb175d8dc5c0393959392c0e3213eb099cc9b61fe4118feffcebad8",
+      "raw_bytes": 1481973,
+      "gzip_bytes": 270507
+    },
+    {
+      "id": "134d58dd6889",
+      "file": "blobs/134d58dd6889.step.gz",
+      "sha256": "134d58dd68899b29f9e19def208de6690d06010e01c304866fbd4d81c8640aa6",
+      "raw_bytes": 1068243,
+      "gzip_bytes": 177970
+    },
+    {
+      "id": "168670971889",
+      "file": "blobs/168670971889.step.gz",
+      "sha256": "168670971889919c08f411e63057b21ef59df8f6426e624968ba81dcc518b34f",
+      "raw_bytes": 2133266,
+      "gzip_bytes": 356250
+    },
+    {
+      "id": "1bf02e00d03f",
+      "file": "blobs/1bf02e00d03f.step.gz",
+      "sha256": "1bf02e00d03fc9d30c44e2bf1d60d391960755739a8c44cfead843eca36936bc",
+      "raw_bytes": 1640149,
+      "gzip_bytes": 273022
+    },
+    {
+      "id": "1fb73ce82b7f",
+      "file": "blobs/1fb73ce82b7f.step.gz",
+      "sha256": "1fb73ce82b7fcd6e1a05a9684579186658c755baed4c56a47095bed7aed1abb3",
+      "raw_bytes": 1067558,
+      "gzip_bytes": 178851
+    },
+    {
+      "id": "251ae329853b",
+      "file": "blobs/251ae329853b.step.gz",
+      "sha256": "251ae329853b0f7f9bfb7f2518ffcedc1afb782a24a478770591c76d2418e2a8",
+      "raw_bytes": 1244267,
+      "gzip_bytes": 204740
+    },
+    {
+      "id": "2ceb8db3deae",
+      "file": "blobs/2ceb8db3deae.step.gz",
+      "sha256": "2ceb8db3deae7937b10e6a7563704882e99a2a2e44e36e3fb95c2e84645ef708",
+      "raw_bytes": 1332589,
+      "gzip_bytes": 234077
+    },
+    {
+      "id": "31c4be186c5c",
+      "file": "blobs/31c4be186c5c.step.gz",
+      "sha256": "31c4be186c5c874b727b669c58befd8a8df482492213afce27483f556b5d2564",
+      "raw_bytes": 1346599,
+      "gzip_bytes": 219587
+    },
+    {
+      "id": "37217a45ff91",
+      "file": "blobs/37217a45ff91.step.gz",
+      "sha256": "37217a45ff91a07e901f84c89d522730f0830ea10d7b55693b6cfcf8faa2952e",
+      "raw_bytes": 1387465,
+      "gzip_bytes": 254079
+    },
+    {
+      "id": "406f074b8ab6",
+      "file": "blobs/406f074b8ab6.step.gz",
+      "sha256": "406f074b8ab6e3e607eadf4e1ea79abac4cf0bf45314f334677e4c430fe625fa",
+      "raw_bytes": 1485257,
+      "gzip_bytes": 272715
+    },
+    {
+      "id": "46e80157d859",
+      "file": "blobs/46e80157d859.step.gz",
+      "sha256": "46e80157d859ee18098fd27c351039895d29a036f1c1dfadefaf26fa56124a8d",
+      "raw_bytes": 1285348,
+      "gzip_bytes": 210890
+    },
+    {
+      "id": "57127af6050b",
+      "file": "blobs/57127af6050b.step.gz",
+      "sha256": "57127af6050b369a5164d3edbfd08846b2b94a0ced1a2b6ce8a498d295f4ed3d",
+      "raw_bytes": 1204915,
+      "gzip_bytes": 199408
+    },
+    {
+      "id": "59c06db9455b",
+      "file": "blobs/59c06db9455b.step.gz",
+      "sha256": "59c06db9455bd1316c53f51dd88fa44d122c616cbf5e57a267950ebcdaca925b",
+      "raw_bytes": 1424634,
+      "gzip_bytes": 244688
+    },
+    {
+      "id": "5dcb6e5e088c",
+      "file": "blobs/5dcb6e5e088c.step.gz",
+      "sha256": "5dcb6e5e088c8891b321686a6eb872c57d71b75753aac8519a866feb21821607",
+      "raw_bytes": 1214930,
+      "gzip_bytes": 229678
+    },
+    {
+      "id": "6eebf0479b19",
+      "file": "blobs/6eebf0479b19.step.gz",
+      "sha256": "6eebf0479b19716db42954eb4f392e0c350ece69a15778ac4df8efeea0127a7f",
+      "raw_bytes": 2160711,
+      "gzip_bytes": 372370
+    },
+    {
+      "id": "77ba908a8221",
+      "file": "blobs/77ba908a8221.step.gz",
+      "sha256": "77ba908a82212855f2a6d38b120604e403137808eaba47113ce858f1831017e5",
+      "raw_bytes": 2773949,
+      "gzip_bytes": 549196
+    },
+    {
+      "id": "8a9bdc514543",
+      "file": "blobs/8a9bdc514543.step.gz",
+      "sha256": "8a9bdc5145436e36ff7bbe00fc010c78c7d7be7dc50bd29ebd824c39672ce66b",
+      "raw_bytes": 1136736,
+      "gzip_bytes": 195218
+    },
+    {
+      "id": "99acc6b12df8",
+      "file": "blobs/99acc6b12df8.step.gz",
+      "sha256": "99acc6b12df8e17000d6e7529bddac9ea44e1240f5635482742aae256f49b5df",
+      "raw_bytes": 1480675,
+      "gzip_bytes": 271339
+    },
+    {
+      "id": "b083e67ce4d0",
+      "file": "blobs/b083e67ce4d0.step.gz",
+      "sha256": "b083e67ce4d06850a2c3835a6366f4012b2def64f8f2781636381ebcaa33e9a0",
+      "raw_bytes": 3046649,
+      "gzip_bytes": 503113
+    },
+    {
+      "id": "b56f7b460048",
+      "file": "blobs/b56f7b460048.step.gz",
+      "sha256": "b56f7b46004867ec35f5d986efa6487488f5b8a771033d7026d3e5800ce3e003",
+      "raw_bytes": 1881141,
+      "gzip_bytes": 342140
+    },
+    {
+      "id": "b7c261c8ab96",
+      "file": "blobs/b7c261c8ab96.step.gz",
+      "sha256": "b7c261c8ab96f7f7b472ae514115c1c0cd9834e9034c7f08ec2b4c0df0c9ba9f",
+      "raw_bytes": 425674,
+      "gzip_bytes": 77276
+    },
+    {
+      "id": "bc85a29d8208",
+      "file": "blobs/bc85a29d8208.step.gz",
+      "sha256": "bc85a29d8208810bac4c7ee38023876ca7c9f23d0379eefc3351496615708933",
+      "raw_bytes": 1760634,
+      "gzip_bytes": 290078
+    },
+    {
+      "id": "c4731387ea33",
+      "file": "blobs/c4731387ea33.step.gz",
+      "sha256": "c4731387ea33e4e00f6997697bdc516af29a6d6dc70982238f2aed9a541697c3",
+      "raw_bytes": 2123906,
+      "gzip_bytes": 389247
+    },
+    {
+      "id": "c65151fdd76c",
+      "file": "blobs/c65151fdd76c.step.gz",
+      "sha256": "c65151fdd76cc6e922b60fca175f53a7428f9c9a722b925f84e669acde3b8079",
+      "raw_bytes": 1634478,
+      "gzip_bytes": 276106
+    },
+    {
+      "id": "d2cb71bd5e59",
+      "file": "blobs/d2cb71bd5e59.step.gz",
+      "sha256": "d2cb71bd5e59cb89b218c9dc4ee5207ff289d05b04bf79a98765e102c91e918c",
+      "raw_bytes": 1330994,
+      "gzip_bytes": 235269
+    },
+    {
+      "id": "d3fe1fdbb489",
+      "file": "blobs/d3fe1fdbb489.step.gz",
+      "sha256": "d3fe1fdbb4892058ee0c127242297d38d1cf24a405634b2196f446cd75e86831",
+      "raw_bytes": 1500115,
+      "gzip_bytes": 253946
+    },
+    {
+      "id": "d93cff6143cf",
+      "file": "blobs/d93cff6143cf.step.gz",
+      "sha256": "d93cff6143cfe3cad96bbf57e27fb4393863f8d725152dd8f9fcccf9f18299bd",
+      "raw_bytes": 1389863,
+      "gzip_bytes": 254359
+    },
+    {
+      "id": "df3edd8cc3d0",
+      "file": "blobs/df3edd8cc3d0.step.gz",
+      "sha256": "df3edd8cc3d044a142eccc7922b4c34a2469322cc9fba7ab76469be91fee12fe",
+      "raw_bytes": 1399324,
+      "gzip_bytes": 244573
+    },
+    {
+      "id": "e0421ebf0ee3",
+      "file": "blobs/e0421ebf0ee3.step.gz",
+      "sha256": "e0421ebf0ee32ca5c1a1baba1537d997ab0a9e889325f101d446149c1079f5f0",
+      "raw_bytes": 1007365,
+      "gzip_bytes": 203445
+    },
+    {
+      "id": "eef1050232ea",
+      "file": "blobs/eef1050232ea.step.gz",
+      "sha256": "eef1050232eab1140f9627cb9852562745589e9ef94a2d7742c26c8249b3a2c0",
+      "raw_bytes": 2266859,
+      "gzip_bytes": 343020
+    },
+    {
+      "id": "f24d05dd87ac",
+      "file": "blobs/f24d05dd87ac.step.gz",
+      "sha256": "f24d05dd87ac04518fdaed88a57d135441fe22452089387784c4deda2bc09d61",
+      "raw_bytes": 3277159,
+      "gzip_bytes": 636032
+    },
+    {
+      "id": "f9918dd3888f",
+      "file": "blobs/f9918dd3888f.step.gz",
+      "sha256": "f9918dd3888f5ca8b9c906b8cb10b9d8e335f6855513b3e235a18123ae353a78",
+      "raw_bytes": 1468144,
+      "gzip_bytes": 269840
+    },
+    {
+      "id": "fa4df0a3440d",
+      "file": "blobs/fa4df0a3440d.step.gz",
+      "sha256": "fa4df0a3440dba71f7c0468078df7d97bfc9443282f9cd10a925f5ea7d59a539",
+      "raw_bytes": 1279396,
+      "gzip_bytes": 267175
+    }
+  ],
+  "files": {
+    "kicad_pinheader_2x07_p1.27mm_vertical.step": "b7c261c8ab96",
+    "lcsc_c1002.step": "37217a45ff91",
+    "lcsc_c130724.step": "d2cb71bd5e59",
+    "lcsc_c131334.step": "31c4be186c5c",
+    "lcsc_c131337.step": "57127af6050b",
+    "lcsc_c131339.step": "1bf02e00d03f",
+    "lcsc_c132339.step": "134d58dd6889",
+    "lcsc_c13738.step": "46e80157d859",
+    "lcsc_c14436.step": "c4731387ea33",
+    "lcsc_c15195.step": "0ca13e031cb1",
+    "lcsc_c1523.step": "0ca13e031cb1",
+    "lcsc_c1531.step": "0ca13e031cb1",
+    "lcsc_c1550.step": "0ca13e031cb1",
+    "lcsc_c1552.step": "0ca13e031cb1",
+    "lcsc_c1554.step": "0ca13e031cb1",
+    "lcsc_c15849.step": "f9918dd3888f",
+    "lcsc_c15850.step": "99acc6b12df8",
+    "lcsc_c165948.step": "b083e67ce4d0",
+    "lcsc_c19666.step": "f9918dd3888f",
+    "lcsc_c2058943.step": "f24d05dd87ac",
+    "lcsc_c20917.step": "77ba908a8221",
+    "lcsc_c22391138.step": "251ae329853b",
+    "lcsc_c22438129.step": "b56f7b460048",
+    "lcsc_c22438131.step": "6eebf0479b19",
+    "lcsc_c231329.step": "c65151fdd76c",
+    "lcsc_c23742.step": "8a9bdc514543",
+    "lcsc_c25076.step": "134d58dd6889",
+    "lcsc_c25077.step": "134d58dd6889",
+    "lcsc_c25091.step": "134d58dd6889",
+    "lcsc_c25100.step": "134d58dd6889",
+    "lcsc_c25104.step": "134d58dd6889",
+    "lcsc_c25503345.step": "2ceb8db3deae",
+    "lcsc_c25741.step": "134d58dd6889",
+    "lcsc_c25744.step": "134d58dd6889",
+    "lcsc_c25768.step": "134d58dd6889",
+    "lcsc_c25900.step": "134d58dd6889",
+    "lcsc_c25905.step": "134d58dd6889",
+    "lcsc_c26083.step": "134d58dd6889",
+    "lcsc_c2836813.step": "d3fe1fdbb489",
+    "lcsc_c2842282.step": "46e80157d859",
+    "lcsc_c2845237.step": "bc85a29d8208",
+    "lcsc_c3013940.step": "eef1050232ea",
+    "lcsc_c307331.step": "0ca13e031cb1",
+    "lcsc_c318595.step": "0ca13e031cb1",
+    "lcsc_c431540.step": "05b22e1e8ef0",
+    "lcsc_c434826.step": "406f074b8ab6",
+    "lcsc_c45783.step": "99acc6b12df8",
+    "lcsc_c48467.step": "59c06db9455b",
+    "lcsc_c49211183.step": "d93cff6143cf",
+    "lcsc_c5122041.step": "5dcb6e5e088c",
+    "lcsc_c552879.step": "e0421ebf0ee3",
+    "lcsc_c7065828.step": "0ca13e031cb1",
+    "lcsc_c7467248.step": "1fb73ce82b7f",
+    "lcsc_c7470090.step": "168670971889",
+    "lcsc_c7519.step": "f24d05dd87ac",
+    "lcsc_c77109.step": "406f074b8ab6",
+    "lcsc_c88374.step": "fa4df0a3440d",
+    "lcsc_c913699.step": "df3edd8cc3d0",
+    "lcsc_c98003.step": "406f074b8ab6"
+  }
+}

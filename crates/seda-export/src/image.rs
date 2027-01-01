@@ -2,6 +2,7 @@
 //! software-rendered PCB preview (z-buffer rasterizer, flat-shaded boxes).
 
 use std::collections::{BTreeMap, HashMap};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -9,7 +10,7 @@ use seda_cad::collect_pads;
 use seda_core::{
     polygon_bbox, rotate_ccw, Body3dDef, BodyKind3d, Point2, Project, Side,
 };
-use seda_library::Library;
+use seda_library::{builtin_models, Library};
 
 type Rgb8 = [u8; 3];
 
@@ -1104,12 +1105,51 @@ fn expand_model_candidates(model: &str, base_dir: Option<&Path>) -> Vec<String> 
     candidates
 }
 
-pub(crate) fn resolve_model_path(
+/// Resolved 3D model location: an on-disk STEP/STL/OBJ file or a model embedded in the
+/// sEDA built-in model store.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum ModelSource {
+    File(PathBuf),
+    Builtin(String),
+}
+
+impl ModelSource {
+    pub(crate) fn label(&self) -> String {
+        match self {
+            ModelSource::File(p) => p.to_string_lossy().to_string(),
+            ModelSource::Builtin(name) => format!("builtin:3dmodels/{name}"),
+        }
+    }
+}
+
+fn model_basename(model: &str) -> Option<&str> {
+    let trimmed = model.trim();
+    let name = trimmed.rsplit(|c| c == '/' || c == '\\').next()?;
+    if name.is_empty() {
+        None
+    } else {
+        Some(name)
+    }
+}
+
+pub(crate) fn resolve_model(
     model: &str,
     base_dir: Option<&Path>,
     library: &Library,
     part_id: &str,
-) -> Option<PathBuf> {
+) -> Option<ModelSource> {
+    let trimmed = model.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    // Explicit built-in reference: `builtin:3dmodels/<file>` or `builtin:<file>`.
+    if let Some(rest) = trimmed.strip_prefix("builtin:") {
+        let name = model_basename(rest)?;
+        if builtin_models::find(name).is_some() {
+            return Some(ModelSource::Builtin(name.to_string()));
+        }
+        return None;
+    }
     let origin_dir: Option<PathBuf> = library.origin.get(part_id).and_then(|origin| {
         origin
             .strip_prefix("library:")
@@ -1122,36 +1162,67 @@ pub(crate) fn resolve_model_path(
         let p = Path::new(expanded.trim());
         if p.is_absolute() {
             if p.is_file() {
-                return Some(p.to_path_buf());
+                return Some(ModelSource::File(p.to_path_buf()));
             }
             continue;
         }
         if let Some(d) = base_dir {
             let cand = d.join(p);
             if cand.is_file() {
-                return Some(cand);
+                return Some(ModelSource::File(cand));
             }
         }
         if let Some(dir) = &origin_dir {
             let cand = dir.join(p);
             if cand.is_file() {
-                return Some(cand);
+                return Some(ModelSource::File(cand));
             }
         }
     }
     // Project-local override: `libs/3dmodels/<basename>` or `3dmodels/<basename>` also
     // supplies models whose original KiCad-library path is missing.
     if let Some(base) = base_dir {
-        if let Some(name) = Path::new(model.trim()).file_name() {
+        if let Some(name) = model_basename(trimmed) {
             for sub in ["libs/3dmodels", "3dmodels"] {
                 let cand = base.join(sub).join(name);
                 if cand.is_file() {
-                    return Some(cand);
+                    return Some(ModelSource::File(cand));
                 }
             }
         }
     }
+    // Built-in model store fallback (models shipped inside the sEDA binary).
+    if let Some(name) = model_basename(trimmed) {
+        if builtin_models::find(name).is_some() {
+            return Some(ModelSource::Builtin(name.to_string()));
+        }
+    }
     None
+}
+
+/// Load and tessellate a resolved model (file or embedded built-in gzip STEP).
+pub(crate) fn load_model_mesh(source: &ModelSource) -> Result<Vec<[Vec3; 3]>, String> {
+    match source {
+        ModelSource::File(path) => load_mesh_triangles(path),
+        ModelSource::Builtin(name) => {
+            let model = builtin_models::find(name)
+                .ok_or_else(|| format!("built-in 3D model not found: {name}"))?;
+            let mut decoder = flate2::read::GzDecoder::new(model.gzip);
+            let mut bytes = Vec::with_capacity(model.raw_bytes);
+            decoder
+                .read_to_end(&mut bytes)
+                .map_err(|e| format!("cannot decompress built-in model {}: {e}", model.file))?;
+            let text = String::from_utf8_lossy(&bytes);
+            let mesh = crate::step::parse_step_mesh(&text)
+                .map_err(|e| format!("cannot parse built-in model {}: {e}", model.file))?;
+            let v = |p: [f32; 3]| Vec3 { x: p[0], y: p[1], z: p[2] };
+            Ok(mesh
+                .triangles
+                .iter()
+                .map(|t| [v(t[0]), v(t[1]), v(t[2])])
+                .collect())
+        }
+    }
 }
 
 /// Heuristic body color for a 3D model mesh (footprint body color metadata first, then
@@ -1655,16 +1726,16 @@ fn build_scene_view(
     // Component bodies: external STL/OBJ/STEP mesh if available (mesh parsed once per
     // unique model file), else procedural body metadata from the library footprint,
     // else pad-extent box fallback.
-    let mut mesh_cache: BTreeMap<PathBuf, Option<Vec<[Vec3; 3]>>> = BTreeMap::new();
+    let mut mesh_cache: BTreeMap<ModelSource, Option<Vec<[Vec3; 3]>>> = BTreeMap::new();
     for fp in &board.footprints {
         if fp.board_only {
             continue;
         }
         if let Some(model) = &fp.model {
-            if let Some(path) = resolve_model_path(model, base_dir, library, &fp.part_id) {
+            if let Some(source) = resolve_model(model, base_dir, library, &fp.part_id) {
                 let loaded = mesh_cache
-                    .entry(path.clone())
-                    .or_insert_with(|| load_mesh_triangles(&path).ok())
+                    .entry(source.clone())
+                    .or_insert_with(|| load_model_mesh(&source).ok())
                     .clone();
                 if let Some(tris) = loaded {
                     let color = component_model_color(fp, library);
@@ -1980,8 +2051,8 @@ pub fn model_inventory(project: &Project, library: &Library, base_dir: Option<&P
         let model = fp.model.as_deref().map(str::trim).filter(|m| !m.is_empty()).map(str::to_string);
         let resolved = model
             .as_deref()
-            .and_then(|m| resolve_model_path(m, base_dir, library, &fp.part_id))
-            .map(|p| p.to_string_lossy().to_string());
+            .and_then(|m| resolve_model(m, base_dir, library, &fp.part_id))
+            .map(|source| source.label());
         // PCB-only footprints (board-only mechanical parts and non-BOM solder pads / test
         // points / connectors) have no physical component to model, so they are reported
         // as `board_only` instead of `no_model`.
@@ -2008,4 +2079,46 @@ pub fn model_inventory(project: &Project, library: &Library, base_dir: Option<&P
         });
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builtin_model_resolves_and_parses_without_project_files() {
+        let lib = Library::builtin();
+        let source = resolve_model(
+            "libs/3dmodels/lcsc_c165948.step",
+            None,
+            &lib,
+            "PRJ_TYPE-C-31-M-12",
+        )
+        .expect("builtin USB-C model");
+        assert_eq!(source, ModelSource::Builtin("lcsc_c165948.step".into()));
+        let tris = load_model_mesh(&source).expect("parse builtin STEP");
+        assert!(tris.len() > 1000, "unexpected triangle count {}", tris.len());
+
+        let explicit = resolve_model(
+            "builtin:3dmodels/lcsc_c22438129.step",
+            None,
+            &lib,
+            "PRJ_B2B_2x5_P1.27mm_THT",
+        )
+        .expect("explicit builtin model");
+        assert!(matches!(explicit, ModelSource::Builtin(_)));
+
+        let part = lib.get("DES_BMI270").expect("builtin catalog part");
+        let model = part.footprints[0]
+            .model
+            .clone()
+            .expect("catalog footprint model");
+        assert!(
+            matches!(
+                resolve_model(&model, None, &lib, "DES_BMI270"),
+                Some(ModelSource::Builtin(_))
+            ),
+            "expected builtin fallback for {model}"
+        );
+    }
 }
