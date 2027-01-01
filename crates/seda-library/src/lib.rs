@@ -432,7 +432,7 @@ mod tests {
             "expected built-in catalog model references, got {referenced}"
         );
         let (files, blobs) = builtin_models::stats();
-        assert!(files >= 61, "expected at least 61 embedded model file aliases, got {files}");
-        assert_eq!(blobs, 36);
+        assert!(files >= 63, "expected at least 63 embedded model file aliases, got {files}");
+        assert_eq!(blobs, 38);
     }
 }

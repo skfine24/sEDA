@@ -3,7 +3,7 @@
   <h1>sEDA</h1>
   <p><strong>AI-first electronic design automation — schematic, BOM, PCB, routing, firmware logic and manufacturing outputs in one self-contained Rust toolkit.</strong></p>
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-0.1.107-4c9aff">
+    <img alt="Version" src="https://img.shields.io/badge/version-0.1.108-4c9aff">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-3fb950">
     <img alt="Rust" src="https://img.shields.io/badge/Rust-2021-black?logo=rust">
     <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0078d4">

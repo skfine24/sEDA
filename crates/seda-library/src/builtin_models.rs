@@ -33,6 +33,7 @@ pub const MODEL_BLOBS: &[(&str, &[u8], usize)] = &[
     ("77ba908a8221", include_bytes!("../../../library/builtin/3dmodels/blobs/77ba908a8221.step.gz"), 2773949),
     ("8a9bdc514543", include_bytes!("../../../library/builtin/3dmodels/blobs/8a9bdc514543.step.gz"), 1136736),
     ("99acc6b12df8", include_bytes!("../../../library/builtin/3dmodels/blobs/99acc6b12df8.step.gz"), 1480675),
+    ("9e304c2455ca", include_bytes!("../../../library/builtin/3dmodels/blobs/9e304c2455ca.step.gz"), 223868),
     ("b083e67ce4d0", include_bytes!("../../../library/builtin/3dmodels/blobs/b083e67ce4d0.step.gz"), 3046649),
     ("b56f7b460048", include_bytes!("../../../library/builtin/3dmodels/blobs/b56f7b460048.step.gz"), 1881141),
     ("b7c261c8ab96", include_bytes!("../../../library/builtin/3dmodels/blobs/b7c261c8ab96.step.gz"), 425674),
@@ -46,6 +47,7 @@ pub const MODEL_BLOBS: &[(&str, &[u8], usize)] = &[
     ("e0421ebf0ee3", include_bytes!("../../../library/builtin/3dmodels/blobs/e0421ebf0ee3.step.gz"), 1007365),
     ("eef1050232ea", include_bytes!("../../../library/builtin/3dmodels/blobs/eef1050232ea.step.gz"), 2266859),
     ("f24d05dd87ac", include_bytes!("../../../library/builtin/3dmodels/blobs/f24d05dd87ac.step.gz"), 3277159),
+    ("f3d04990f56f", include_bytes!("../../../library/builtin/3dmodels/blobs/f3d04990f56f.step.gz"), 134677),
     ("f9918dd3888f", include_bytes!("../../../library/builtin/3dmodels/blobs/f9918dd3888f.step.gz"), 1468144),
     ("fa4df0a3440d", include_bytes!("../../../library/builtin/3dmodels/blobs/fa4df0a3440d.step.gz"), 1279396),
 ];

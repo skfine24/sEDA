@@ -4845,3 +4845,26 @@
   `198E21DF26E6E8F357676713D1D34BE2F3536E194E6867B7126D554CDC4392DE`.
   stack35 model-check main ok resolved 78 / board_only 5, power ok resolved 60 /
   board_only 4.
+
+## 2027-01-02 - v0.1.108: embedded 1.25 mm 1x6 single-row connector STEP models
+
+- **Summary:** Added the new single-row 1x6 1.25 mm pillar connector models used
+  by stack35 (J13 left power pillar + J14 right signal pillar, main bottom
+  socket / power top pin header) to the built-in 3D model store. Models are
+  centered at the footprint origin with 1.25 mm pitch from the KiCad official
+  1.27 mm 1x06 models (X/Y scaled by 1.25/1.27, Y translated to center):
+  - `b2b_1x6_p1.25mm_header.step`
+  - `b2b_1x6_p1.25mm_socket.step`
+- **Files Changed:**
+  - `library/builtin/3dmodels/manifest.json` + new blobs (63 aliases / 38
+    unique gzip blobs, 54.96 MB raw / 9.71 MB gzip; earlier 2x3/other models
+    retained for compatibility)
+  - `crates/seda-library/src/builtin_models.rs` regenerated include_bytes table
+  - `crates/seda-library/src/lib.rs` test counts 63 aliases / 38 blobs
+  - `Cargo.toml`, `Cargo.lock`, `README.md` version 0.1.108
+- **Validation:** `cargo test --release -p seda-library` 2/2 unit + 3/3
+  integration passed. Release build `dist/seda.exe` = `seda 0.1.108`,
+  23,773,184 bytes, sha256
+  `1D3C0456B2255EA46840035B4188EC4BC09A031F46627817AE63A308F463B59D`.
+  stack35 model-check main ok resolved 78 / board_only 5, power ok resolved 60 /
+  board_only 4; temp copies without `libs/3dmodels` also ok (78/60, missing 0).

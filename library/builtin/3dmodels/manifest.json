@@ -150,6 +150,13 @@
       "gzip_bytes": 271339
     },
     {
+      "id": "9e304c2455ca",
+      "file": "blobs/9e304c2455ca.step.gz",
+      "sha256": "9e304c2455cabf800c63b1c2cf621e3d3c0156513892b23a9a59bd336c2fc766",
+      "raw_bytes": 223868,
+      "gzip_bytes": 40388
+    },
+    {
       "id": "b083e67ce4d0",
       "file": "blobs/b083e67ce4d0.step.gz",
       "sha256": "b083e67ce4d06850a2c3835a6366f4012b2def64f8f2781636381ebcaa33e9a0",
@@ -241,6 +248,13 @@
       "gzip_bytes": 636032
     },
     {
+      "id": "f3d04990f56f",
+      "file": "blobs/f3d04990f56f.step.gz",
+      "sha256": "f3d04990f56fbeadeb463141e4ad890504f26ebe76b724fdbaede9f01d5fee3b",
+      "raw_bytes": 134677,
+      "gzip_bytes": 28658
+    },
+    {
       "id": "f9918dd3888f",
       "file": "blobs/f9918dd3888f.step.gz",
       "sha256": "f9918dd3888f5ca8b9c906b8cb10b9d8e335f6855513b3e235a18123ae353a78",
@@ -256,6 +270,8 @@
     }
   ],
   "files": {
+    "b2b_1x6_p1.25mm_header.step": "9e304c2455ca",
+    "b2b_1x6_p1.25mm_socket.step": "f3d04990f56f",
     "b2b_2x3_p1.25mm_header.step": "4d7cbeb05d24",
     "b2b_2x3_p1.25mm_socket.step": "4f48489e9608",
     "kicad_pinheader_2x07_p1.27mm_vertical.step": "b7c261c8ab96",
