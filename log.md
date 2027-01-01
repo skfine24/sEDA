@@ -4743,3 +4743,35 @@
   and 1.8x2.1 @ +/-4.72, DES_Si24R1 21 pads / 0 unnamed, DES_ESP32-S3FH4R2 57 pads / 0 unnamed.
 - **Note:** `target/release/seda.exe` remains the old 0.1.103 locked by stale MCP processes;
   use `dist/seda.exe` (0.1.104) for the improved library catalogs and lint.
+
+## 2027-01-01 - v0.1.105: EasyEDA `lib fetch-model` retry/backoff and request pacing
+
+- **Summary:** `seda lib fetch-model` failed intermittently on the public EasyEDA
+  endpoints with HTTP 403 when several models were fetched in a row (stack35
+  main/power boards). Added bounded retry/backoff for transient HTTP failures
+  (403/429/5xx and transport errors) for both the component JSON API and the STEP
+  download, plus a 300 ms pacing delay between EasyEDA component requests. Bumped
+  the workspace version from 0.1.104 to 0.1.105.
+- **Files Changed:** `crates/seda-cli/src/online.rs`, `Cargo.toml`, `Cargo.lock`,
+  `README.md` (version badge 0.1.104 -> 0.1.105), `log.md`.
+- **Changes (`crates/seda-cli/src/online.rs`):**
+  - `is_transient_error()` + `get_with_retry()` (up to 5 attempts, 1.5 s exponential
+    backoff, same User-Agent/Referer/Accept headers) used by `easyeda_3d_model_ref()`
+    and `download_easyeda_step()`.
+  - `fetch_easyeda_models()` sleeps 300 ms before each new component API request.
+- **Validation:** release rebuild (`target_patch`) -> `dist/seda.exe` reports
+  `seda 0.1.105` (sha256 `F96BC9940783337EF6E2505716612E326E0BF00029B4DF3604664FCAC5A716B3`);
+  `cargo test --release -p seda-cli --lib online::tests` 2/2 passed.
+  stack35 model coverage (`seda board model-check`):
+  - main: 42 STEP model files (60.6 MB), ok=true total=83 resolved=78 no_model=0
+    missing_file=0 board_only=5 (4 NPTH mounting holes + JP1 board-only).
+  - power_brushed: 23 STEP model files (32.3 MB), ok=true total=64 resolved=60
+    no_model=0 missing_file=0 board_only=4 (NPTH mounting holes).
+  - `seda library fetch-model` fetched EasyEDA/LCSC STEP models for all parts incl.
+    connectors J1/J7/J8/J9/J10/J11/J12/J13/J14 and power J2–J6/SW3; power J13
+    (2x7 male pin header) uses the local KiCad STEP
+    `PinHeader_2x07_P1.27mm_Vertical.step` because the matching LCSC 2x7 male
+    header part has no EasyEDA 3D model (`no 3D model on EasyEDA`).
+- **Note:** `target/release/seda.exe` may remain locked by already-running MCP
+  processes; use `dist/seda.exe` (0.1.105) for CLI work and restart the MCP client
+  to pick up the new binary.

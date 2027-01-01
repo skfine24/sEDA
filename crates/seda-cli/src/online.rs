@@ -44,6 +44,45 @@ fn ureq_error(e: ureq::Error) -> String {
     }
 }
 
+/// True for rate-limit / server-side transient HTTP failures worth retrying.
+fn is_transient_error(e: &ureq::Error) -> bool {
+    match e {
+        ureq::Error::Status(code, _) => *code == 403 || *code == 429 || *code >= 500,
+        _ => true,
+    }
+}
+
+/// GET with retry/backoff on transient failures (EasyEDA rate limits return HTTP 403).
+fn get_with_retry(
+    agent: &ureq::Agent,
+    url: &str,
+    accept_json: bool,
+) -> Result<ureq::Response, String> {
+    let mut last = String::new();
+    for attempt in 0..5u32 {
+        let mut req = agent
+            .get(url)
+            .set("User-Agent", USER_AGENT)
+            .set("Referer", "https://easyeda.com/");
+        if accept_json {
+            req = req.set("Accept", "application/json, text/javascript, */*; q=0.01");
+        }
+        match req.call() {
+            Ok(resp) => return Ok(resp),
+            Err(e) => {
+                let transient = is_transient_error(&e);
+                last = ureq_error(e);
+                if transient && attempt < 4 {
+                    std::thread::sleep(Duration::from_millis(1500 * (1u64 << attempt)));
+                    continue;
+                }
+                break;
+            }
+        }
+    }
+    Err(last)
+}
+
 /// Extract an LCSC part code (`C` + at least 3 digits) from a SKU or URL, e.g.
 /// `C14663`, `https://www.lcsc.com/product-detail/C14663.html`.
 pub fn normalize_lcsc_code(raw: &str) -> Option<String> {
@@ -120,13 +159,8 @@ pub fn easyeda_3d_model_ref(
     lcsc: &str,
 ) -> Result<Option<EasyedaModelRef>, String> {
     let url = EASYEDA_COMPONENT_API.replace("{lcsc}", lcsc);
-    let resp = agent
-        .get(&url)
-        .set("User-Agent", USER_AGENT)
-        .set("Referer", "https://easyeda.com/")
-        .set("Accept", "application/json, text/javascript, */*; q=0.01")
-        .call()
-        .map_err(|e| format!("EasyEDA API request failed: {}", ureq_error(e)))?;
+    let resp = get_with_retry(agent, &url, true)
+        .map_err(|e| format!("EasyEDA API request failed: {e}"))?;
     let mut body = String::new();
     resp.into_reader()
         .read_to_string(&mut body)
@@ -204,12 +238,8 @@ pub fn looks_like_step_bytes(bytes: &[u8]) -> bool {
 /// Download the EasyEDA STEP model for a 3D model uuid.
 pub fn download_easyeda_step(agent: &ureq::Agent, uuid: &str) -> Result<Vec<u8>, String> {
     let url = EASYEDA_STEP_URL.replace("{uuid}", uuid);
-    let resp = agent
-        .get(&url)
-        .set("User-Agent", USER_AGENT)
-        .set("Referer", "https://easyeda.com/")
-        .call()
-        .map_err(|e| format!("EasyEDA STEP download failed: {}", ureq_error(e)))?;
+    let resp = get_with_retry(agent, &url, false)
+        .map_err(|e| format!("EasyEDA STEP download failed: {e}"))?;
     let mut bytes: Vec<u8> = Vec::new();
     resp.into_reader()
         .read_to_end(&mut bytes)
@@ -515,6 +545,8 @@ pub fn fetch_easyeda_models(
             }
         }
         if !reused_file {
+            // Pace network requests so public EasyEDA endpoints do not return HTTP 403.
+            std::thread::sleep(Duration::from_millis(300));
             match easyeda_3d_model_ref(&agent, &lcsc) {
                 Ok(Some(mref)) => {
                     match download_easyeda_step(&agent, &mref.uuid) {
