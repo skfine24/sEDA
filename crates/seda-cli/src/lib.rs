@@ -11,6 +11,7 @@ mod joint;
 mod kicad_import;
 mod mcp;
 mod netclass;
+mod online;
 mod ops;
 mod progress;
 pub mod project;
@@ -212,6 +213,8 @@ enum LibCmd {
     Add {
         file: PathBuf,
     },
+    /// Remove project-local library parts (library/*.json) not referenced by any schematic symbol.
+    Prune,
     /// Record supplier sourcing evidence (distributor/SKU/stock/price/URL) and verify MPN.
     Verify {
         /// Source library part id (e.g. R_0603) for single-record mode.
@@ -240,6 +243,40 @@ enum LibCmd {
         /// JSON file with records: array, {"records":[...]} or {"parts":[...]}.
         #[arg(long)]
         file: Option<PathBuf>,
+        /// Look up each record's LCSC code online (JLCPCB parts API) to refresh stock,
+        /// unit price and URL and validate the MPN.
+        #[arg(long)]
+        online: bool,
+    },
+    /// Fetch EasyEDA/LCSC 3D STEP models for project parts and assign them to board footprints.
+    FetchModel {
+        /// Library part id to fetch a model for (repeatable; default: all board footprints).
+        #[arg(long = "part")]
+        part: Vec<String>,
+        /// Footprint reference to fetch a model for (repeatable; overrides --part).
+        #[arg(long = "reference")]
+        reference: Vec<String>,
+        /// Explicit LCSC code (e.g. C14663); requires exactly one selected part.
+        #[arg(long)]
+        lcsc: Option<String>,
+        /// Re-download existing model files and replace existing footprint model assignments.
+        #[arg(long)]
+        force: bool,
+        /// Report planned actions only (no network requests, writes or footprint changes).
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Live LCSC stock/price check for project parts via the JLCPCB parts API.
+    StockCheck {
+        /// Library part id to check (repeatable; default: every part referenced by the project).
+        #[arg(long = "part")]
+        part: Vec<String>,
+        /// Persist live stock/price to library/sourcing_verified.json (marks entries verified).
+        #[arg(long)]
+        update: bool,
+        /// Fail (exit 2) when any part is out of stock or its MPN does not match.
+        #[arg(long)]
+        strict: bool,
     },
 }
 
@@ -473,6 +510,38 @@ enum BoardCmd {
         /// Accept via drill holes inside SMD pads for filled/capped via processes (true/false).
         #[arg(long, value_name = "BOOL", num_args = 0..=1, default_missing_value = "true")]
         allow_via_in_pad: Option<bool>,
+        /// Apply a manufacturer DFM preset first (jlcpcb-2layer, jlcpcb-4layer, jlcpcb-advanced);
+        /// explicit rule flags override preset values.
+        #[arg(long)]
+        preset: Option<String>,
+    },
+    /// Hide footprint reference silkscreen text whose ink overlaps exposed pads (auto silk cleanup).
+    SilkClean {
+        /// Minimum clearance between text ink and pad copper in mm (default 0.1).
+        #[arg(long)]
+        clearance: Option<f64>,
+    },
+    /// Add dog-bone vias next to SMD pads of a net (with short stubs) so they can reach inner or
+    /// bottom plane pours. Pads that already have a same-net via within 0.9 mm are skipped.
+    StitchVias {
+        /// Net name (e.g. GND).
+        #[arg(long)]
+        net: String,
+        /// Via diameter in mm (default 0.4).
+        #[arg(long)]
+        via_diameter: Option<f64>,
+        /// Via drill in mm (default 0.2).
+        #[arg(long)]
+        via_drill: Option<f64>,
+        /// Stub track width in mm (default 0.2).
+        #[arg(long)]
+        width: Option<f64>,
+        /// Clearance to other-net copper in mm (default: project rules / netclass maximum).
+        #[arg(long)]
+        clearance: Option<f64>,
+        /// Maximum number of vias to add (0 = all pads).
+        #[arg(long)]
+        max_vias: Option<usize>,
     },
     /// Update a board footprint's value/MPN (value is mirrored to the schematic symbol).
     Set {
@@ -958,6 +1027,10 @@ struct RouteArgs {
     /// Footprint reference whose routed nets should be rerouted by `--incremental`.
     #[arg(long)]
     footprint: Option<String>,
+    /// With `--incremental`: if the reroute is incomplete, add the nets whose copper blocks
+    /// the failed pads (within ~0.9 mm) to the reroute set and retry (up to 3 repair rounds).
+    #[arg(long)]
+    repair: bool,
     /// Emit machine-readable progress lines to stderr (used by the Web editor stream).
     #[arg(long, hide = true)]
     progress: bool,
@@ -1061,6 +1134,9 @@ struct ApplyActionsArgs {
     /// JSON file with an actions array, {"actions":[...]}, or an AI proposal object.
     #[arg(long)]
     file: PathBuf,
+    /// Apply in memory and report ERC/DRC + placement validation without saving anything.
+    #[arg(long)]
+    dry_run: bool,
 }
 
 #[derive(Args)]
@@ -1390,6 +1466,48 @@ fn cmd_apply_actions(
     };
     let results = actions::apply_edit_actions(&mut ctx.project, &library, &actions)?;
     let mut out = json!({"ok": true, "applied": results.len(), "results": results});
+    if args.dry_run {
+        let erc = run_erc(&ctx.project, &library);
+        let drc = run_drc(&ctx.project, &library);
+        // Placement / geometry summary from the in-memory result (nothing is written).
+        let failed: Vec<Value> = drc
+            .checks
+            .iter()
+            .filter(|c| {
+                !c.ok
+                    && matches!(
+                        c.name.as_str(),
+                        "outline"
+                            | "footprints_inside_outline"
+                            | "schematic_parity"
+                            | "courtyard_overlap"
+                            | "board_edge_clearance"
+                            | "hole_clearance"
+                            | "hole_to_board_edge"
+                            | "keepout"
+                    )
+            })
+            .map(|c| json!({"name": c.name, "items": c.items}))
+            .collect();
+        if let Some(obj) = out.as_object_mut() {
+            obj.insert("dry_run".into(), json!(true));
+            obj.insert("saved".into(), json!(false));
+            obj.insert(
+                "erc".into(),
+                json!({"ok": erc.ok, "errors": erc.errors, "warnings": erc.warnings}),
+            );
+            obj.insert(
+                "placement".into(),
+                json!({"ok": failed.is_empty(), "failed": failed}),
+            );
+            obj.insert(
+                "drc".into(),
+                json!({"ok": drc.ok, "errors": drc.errors, "waived": drc.waived_count}),
+            );
+        }
+        print_json(&out)?;
+        return Ok(0);
+    }
     if let Some(save) = save_if_enabled(&mut ctx, no_save)? {
         if let Some(obj) = out.as_object_mut() {
             obj.insert("saved".into(), json!(save.revision));
@@ -1486,30 +1604,41 @@ pub(crate) fn find_routing_bin(override_path: Option<&Path>) -> Option<PathBuf> 
                     return Some(sibling);
                 }
             }
-            // Embedded workspace root (target/debug or target/release -> repo root).
+        }
+    }
+    // Workspace roots to scan, most specific first. The embedded `sEDA-Routing/`
+    // workspace is preferred over the legacy `sPCB-Routing/` in every root.
+    let mut roots: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            // Installed layout: <repo>/dist/seda.exe or <repo>/bin/seda.exe -> <repo>.
+            if let Some(parent) = dir.parent() {
+                roots.push(parent.to_path_buf());
+            }
+            // Cargo layout: <repo>/target/debug|release/seda.exe -> <repo>.
             if let Some(repo_root) = dir.parent().and_then(|p| p.parent()) {
-                for project_dir in project_dirs {
-                    if let Some(p) = scan_workspace(&repo_root.join(project_dir), &exe_names) {
-                        return Some(p);
-                    }
+                if repo_root != dir {
+                    roots.push(repo_root.to_path_buf());
                 }
             }
             // Sibling workspace (e.g. C:\\MCP\\sEDA + C:\\MCP\\sEDA-Routing).
-            if let Some(sibling_root) = dir.parent().and_then(|p| p.parent()).and_then(|p| p.parent()) {
-                for project_dir in project_dirs {
-                    if let Some(p) = scan_workspace(&sibling_root.join(project_dir), &exe_names) {
-                        return Some(p);
-                    }
+            if let Some(parent) = dir.parent() {
+                if let Some(sibling_root) = parent.parent() {
+                    roots.push(sibling_root.to_path_buf());
                 }
             }
         }
     }
     if let Ok(cur) = std::env::current_dir() {
-        for project_dir in project_dirs {
-            for base in [cur.join(project_dir), cur.join("..").join(project_dir)] {
-                if let Some(p) = scan_workspace(&base, &exe_names) {
-                    return Some(p);
-                }
+        roots.push(cur.clone());
+        if let Some(parent) = cur.parent() {
+            roots.push(parent.to_path_buf());
+        }
+    }
+    for project_dir in project_dirs {
+        for root in &roots {
+            if let Some(p) = scan_workspace(&root.join(project_dir), &exe_names) {
+                return Some(p);
             }
         }
     }
@@ -1921,8 +2050,9 @@ fn cmd_lib(project_path: &Path, args: LibArgs) -> Result<i32, String> {
         LibCmd::Add { file } => {
             let ctx = load_project(project_path)?;
             let text = seda_core::read_text_bom(&file)?;
-            let part: PartDef = serde_json::from_str(&text)
+            let mut part: PartDef = serde_json::from_str(&text)
                 .map_err(|e| format!("invalid part file {}: {e}", file.display()))?;
+            seda_library::Library::normalize_part(&mut part);
             let issues = seda_library::lint_part(&part);
             let errors = issues.iter().filter(|i| i.severity == "error").count();
             if errors > 0 {
@@ -1948,6 +2078,71 @@ fn cmd_lib(project_path: &Path, args: LibArgs) -> Result<i32, String> {
             }))?;
             Ok(0)
         }
+        LibCmd::Prune => {
+            let ctx = load_project(project_path)?;
+            // Keep parts referenced by schematic symbols AND by board footprints
+            // (board-only mechanical parts such as mounting holes are not in the schematic).
+            let used: std::collections::BTreeSet<String> = ctx
+                .project
+                .schematic
+                .symbols
+                .iter()
+                .map(|s| s.part_id.clone())
+                .chain(
+                    ctx.project
+                        .board
+                        .footprints
+                        .iter()
+                        .map(|f| f.part_id.clone()),
+                )
+                .collect();
+            let dir = ctx.dir.join("library");
+            let mut removed: Vec<String> = Vec::new();
+            let mut kept_files = 0usize;
+            if dir.is_dir() {
+                let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
+                    .map_err(|e| format!("cannot read {}: {e}", dir.display()))?
+                    .filter_map(|e| e.ok().map(|e| e.path()))
+                    .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("json"))
+                    .collect();
+                files.sort();
+                for f in files {
+                    let text = seda_core::read_text_bom(&f)?;
+                    let value: serde_json::Value = serde_json::from_str(&text)
+                        .map_err(|e| format!("invalid library JSON {}: {e}", f.display()))?;
+                    let mut ids: Vec<String> = Vec::new();
+                    if let Some(id) = value.get("id").and_then(|v| v.as_str()) {
+                        ids.push(id.to_string());
+                    } else if let Some(arr) = value.as_array() {
+                        for v in arr {
+                            if let Some(id) = v.get("id").and_then(|v| v.as_str()) {
+                                ids.push(id.to_string());
+                            }
+                        }
+                    } else if let Some(arr) = value.get("parts").and_then(|v| v.as_array()) {
+                        for v in arr {
+                            if let Some(id) = v.get("id").and_then(|v| v.as_str()) {
+                                ids.push(id.to_string());
+                            }
+                        }
+                    }
+                    if !ids.is_empty() && ids.iter().all(|id| !used.contains(id)) {
+                        std::fs::remove_file(&f)
+                            .map_err(|e| format!("cannot remove {}: {e}", f.display()))?;
+                        removed.extend(ids);
+                    } else {
+                        kept_files += 1;
+                    }
+                }
+            }
+            print_json(&json!({
+                "ok": true,
+                "dir": dir,
+                "removed": removed,
+                "kept_files": kept_files,
+            }))?;
+            Ok(0)
+        }
         LibCmd::Verify {
             part,
             distributor,
@@ -1959,9 +2154,10 @@ fn cmd_lib(project_path: &Path, args: LibArgs) -> Result<i32, String> {
             url,
             note,
             file,
+            online,
         } => {
             let ctx = load_project(project_path)?;
-            let records: Vec<sourcing::SupplierRecord> = if let Some(file) = file {
+            let mut records: Vec<sourcing::SupplierRecord> = if let Some(file) = file {
                 let text = seda_core::read_text_bom(&file)?;
                 sourcing::parse_records_file(&text)?
             } else {
@@ -1980,9 +2176,95 @@ fn cmd_lib(project_path: &Path, args: LibArgs) -> Result<i32, String> {
                     note: note.unwrap_or_default(),
                 }]
             };
+            if online {
+                let agent = online::http_agent(30);
+                for rec in &mut records {
+                    let code = online::normalize_lcsc_code(&rec.sku)
+                        .or_else(|| online::normalize_lcsc_code(&rec.url));
+                    let Some(code) = code else {
+                        continue;
+                    };
+                    let dist = rec.distributor.trim().to_ascii_uppercase();
+                    let lcsc_record = dist.contains("LCSC")
+                        || dist.contains("JLCPCB")
+                        || rec.sku.trim().eq_ignore_ascii_case(&code);
+                    if !lcsc_record {
+                        continue;
+                    }
+                    let live = online::lookup_lcsc_live(&agent, &code)?
+                        .ok_or_else(|| {
+                            format!(
+                                "{}: LCSC code {code} not found in JLCPCB parts API",
+                                rec.part
+                            )
+                        })?;
+                    rec.stock = Some(live.stock);
+                    if live.unit_price.is_some() {
+                        rec.unit_price = live.unit_price;
+                    }
+                    rec.currency = "USD".into();
+                    if rec.url.trim().is_empty() {
+                        rec.url = live.url.clone();
+                    }
+                    if rec.mpn.trim().is_empty() {
+                        rec.mpn = live.mpn.clone();
+                    }
+                    if rec.note.trim().is_empty() {
+                        rec.note = format!(
+                            "live stock/price via JLCPCB parts API (stock {}, {})",
+                            live.stock, live.library_type
+                        );
+                    }
+                }
+            }
             let report = sourcing::verify_records(&ctx.dir, &ctx.project, &records)?;
             print_json(&report)?;
             Ok(0)
+        }
+        LibCmd::FetchModel {
+            part,
+            reference,
+            lcsc,
+            force,
+            dry_run,
+        } => {
+            let mut ctx = load_project(project_path)?;
+            let library = load_library(&ctx)?;
+            let opts = online::FetchModelOptions {
+                parts: part,
+                references: reference,
+                lcsc,
+                force,
+                dry_run,
+            };
+            let (mut report, changed) =
+                online::fetch_easyeda_models(&mut ctx.project, &library, &ctx.dir, &opts)?;
+            let ok = report.get("ok").and_then(Value::as_bool).unwrap_or(false);
+            if changed && !dry_run {
+                let save = save_project(&mut ctx)?;
+                if let Some(obj) = report.as_object_mut() {
+                    obj.insert("save".into(), serde_json::to_value(&save).unwrap_or(Value::Null));
+                }
+            }
+            print_json(&report)?;
+            Ok(if ok { 0 } else { 2 })
+        }
+        LibCmd::StockCheck {
+            part,
+            update,
+            strict,
+        } => {
+            let ctx = load_project(project_path)?;
+            let library = load_library(&ctx)?;
+            let opts = online::StockCheckOptions {
+                parts: part,
+                update,
+                strict,
+            };
+            let report = online::stock_check(&ctx.project, &library, &ctx.dir, &opts)?;
+            let ok = report.get("ok").and_then(Value::as_bool).unwrap_or(false);
+            print_json(&report)?;
+            Ok(if ok { 0 } else { 2 })
         }
     }
 }
@@ -2475,9 +2757,63 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             via_smd_clearance,
             silk_pad_clearance,
             allow_via_in_pad,
+            preset,
         } => {
             let mut rules = ctx.project.design_rules.clone();
             let mut changed = false;
+            if let Some(preset) = preset.as_deref() {
+                let key = preset.trim().to_ascii_lowercase();
+                match key.as_str() {
+                    "jlcpcb-2layer" | "jlc-2layer" => {
+                        rules.min_track_width = 0.15;
+                        rules.min_clearance = 0.15;
+                        rules.min_via_diameter = 0.6;
+                        rules.min_via_drill = 0.3;
+                        rules.hole_clearance = 0.25;
+                        rules.copper_edge_clearance = 0.3;
+                        rules.min_annular_ring = 0.13;
+                        rules.hole_to_board_edge = 0.3;
+                        rules.solder_mask_web_mm = 0.1;
+                        rules.via_smd_clearance_mm = 0.0;
+                        rules.silk_pad_clearance_mm = 0.1;
+                        rules.allow_via_in_pad = false;
+                    }
+                    "jlcpcb-4layer" | "jlc-4layer" => {
+                        rules.min_track_width = 0.10;
+                        rules.min_clearance = 0.10;
+                        rules.min_via_diameter = 0.4;
+                        rules.min_via_drill = 0.2;
+                        rules.hole_clearance = 0.25;
+                        rules.copper_edge_clearance = 0.3;
+                        rules.min_annular_ring = 0.10;
+                        rules.hole_to_board_edge = 0.3;
+                        rules.solder_mask_web_mm = 0.1;
+                        rules.via_smd_clearance_mm = 0.0;
+                        rules.silk_pad_clearance_mm = 0.10;
+                        rules.allow_via_in_pad = false;
+                    }
+                    "jlcpcb-advanced" | "jlc-advanced" => {
+                        rules.min_track_width = 0.08;
+                        rules.min_clearance = 0.08;
+                        rules.min_via_diameter = 0.3;
+                        rules.min_via_drill = 0.15;
+                        rules.hole_clearance = 0.2;
+                        rules.copper_edge_clearance = 0.25;
+                        rules.min_annular_ring = 0.075;
+                        rules.hole_to_board_edge = 0.3;
+                        rules.solder_mask_web_mm = 0.08;
+                        rules.via_smd_clearance_mm = 0.0;
+                        rules.silk_pad_clearance_mm = 0.08;
+                        rules.allow_via_in_pad = false;
+                    }
+                    other => {
+                        return Err(format!(
+                            "unknown DFM preset '{other}' (jlcpcb-2layer, jlcpcb-4layer, jlcpcb-advanced)"
+                        ));
+                    }
+                }
+                changed = true;
+            }
             changed |= set_rule_value("--min-track-width", min_track_width, &mut rules.min_track_width)?;
             changed |= set_rule_value("--min-clearance", min_clearance, &mut rules.min_clearance)?;
             changed |= set_rule_value("--min-via-diameter", min_via_diameter, &mut rules.min_via_diameter)?;
@@ -2505,6 +2841,36 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             }
             ctx.project.design_rules = rules;
             result = json!({"ok": true, "design_rules": ctx.project.design_rules});
+        }
+        BoardCmd::SilkClean { clearance } => {
+            let clr = clearance.unwrap_or(0.1).max(0.0);
+            let hidden =
+                seda_cad::auto_hide_overlapping_silk_refs(&mut ctx.project, &library, clr);
+            result = json!({
+                "ok": true,
+                "clearance_mm": clr,
+                "hidden_count": hidden.len(),
+                "hidden": hidden,
+            });
+        }
+        BoardCmd::StitchVias {
+            net,
+            via_diameter,
+            via_drill,
+            width,
+            clearance,
+            max_vias,
+        } => {
+            result = stitch_plane_vias(
+                &mut ctx.project,
+                &library,
+                &net,
+                via_diameter,
+                via_drill,
+                width,
+                clearance,
+                max_vias,
+            )?;
         }
         BoardCmd::Set {
             reference,
@@ -3206,8 +3572,47 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
             no_avoid_plane_voids: eff.no_avoid_plane_voids,
             allow_via_in_pad,
         };
+        // Optional rip-up repair: when the incremental reroute is incomplete, find the nets
+        // whose copper blocks the failed pads, add them to the reroute set and retry.
+        let mut repair_rounds = 0usize;
+        let mut repair_added: Vec<String> = Vec::new();
+        let mut attempt_nets = nets.clone();
         let mut report =
-            incremental::run_incremental_route(&mut ctx.project, &library, &cfg, &nets)?;
+            incremental::run_incremental_route(&mut ctx.project, &library, &cfg, &attempt_nets)?;
+        if args.repair {
+            for _round in 0..3 {
+                let ok_now = report.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+                if ok_now {
+                    break;
+                }
+                let Some(plan) = report
+                    .get("plan")
+                    .and_then(|p| p.as_str())
+                    .map(PathBuf::from)
+                else {
+                    break;
+                };
+                let exclude: std::collections::BTreeSet<String> =
+                    attempt_nets.iter().cloned().collect();
+                let blockers = incremental::blocking_nets_near_unrouted(&ctx.project, &plan, &exclude, 0.9);
+                if blockers.is_empty() {
+                    break;
+                }
+                for b in blockers {
+                    if !attempt_nets.contains(&b) {
+                        attempt_nets.push(b.clone());
+                        repair_added.push(b);
+                    }
+                }
+                repair_rounds += 1;
+                report = incremental::run_incremental_route(
+                    &mut ctx.project,
+                    &library,
+                    &cfg,
+                    &attempt_nets,
+                )?;
+            }
+        }
         progress::emit("import", "Saving and running DRC");
         progress::check_cancelled()?;
         let inc_ok = report.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -3282,6 +3687,9 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
             o.insert("kicad_drc".into(), kicad_drc);
             o.insert("save".into(), json!(save));
             o.insert("summary".into(), inc_summary);
+            o.insert("repair_rounds".into(), json!(repair_rounds));
+            o.insert("repair_nets_added".into(), json!(repair_added));
+            o.insert("attempt_nets".into(), json!(attempt_nets));
         }
         print_json(&report)?;
         return Ok(if ok { 0 } else { 2 });
@@ -3564,6 +3972,288 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
     });
     print_json(&report)?;
     Ok(if ok { 0 } else { 2 })
+}
+
+/// Add dog-bone vias + short stubs next to SMD pads of `net` so pads can connect to inner or
+/// bottom plane pours through the via. Candidate via positions are searched in rings around
+/// each pad and validated against pads, tracks, vias, drilled holes, board edge, via-in-pad
+/// (no overlap with any pad copper) and hole-clearance rules.
+#[allow(clippy::too_many_arguments)]
+fn stitch_plane_vias(
+    project: &mut Project,
+    library: &Library,
+    net: &str,
+    via_diameter: Option<f64>,
+    via_drill: Option<f64>,
+    width: Option<f64>,
+    clearance: Option<f64>,
+    max_vias: Option<usize>,
+) -> Result<Value, String> {
+    use seda_core::{
+        dist, point_in_polygon, point_polygon_distance, point_seg_distance, seg_polygon_distance,
+        seg_seg_distance, Point2,
+    };
+    let net = net.trim();
+    if net.is_empty() {
+        return Err("--net must not be empty".into());
+    }
+    let via_d = via_diameter.unwrap_or(0.4);
+    let via_dr = via_drill.unwrap_or(0.2);
+    let rules = project.design_rules.clone();
+    if !(via_d.is_finite() && via_d > 0.0 && via_dr.is_finite() && via_dr > 0.0) {
+        return Err("via diameter and drill must be positive numbers".into());
+    }
+    if via_d + 1e-9 < rules.min_via_diameter || via_dr + 1e-9 < rules.min_via_drill {
+        return Err(format!(
+            "via {:.2}/{:.2} mm is below design rules (min {:.2}/{:.2} mm)",
+            via_d, via_dr, rules.min_via_diameter, rules.min_via_drill
+        ));
+    }
+    if via_d - via_dr + 1e-9 < 2.0 * rules.min_annular_ring {
+        return Err(format!(
+            "via {:.2}/{:.2} mm violates min annular ring {:.3} mm",
+            via_d, via_dr, rules.min_annular_ring
+        ));
+    }
+    let stub_w = width.unwrap_or(0.2);
+    if stub_w + 1e-9 < rules.min_track_width {
+        return Err(format!(
+            "stub width {:.2} mm is below min track width {:.2} mm",
+            stub_w, rules.min_track_width
+        ));
+    }
+    let clearance_for = |project: &Project, other: &str| -> f64 {
+        clearance
+            .unwrap_or(0.0)
+            .max(project.netclass_for(net).clearance)
+            .max(project.netclass_for(other).clearance)
+            .max(project.design_rules.min_clearance)
+    };
+    let hole_clr = rules.hole_clearance.max(0.0);
+    let edge_clr = rules.copper_edge_clearance.max(0.0);
+    let bb = project.board.outline_bbox().unwrap_or([0.0, 0.0, 100.0, 100.0]);
+    let copper_count = project.board.copper_count();
+    let bottom_layer = copper_count.saturating_sub(1);
+    let pads = seda_cad::collect_pads(project, library);
+    let via_r = via_d / 2.0;
+    let drill_r = via_dr / 2.0;
+    let stub_hw = stub_w / 2.0;
+    let seg_pad_distance = |a: Point2, b: Point2, p: &seda_cad::PadCopper| -> f64 {
+        if p.is_circle {
+            (point_seg_distance(p.center, a, b) - p.radius).max(0.0)
+        } else if p.polygon.len() >= 3 {
+            if point_in_polygon(a, &p.polygon) || point_in_polygon(b, &p.polygon) {
+                0.0
+            } else {
+                seg_polygon_distance(a, b, &p.polygon)
+            }
+        } else {
+            f64::INFINITY
+        }
+    };
+    let targets: Vec<seda_cad::PadCopper> = pads
+        .iter()
+        .filter(|p| {
+            p.smd
+                && p.net == net
+                && (p.layers.contains(&0) || p.layers.contains(&bottom_layer))
+        })
+        .cloned()
+        .collect();
+    let limit = max_vias.unwrap_or(0);
+    let mut created: Vec<Value> = Vec::new();
+    let mut skipped_existing = 0usize;
+    let mut skipped_blocked = 0usize;
+    for pad in &targets {
+        if limit > 0 && created.len() >= limit {
+            break;
+        }
+        let layer = if pad.layers.contains(&0) { 0usize } else { bottom_layer };
+        if project
+            .board
+            .vias
+            .iter()
+            .any(|v| v.net == net && dist(Point2::new(v.x, v.y), pad.center) <= 0.9)
+        {
+            skipped_existing += 1;
+            continue;
+        }
+        let pad_r = 0.5 * pad.width.max(pad.height);
+        let mut chosen: Option<Point2> = None;
+        'rings: for ring in 0..16 {
+            let r = pad_r + 0.35 + ring as f64 * 0.08;
+            for k in 0..24 {
+                let ang = (k as f64) * std::f64::consts::TAU / 24.0;
+                let x = ((pad.center.x + r * ang.cos()) / 0.05).round() * 0.05;
+                let y = ((pad.center.y + r * ang.sin()) / 0.05).round() * 0.05;
+                if x - via_r < bb[0] + edge_clr - 1e-9
+                    || x + via_r > bb[2] - edge_clr + 1e-9
+                    || y - via_r < bb[1] + edge_clr - 1e-9
+                    || y + via_r > bb[3] - edge_clr + 1e-9
+                {
+                    continue;
+                }
+                let c = Point2::new(x, y);
+                let mut ok = true;
+                // Pads: no overlap with any pad copper (via-in-pad forbidden), clearances to other nets.
+                for p in &pads {
+                    let d = if p.is_circle {
+                        (dist(c, p.center) - p.radius).max(0.0)
+                    } else if p.polygon.len() >= 3 {
+                        if point_in_polygon(c, &p.polygon) {
+                            0.0
+                        } else {
+                            point_polygon_distance(c, &p.polygon)
+                        }
+                    } else {
+                        continue;
+                    };
+                    if d < via_r + 0.03 {
+                        ok = false;
+                        break;
+                    }
+                    if p.net != net {
+                        if d < via_r + clearance_for(project, &p.net)
+                            || d < drill_r + hole_clr
+                        {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    if !p.smd && p.drill_mm > 0.0 && p.net != net {
+                        if dist(c, p.center) < drill_r + p.drill_mm / 2.0 + hole_clr {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+                if !ok {
+                    continue;
+                }
+                for t in &project.board.tracks {
+                    if t.net == net {
+                        continue;
+                    }
+                    let clr = clearance_for(project, &t.net);
+                    let hw = t.width / 2.0;
+                    for (a, b) in t.segments() {
+                        let d = point_seg_distance(c, a, b) - hw;
+                        if d < via_r + clr || d < drill_r + hole_clr {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    if !ok {
+                        break;
+                    }
+                }
+                if !ok {
+                    continue;
+                }
+                for v in &project.board.vias {
+                    if v.net == net {
+                        continue;
+                    }
+                    let d = dist(c, Point2::new(v.x, v.y));
+                    if d < via_r + v.diameter / 2.0 + clearance_for(project, &v.net)
+                        || d < drill_r + v.drill / 2.0 + hole_clr
+                    {
+                        ok = false;
+                        break;
+                    }
+                }
+                if !ok {
+                    continue;
+                }
+                // Stub track from pad centre to via.
+                for p in &pads {
+                    if p.net == net {
+                        continue;
+                    }
+                    if seg_pad_distance(pad.center, c, p)
+                        < stub_hw + clearance_for(project, &p.net)
+                    {
+                        ok = false;
+                        break;
+                    }
+                }
+                if !ok {
+                    continue;
+                }
+                for t in &project.board.tracks {
+                    if t.net == net || t.layer != layer {
+                        continue;
+                    }
+                    let clr = clearance_for(project, &t.net) + stub_hw + t.width / 2.0;
+                    for (a, b) in t.segments() {
+                        if seg_seg_distance(pad.center, c, a, b) < clr {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    if !ok {
+                        break;
+                    }
+                }
+                if !ok {
+                    continue;
+                }
+                for v in &project.board.vias {
+                    if v.net == net {
+                        continue;
+                    }
+                    if point_seg_distance(Point2::new(v.x, v.y), pad.center, c)
+                        < stub_hw + v.diameter / 2.0 + clearance_for(project, &v.net)
+                    {
+                        ok = false;
+                        break;
+                    }
+                }
+                if ok {
+                    chosen = Some(c);
+                    break 'rings;
+                }
+            }
+        }
+        let Some(vc) = chosen else {
+            skipped_blocked += 1;
+            continue;
+        };
+        let layer_name = project
+            .board
+            .layer_name(layer)
+            .unwrap_or("F.Cu")
+            .to_string();
+        let via_id = seda_cad::add_via(project, net, vc.x, vc.y, Some(via_d), Some(via_dr))?;
+        let track_id = seda_cad::add_track(
+            project,
+            net,
+            &layer_name,
+            Some(stub_w),
+            vec![pad.center, vc],
+        )?;
+        created.push(json!({
+            "reference": pad.reference,
+            "pad": pad.number,
+            "via": via_id,
+            "track": track_id,
+            "x": vc.x,
+            "y": vc.y,
+            "layer": layer_name,
+        }));
+    }
+    Ok(json!({
+        "ok": true,
+        "net": net,
+        "via_diameter": via_d,
+        "via_drill": via_dr,
+        "stub_width": stub_w,
+        "target_pads": targets.len(),
+        "created_count": created.len(),
+        "skipped_existing_via": skipped_existing,
+        "skipped_blocked": skipped_blocked,
+        "created": created,
+    }))
 }
 
 // ---------------------------------------------------------------------------

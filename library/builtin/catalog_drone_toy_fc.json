@@ -7,7 +7,7 @@
       "id": "DFC_CL21A106KAYNNNE",
       "name": "10uF/25V 0805",
       "category": "Capacitor",
-      "description": "10uF 25V X5R \u00b110% 0805 MLCC (Samsung Electro-Mechanics)",
+      "description": "10uF 25V X5R ±10% 0805 MLCC (Samsung Electro-Mechanics)",
       "mpn": "CL21A106KAYNNNE",
       "manufacturer": "Samsung Electro-Mechanics",
       "datasheet": "",
@@ -142,7 +142,7 @@
       "id": "DFC_CL05B104KB54PNC",
       "name": "100n 0402",
       "category": "Capacitor",
-      "description": "100nF 50V X7R \u00b110% 0402 MLCC (Samsung Electro-Mechanics)",
+      "description": "100nF 50V X7R ±10% 0402 MLCC (Samsung Electro-Mechanics)",
       "mpn": "CL05B104KB54PNC",
       "manufacturer": "Samsung Electro-Mechanics",
       "datasheet": "",
@@ -277,7 +277,7 @@
       "id": "DFC_CL31A107MQHNNNE",
       "name": "100uF/6.3V 1206",
       "category": "Capacitor",
-      "description": "100uF 6.3V X5R \u00b120% 1206 MLCC (Samsung Electro-Mechanics)",
+      "description": "100uF 6.3V X5R ±20% 1206 MLCC (Samsung Electro-Mechanics)",
       "mpn": "CL31A107MQHNNNE",
       "manufacturer": "Samsung Electro-Mechanics",
       "datasheet": "",
@@ -338,7 +338,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 90.0
             },
             {
@@ -352,7 +352,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 90.0
             }
           ],
@@ -412,7 +412,7 @@
       "id": "DFC_CL21A226MAQNNNE",
       "name": "22uF/10V 0805",
       "category": "Capacitor",
-      "description": "22uF 25V X5R \u00b120% 0805 MLCC (Samsung Electro-Mechanics)",
+      "description": "22uF 25V X5R ±20% 0805 MLCC (Samsung Electro-Mechanics)",
       "mpn": "CL21A226MAQNNNE",
       "manufacturer": "Samsung Electro-Mechanics",
       "datasheet": "",
@@ -547,7 +547,7 @@
       "id": "DFC_0402CG200J500NT",
       "name": "20p 0402",
       "category": "Capacitor",
-      "description": "20pF 50V C0G \u00b15% 0402 MLCC (FH)",
+      "description": "20pF 50V C0G ±5% 0402 MLCC (FH)",
       "mpn": "0402CG200J500NT",
       "manufacturer": "FH",
       "datasheet": "",
@@ -682,7 +682,7 @@
       "id": "DFC_CC0402KRX7R9BB222",
       "name": "2.2nF 0402",
       "category": "Capacitor",
-      "description": "2.2nF 50V X7R \u00b110% 0402 MLCC (YAGEO)",
+      "description": "2.2nF 50V X7R ±10% 0402 MLCC (YAGEO)",
       "mpn": "CC0402KRX7R9BB222",
       "manufacturer": "YAGEO",
       "datasheet": "",
@@ -952,7 +952,7 @@
       "id": "DFC_CC0402BRNPO9BN1R5",
       "name": "1.5pF 0402",
       "category": "Capacitor",
-      "description": "1.5pF 50V C0G/NP0 \u00b10.1pF 0402 MLCC (YAGEO)",
+      "description": "1.5pF 50V C0G/NP0 ±0.1pF 0402 MLCC (YAGEO)",
       "mpn": "CC0402BRNPO9BN1R5",
       "manufacturer": "YAGEO",
       "datasheet": "",
@@ -1087,7 +1087,7 @@
       "id": "DFC_CC0402BRNPO9BN1R0",
       "name": "1.0pF 0402",
       "category": "Capacitor",
-      "description": "1.0pF 50V C0G/NP0 \u00b10.1pF 0402 MLCC (YAGEO)",
+      "description": "1.0pF 50V C0G/NP0 ±0.1pF 0402 MLCC (YAGEO)",
       "mpn": "CC0402BRNPO9BN1R0",
       "manufacturer": "YAGEO",
       "datasheet": "",
@@ -1222,7 +1222,7 @@
       "id": "DFC_CC0402KRX7R9BB333",
       "name": "33nF 0402",
       "category": "Capacitor",
-      "description": "33nF 50V X7R \u00b110% 0402 MLCC (YAGEO)",
+      "description": "33nF 50V X7R ±10% 0402 MLCC (YAGEO)",
       "mpn": "CC0402KRX7R9BB333",
       "manufacturer": "YAGEO",
       "datasheet": "",
@@ -1357,7 +1357,7 @@
       "id": "DFC_CL10A105KB8NNNC",
       "name": "1uF 0603",
       "category": "Capacitor",
-      "description": "1uF 50V X5R \u00b110% 0603 MLCC (Samsung Electro-Mechanics)",
+      "description": "1uF 50V X5R ±10% 0603 MLCC (Samsung Electro-Mechanics)",
       "mpn": "CL10A105KB8NNNC",
       "manufacturer": "Samsung Electro-Mechanics",
       "datasheet": "",
@@ -1492,7 +1492,7 @@
       "id": "DFC_CC0402JRNPO9BN270",
       "name": "27p 0402",
       "category": "Capacitor",
-      "description": "27pF 50V C0G/NP0 \u00b15% 0402 MLCC (YAGEO)",
+      "description": "27pF 50V C0G/NP0 ±5% 0402 MLCC (YAGEO)",
       "mpn": "CC0402JRNPO9BN270",
       "manufacturer": "YAGEO",
       "datasheet": "",
@@ -1688,7 +1688,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -1702,7 +1702,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             }
           ],
@@ -1823,7 +1823,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -1837,7 +1837,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             }
           ],
@@ -1959,7 +1959,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -1973,7 +1973,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             }
           ],
@@ -2377,7 +2377,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "2",
@@ -2391,7 +2391,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "MP",
@@ -2558,8 +2558,8 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
-              "rotation": 270.0
+              "layer": "top",
+              "rotation": 0.0
             },
             {
               "number": "2",
@@ -2572,8 +2572,8 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
-              "rotation": 270.0
+              "layer": "top",
+              "rotation": 0.0
             },
             {
               "number": "3",
@@ -2586,8 +2586,8 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
-              "rotation": 270.0
+              "layer": "top",
+              "rotation": 0.0
             },
             {
               "number": "4",
@@ -2600,8 +2600,8 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
-              "rotation": 270.0
+              "layer": "top",
+              "rotation": 0.0
             },
             {
               "number": "MP",
@@ -2614,7 +2614,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 270.0
             },
             {
@@ -2628,7 +2628,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 270.0
             }
           ],
@@ -2804,7 +2804,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "2",
@@ -2818,7 +2818,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "3",
@@ -2832,7 +2832,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "4",
@@ -2846,7 +2846,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "5",
@@ -2860,7 +2860,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "6",
@@ -2874,7 +2874,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "7",
@@ -2888,7 +2888,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "8",
@@ -2902,7 +2902,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             }
           ],
           "courtyard": [
@@ -3170,7 +3170,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -3184,7 +3184,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             }
           ],
@@ -3985,7 +3985,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 180.0
             },
             {
@@ -3999,7 +3999,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 180.0
             }
           ],
@@ -4121,7 +4121,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 180.0
             },
             {
@@ -4135,7 +4135,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 180.0
             }
           ],
@@ -4311,7 +4311,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -4325,7 +4325,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -4339,7 +4339,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -4353,7 +4353,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -4367,7 +4367,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -4381,7 +4381,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -4395,7 +4395,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -4409,7 +4409,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             }
           ],
@@ -4629,7 +4629,7 @@
       "id": "DFC_0402WGF1003TCE",
       "name": "100k 0402",
       "category": "Resistor",
-      "description": "100kOhm \u00b11% 50V 62.5mW 0402 thick film resistor (UNI-ROYAL)",
+      "description": "100kOhm ±1% 50V 62.5mW 0402 thick film resistor (UNI-ROYAL)",
       "mpn": "0402WGF1003TCE",
       "manufacturer": "UNI-ROYAL",
       "datasheet": "",
@@ -4764,7 +4764,7 @@
       "id": "DFC_0402WGF1000TCE",
       "name": "100 0402",
       "category": "Resistor",
-      "description": "100Ohm \u00b11% 50V 62.5mW 0402 thick film resistor (UNI-ROYAL)",
+      "description": "100Ohm ±1% 50V 62.5mW 0402 thick film resistor (UNI-ROYAL)",
       "mpn": "0402WGF1000TCE",
       "manufacturer": "UNI-ROYAL",
       "datasheet": "",
@@ -4899,7 +4899,7 @@
       "id": "DFC_0402WGF1004TCE",
       "name": "1M 0402",
       "category": "Resistor",
-      "description": "1MOhm \u00b11% 50V 62.5mW 0402 thick film resistor (UNI-ROYAL)",
+      "description": "1MOhm ±1% 50V 62.5mW 0402 thick film resistor (UNI-ROYAL)",
       "mpn": "0402WGF1004TCE",
       "manufacturer": "UNI-ROYAL",
       "datasheet": "",
@@ -5034,7 +5034,7 @@
       "id": "DFC_0402WGF2202TCE",
       "name": "22k 0402",
       "category": "Resistor",
-      "description": "22kOhm \u00b11% 50V 62.5mW 0402 thick film resistor (UNI-ROYAL)",
+      "description": "22kOhm ±1% 50V 62.5mW 0402 thick film resistor (UNI-ROYAL)",
       "mpn": "0402WGF2202TCE",
       "manufacturer": "UNI-ROYAL",
       "datasheet": "",
@@ -5169,7 +5169,7 @@
       "id": "DFC_0402WGF1002TCE",
       "name": "10k 0402",
       "category": "Resistor",
-      "description": "10kOhm \u00b11% 50V 62.5mW 0402 thick film resistor (UNI-ROYAL)",
+      "description": "10kOhm ±1% 50V 62.5mW 0402 thick film resistor (UNI-ROYAL)",
       "mpn": "0402WGF1002TCE",
       "manufacturer": "UNI-ROYAL",
       "datasheet": "",
@@ -5304,7 +5304,7 @@
       "id": "DFC_0402WGF2201TCE",
       "name": "2.2k 0402",
       "category": "Resistor",
-      "description": "2.2kOhm \u00b11% 50V 62.5mW 0402 thick film resistor (UNI-ROYAL)",
+      "description": "2.2kOhm ±1% 50V 62.5mW 0402 thick film resistor (UNI-ROYAL)",
       "mpn": "0402WGF2201TCE",
       "manufacturer": "UNI-ROYAL",
       "datasheet": "",
@@ -5758,62 +5758,6 @@
           "default": true,
           "pads": [
             {
-              "number": "",
-              "name": "",
-              "x": -0.3,
-              "y": -0.5,
-              "width": 0.48,
-              "height": 0.81,
-              "shape": "round_rect",
-              "smd": true,
-              "drill_mm": 0.0,
-              "plated": true,
-              "layer": "bottom",
-              "rotation": 0.0
-            },
-            {
-              "number": "",
-              "name": "",
-              "x": -0.3,
-              "y": 0.5,
-              "width": 0.48,
-              "height": 0.81,
-              "shape": "round_rect",
-              "smd": true,
-              "drill_mm": 0.0,
-              "plated": true,
-              "layer": "bottom",
-              "rotation": 0.0
-            },
-            {
-              "number": "",
-              "name": "",
-              "x": 0.3,
-              "y": -0.5,
-              "width": 0.48,
-              "height": 0.81,
-              "shape": "round_rect",
-              "smd": true,
-              "drill_mm": 0.0,
-              "plated": true,
-              "layer": "bottom",
-              "rotation": 0.0
-            },
-            {
-              "number": "",
-              "name": "",
-              "x": 0.3,
-              "y": 0.5,
-              "width": 0.48,
-              "height": 0.81,
-              "shape": "round_rect",
-              "smd": true,
-              "drill_mm": 0.0,
-              "plated": true,
-              "layer": "bottom",
-              "rotation": 0.0
-            },
-            {
               "number": "1",
               "name": "1",
               "x": -1.2125,
@@ -5824,7 +5768,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -5838,7 +5782,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -5852,7 +5796,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -5866,7 +5810,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -5880,7 +5824,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -5894,7 +5838,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -5908,7 +5852,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -5922,7 +5866,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -5936,7 +5880,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -5950,7 +5894,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -5964,7 +5908,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             }
           ],
@@ -6247,62 +6191,6 @@
           "default": true,
           "pads": [
             {
-              "number": "",
-              "name": "",
-              "x": -0.625,
-              "y": -0.625,
-              "width": 1.01,
-              "height": 1.01,
-              "shape": "round_rect",
-              "smd": true,
-              "drill_mm": 0.0,
-              "plated": true,
-              "layer": "top",
-              "rotation": 90.0
-            },
-            {
-              "number": "",
-              "name": "",
-              "x": -0.625,
-              "y": 0.625,
-              "width": 1.01,
-              "height": 1.01,
-              "shape": "round_rect",
-              "smd": true,
-              "drill_mm": 0.0,
-              "plated": true,
-              "layer": "top",
-              "rotation": 90.0
-            },
-            {
-              "number": "",
-              "name": "",
-              "x": 0.625,
-              "y": -0.625,
-              "width": 1.01,
-              "height": 1.01,
-              "shape": "round_rect",
-              "smd": true,
-              "drill_mm": 0.0,
-              "plated": true,
-              "layer": "top",
-              "rotation": 90.0
-            },
-            {
-              "number": "",
-              "name": "",
-              "x": 0.625,
-              "y": 0.625,
-              "width": 1.01,
-              "height": 1.01,
-              "shape": "round_rect",
-              "smd": true,
-              "drill_mm": 0.0,
-              "plated": true,
-              "layer": "top",
-              "rotation": 90.0
-            },
-            {
               "number": "1",
               "name": "1",
               "x": -1.9375,
@@ -6314,7 +6202,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "2",
@@ -6328,7 +6216,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "3",
@@ -6342,7 +6230,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "4",
@@ -6356,7 +6244,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "5",
@@ -6370,7 +6258,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "6",
@@ -6384,7 +6272,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "7",
@@ -6398,7 +6286,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "8",
@@ -6412,7 +6300,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "9",
@@ -6426,7 +6314,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "10",
@@ -6440,7 +6328,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "11",
@@ -6454,7 +6342,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "12",
@@ -6468,7 +6356,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "13",
@@ -6482,7 +6370,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "14",
@@ -6496,7 +6384,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "15",
@@ -6510,7 +6398,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "16",
@@ -6524,7 +6412,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "17",
@@ -6538,7 +6426,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "18",
@@ -6552,7 +6440,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "19",
@@ -6566,7 +6454,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "20",
@@ -6580,7 +6468,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             },
             {
               "number": "21",
@@ -6594,7 +6482,7 @@
               "drill_mm": 0.0,
               "plated": true,
               "layer": "top",
-              "rotation": 90.0
+              "rotation": 0.0
             }
           ],
           "courtyard": [
@@ -8694,34 +8582,6 @@
           "default": true,
           "pads": [
             {
-              "number": "",
-              "name": "",
-              "x": 0.0,
-              "y": -0.4,
-              "width": 0.73,
-              "height": 0.64,
-              "shape": "round_rect",
-              "smd": true,
-              "drill_mm": 0.0,
-              "plated": true,
-              "layer": "bottom",
-              "rotation": 0.0
-            },
-            {
-              "number": "",
-              "name": "",
-              "x": 0.0,
-              "y": 0.4,
-              "width": 0.73,
-              "height": 0.64,
-              "shape": "round_rect",
-              "smd": true,
-              "drill_mm": 0.0,
-              "plated": true,
-              "layer": "bottom",
-              "rotation": 0.0
-            },
-            {
               "number": "1",
               "name": "1",
               "x": -0.95,
@@ -8732,7 +8592,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -8746,7 +8606,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -8760,7 +8620,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -8774,7 +8634,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -8788,7 +8648,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -8802,7 +8662,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -8816,7 +8676,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -8830,7 +8690,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             },
             {
@@ -8844,7 +8704,7 @@
               "smd": true,
               "drill_mm": 0.0,
               "plated": true,
-              "layer": "bottom",
+              "layer": "top",
               "rotation": 0.0
             }
           ],
@@ -8905,7 +8765,7 @@
       "id": "DFC_XL2EL89COI-111YLC-16M",
       "name": "16MHz 3225",
       "category": "Crystal",
-      "description": "16MHz \u00b110ppm 12pF 50Ohm SMD3225-4P crystal (YXC)",
+      "description": "16MHz ±10ppm 12pF 50Ohm SMD3225-4P crystal (YXC)",
       "mpn": "XL2EL89COI-111YLC-16M",
       "manufacturer": "YXC",
       "datasheet": "",
@@ -9087,7 +8947,7 @@
       "id": "DFC_XC32M4-8.000-F18LJDT",
       "name": "8MHz 3225",
       "category": "Crystal",
-      "description": "8MHz \u00b120ppm 18pF 200Ohm SMD3225-4P crystal (HCI)",
+      "description": "8MHz ±20ppm 18pF 200Ohm SMD3225-4P crystal (HCI)",
       "mpn": "XC32M4-8.000-F18LJDT",
       "manufacturer": "HCI",
       "datasheet": "",

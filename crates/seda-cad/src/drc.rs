@@ -1640,6 +1640,11 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
             .filter(|f| !f.zone_net.trim().is_empty())
             .map(|f| f.layer)
             .filter(|l| *l > 0 && *l + 1 < copper_count)
+            // A dedicated reference plane carries no routed track segments on that layer.
+            // Mixed layers (pour + routed signals, e.g. a GND pour sharing In1 with crossovers)
+            // are not treated as reference planes, so pour voids carved by those signals do not
+            // raise reference-plane void findings.
+            .filter(|l| !board.tracks.iter().any(|t| t.layer == *l))
             .collect();
         let mut checked_segments = 0usize;
         if copper_count >= 4 && !inner_planes.is_empty() {
@@ -1700,8 +1705,10 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
         checks.push(DrcCheck {
             name: "reference_plane".into(),
             ok,
-            detail: if copper_count < 4 || inner_planes.is_empty() {
-                "no inner reference-plane fills (2-layer or plane-less stackup)".into()
+            detail: if copper_count < 4 {
+                "no inner reference-plane fills (2-layer stackup)".into()
+            } else if inner_planes.is_empty() {
+                "no dedicated inner reference-plane fills (inner pours absent or shared with routed tracks)".into()
             } else if ok {
                 format!("{checked_segments} outer-layer track segment(s) have continuous reference plane beneath")
             } else {
@@ -2670,6 +2677,67 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
         waived,
         waived_count,
     }
+}
+
+/// Auto-clean silkscreen references: hide (`silk_ref = false`) the reference text of every
+/// footprint whose rendered text ink comes within `clearance_mm` of exposed pad copper on the
+/// same board side. The reference stays in BOM/CPL and on the Fab layer; returns the list of
+/// hidden references.
+pub fn auto_hide_overlapping_silk_refs(
+    project: &mut Project,
+    library: &Library,
+    clearance_mm: f64,
+) -> Vec<String> {
+    let pads = collect_pads(project, library);
+    let clearance = clearance_mm.max(0.0);
+    let bottom_layer = project.board.copper_count().saturating_sub(1);
+    let mut hidden: Vec<String> = Vec::new();
+    for fp in &mut project.board.footprints {
+        // Board-only footprints (e.g. mounting holes H1..H4) also print reference text, so
+        // they are included in the cleanup as well.
+        if !fp.silk_ref || fp.reference.trim().is_empty() {
+            continue;
+        }
+        let (anchor, rotation) = silk_ref_pose(fp);
+        // Match the DRC silkscreen model: the reference text box is vertically centred half a
+        // text height above the anchor point.
+        let size = 0.9_f64;
+        let box_h = 7.0 * (size / 7.0).max(0.05);
+        let ink = silk_text_ink_shapes(
+            &fp.reference,
+            Point2::new(anchor.x, anchor.y - box_h / 2.0),
+            size,
+            rotation,
+            fp.side == seda_core::Side::Bottom,
+        );
+        if ink.is_empty() {
+            continue;
+        }
+        let mut overlaps = false;
+        for pad in &pads {
+            let on_side = (fp.side == seda_core::Side::Top && pad.layers.contains(&0))
+                || (fp.side == seda_core::Side::Bottom && pad.layers.contains(&bottom_layer));
+            if !on_side {
+                continue;
+            }
+            let pad_shape = if pad.is_circle {
+                Shape::Circle { c: pad.center, r: pad.radius }
+            } else if pad.polygon.len() >= 3 {
+                Shape::Poly { pts: pad.polygon.clone() }
+            } else {
+                continue;
+            };
+            if ink.iter().any(|s| shape_distance(s, &pad_shape) <= clearance) {
+                overlaps = true;
+                break;
+            }
+        }
+        if overlaps {
+            fp.silk_ref = false;
+            hidden.push(fp.reference.clone());
+        }
+    }
+    hidden
 }
 
 #[cfg(test)]

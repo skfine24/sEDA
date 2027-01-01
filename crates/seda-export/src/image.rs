@@ -1534,7 +1534,8 @@ fn build_scene_view(
     let thickness = board.thickness_mm as f32;
     let yaw = if yaw.is_finite() { yaw } else { 0.62 };
     let pitch = if pitch.is_finite() {
-        pitch.clamp(-1.45, 1.45)
+        // Full orbit: +90 deg = top-down, 0 = side, -90 deg = bottom-up.
+        pitch.clamp(-std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2)
     } else {
         0.92
     };
@@ -1562,6 +1563,16 @@ fn build_scene_view(
     let bottom_layer = board.copper_count().saturating_sub(1);
     let has_bottom = bottom_layer > 0;
     for p in collect_pads(project, library) {
+        // Non-plated drilled holes (NPTH mounting holes, tooling holes) carry no copper
+        // layers, so draw their openings as dark flat overlays on both board surfaces.
+        if !p.smd && !p.plated && p.drill_mm > 0.0 {
+            let r = (p.drill_mm / 2.0).max(0.05);
+            for hole_z in [0.05f32, -thickness - 0.05] {
+                let hole = circle_pts(p.center.x, p.center.y, r, 20);
+                scene.add_poly_extruded_flat(&hole, hole_z, [10, 14, 18]);
+            }
+            continue;
+        }
         let on_top = p.layers.contains(&0);
         let on_bottom = has_bottom && p.layers.contains(&bottom_layer);
         if !on_top && !on_bottom {
@@ -1773,32 +1784,11 @@ impl Scene {
 }
 
 fn render_scene(scene: &Scene, width: u32, height: u32) -> Vec<u8> {
-    // Soft projected floor shadow: project every scene triangle along a fixed light
-    // direction onto a floor plane just below the lowest geometry.
-    let mut draw_tris: Vec<Tri> = scene.tris.clone();
-    let min_z = scene
-        .tris
-        .iter()
-        .flat_map(|t| t.p.iter())
-        .fold(f32::INFINITY, |m, p| m.min(p.z));
-    if min_z.is_finite() {
-        let floor_z = min_z - 0.6;
-        let shadow = [206u8, 213, 223];
-        let cast = |p: Vec3| -> Vec3 {
-            let dz = (p.z - floor_z).max(0.0);
-            Vec3 {
-                x: p.x + dz * 0.38,
-                y: p.y - dz * 0.46,
-                z: floor_z,
-            }
-        };
-        for tri in &scene.tris {
-            draw_tris.push(Tri {
-                p: [cast(tri.p[0]), cast(tri.p[1]), cast(tri.p[2])],
-                colors: [shadow, shadow, shadow],
-            });
-        }
-    }
+    // No floor shadow plane: the projected floor triangles used to occlude the board
+    // underside whenever the camera pitched below the board (pitch < 0) and were always
+    // visible as a light-grey backdrop. Render only real scene geometry so any orbit
+    // angle (top, side, underside) shows the board unobstructed.
+    let draw_tris: Vec<Tri> = scene.tris.clone();
     let (sx_min, sx_max, sy_min, sy_max) = draw_tris
         .iter()
         .flat_map(|t| t.p.iter())
@@ -1911,7 +1901,8 @@ pub fn board_png_3d_with_base(
 }
 
 /// Native 3D PNG render with explicit camera angles in radians (yaw around the
-/// board normal plane, pitch elevation clamped to [-1.45, 1.45] rad).
+/// board normal plane, pitch elevation clamped to [-pi/2, pi/2] rad: +pi/2 is
+/// top-down, 0 is edge-on, -pi/2 is bottom-up).
 pub fn board_png_3d_with_base_view(
     project: &Project,
     library: &Library,
@@ -1991,11 +1982,19 @@ pub fn model_inventory(project: &Project, library: &Library, base_dir: Option<&P
             .as_deref()
             .and_then(|m| resolve_model_path(m, base_dir, library, &fp.part_id))
             .map(|p| p.to_string_lossy().to_string());
+        // PCB-only footprints (board-only mechanical parts and non-BOM solder pads / test
+        // points / connectors) have no physical component to model, so they are reported
+        // as `board_only` instead of `no_model`.
+        let pcb_only_part = !fp.board_only
+            && library
+                .get(&fp.part_id)
+                .map(|p| !p.in_bom)
+                .unwrap_or(false);
         let status = if resolved.is_some() {
             "resolved"
         } else if model.is_some() {
             "missing_file"
-        } else if fp.board_only {
+        } else if fp.board_only || pcb_only_part {
             "board_only"
         } else {
             "no_model"

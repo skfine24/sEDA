@@ -16,7 +16,7 @@ use seda_core::{
 use seda_library::Library;
 use seda_schematic::extract_netlist;
 
-pub use drc::{run_drc, DrcCheck, DrcReport, DrcWaivedItem};
+pub use drc::{auto_hide_overlapping_silk_refs, run_drc, DrcCheck, DrcReport, DrcWaivedItem};
 pub use render::render_board_svg;
 pub use stats::board_stats;
 pub use zone_fill::zone_fill_runs;

@@ -101,6 +101,28 @@ fn tools() -> Value {
             }), &["records"])
         },
         {
+            "name": "seda_library_fetch_model",
+            "description": "Fetch EasyEDA/LCSC 3D STEP models (public EasyEDA API) for library parts/footprints and assign them to board footprints as libs/3dmodels/lcsc_<code>.step. Resolves the LCSC code from part sourcing (or explicit lcsc for a single part). Footprints that already have a model are skipped unless force=true; dry_run only reports the plan. Saves the project when assignments change.",
+            "inputSchema": schema(json!({
+                "project": project,
+                "parts": {"type": "array", "items": {"type": "string"}, "description": "Library part ids (default: all board footprints)"},
+                "references": {"type": "array", "items": {"type": "string"}, "description": "Footprint references (overrides parts)"},
+                "lcsc": {"type": "string", "description": "Explicit LCSC code, e.g. C14663 (single selected part only)"},
+                "force": {"type": "boolean", "description": "Re-download and replace existing model assignments"},
+                "dry_run": {"type": "boolean", "description": "Plan only, no network or writes"}
+            }), &[])
+        },
+        {
+            "name": "seda_library_stock_check",
+            "description": "Live LCSC stock/price/MPN check for project parts via the public JLCPCB parts search API. Parts without an LCSC sourcing code are skipped. update=true writes live stock/price to library/sourcing_verified.json via the sourcing verifier (marks entries verified); strict=true reports ok=false when any part is out of stock or its MPN does not match.",
+            "inputSchema": schema(json!({
+                "project": project,
+                "parts": {"type": "array", "items": {"type": "string"}, "description": "Library part ids (default: every part referenced by the project)"},
+                "update": {"type": "boolean"},
+                "strict": {"type": "boolean"}
+            }), &[])
+        },
+        {
             "name": "seda_schematic_describe",
             "description": "Describe the schematic: symbols, pin world coordinates, wires, labels, netlist, ERC.",
             "inputSchema": schema(json!({"project": project}), &[])
@@ -681,6 +703,17 @@ fn tools() -> Value {
 fn str_arg(args: &Value, key: &str) -> Option<String> {
     args.get(key).and_then(|v| v.as_str()).map(|s| s.to_string())
 }
+fn str_list_arg(args: &Value, key: &str) -> Vec<String> {
+    args.get(key)
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(|s| s.trim().to_string()))
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
 fn num_arg(args: &Value, key: &str) -> Option<f64> {
     args.get(key).and_then(|v| v.as_f64())
 }
@@ -848,6 +881,39 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                 .map_err(|e| format!("invalid sourcing records: {e}"))?;
             let value = crate::sourcing::verify_records(&ctx.dir, &ctx.project, &records)?;
             Ok(ok_result(value))
+        }
+        "seda_library_fetch_model" => {
+            let (mut ctx, lib) = open(args)?;
+            let opts = crate::online::FetchModelOptions {
+                parts: str_list_arg(args, "parts"),
+                references: str_list_arg(args, "references"),
+                lcsc: str_arg(args, "lcsc"),
+                force: bool_arg(args, "force").unwrap_or(false),
+                dry_run: bool_arg(args, "dry_run").unwrap_or(false),
+            };
+            let (mut report, changed) = crate::online::fetch_easyeda_models(
+                &mut ctx.project,
+                &lib,
+                &ctx.dir,
+                &opts,
+            )?;
+            if changed && !opts.dry_run {
+                let save = save_project(&mut ctx)?;
+                if let Some(obj) = report.as_object_mut() {
+                    obj.insert("saved".into(), json!(save.revision));
+                }
+            }
+            Ok(ok_result(report))
+        }
+        "seda_library_stock_check" => {
+            let (ctx, lib) = open(args)?;
+            let opts = crate::online::StockCheckOptions {
+                parts: str_list_arg(args, "parts"),
+                update: bool_arg(args, "update").unwrap_or(false),
+                strict: bool_arg(args, "strict").unwrap_or(false),
+            };
+            let report = crate::online::stock_check(&ctx.project, &lib, &ctx.dir, &opts)?;
+            Ok(ok_result(report))
         }
         "seda_schematic_describe" => {
             let (ctx, lib) = open(args)?;

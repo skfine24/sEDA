@@ -2804,6 +2804,7 @@ fn pad_terminal_nodes(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 fn route_net(
     ctx: &Ctx,
     ni: usize,
@@ -2814,6 +2815,37 @@ fn route_net(
     opts: &RouteOptions,
     ws: &mut AStarWorkspace,
 ) -> Result<RoutedPath, String> {
+    route_net_impl(ctx, ni, obs, history, soft_ok, soft_penalty, opts, ws, false).map(|(p, _)| p)
+}
+
+/// Like `route_net`, but when a multi-pad net cannot reach a later pad, returns the already
+/// routed partial tree plus the id of the first failed pad instead of discarding the net.
+#[allow(clippy::too_many_arguments)]
+fn route_net_partial(
+    ctx: &Ctx,
+    ni: usize,
+    obs: &Obstacles,
+    history: &[f32],
+    soft_ok: bool,
+    soft_penalty: f32,
+    opts: &RouteOptions,
+    ws: &mut AStarWorkspace,
+) -> Result<(RoutedPath, Option<String>), String> {
+    route_net_impl(ctx, ni, obs, history, soft_ok, soft_penalty, opts, ws, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn route_net_impl(
+    ctx: &Ctx,
+    ni: usize,
+    obs: &Obstacles,
+    history: &[f32],
+    soft_ok: bool,
+    soft_penalty: f32,
+    opts: &RouteOptions,
+    ws: &mut AStarWorkspace,
+    allow_partial: bool,
+) -> Result<(RoutedPath, Option<String>), String> {
     let board = ctx.board;
     let grid = &ctx.grid;
     let n = grid.n;
@@ -2922,6 +2954,17 @@ fn route_net(
             &mut terminal_stubs,
         );
         if goal_nodes.is_empty() {
+            if allow_partial && !tracks.is_empty() && processed >= 2 {
+                return Ok((
+                    RoutedPath {
+                        tracks,
+                        vias,
+                        used_nodes: used_all,
+                        conflict_nodes,
+                    },
+                    Some(pad.id.clone()),
+                ));
+            }
             return Err(format!("pad {} has no signal-layer access", pad.id));
         }
         for &g in &goal_nodes {
@@ -3035,6 +3078,19 @@ fn route_net(
                     goal_nodes.len(),
                     passable_goal
                 );
+            }
+            if allow_partial && !tracks.is_empty() && processed >= 2 {
+                // Keep the connected subset of this multi-pad net as partial copper; the
+                // caller reports the net as unrouted with the missing pad id.
+                return Ok((
+                    RoutedPath {
+                        tracks,
+                        vias,
+                        used_nodes: used_all,
+                        conflict_nodes,
+                    },
+                    Some(pad.id.clone()),
+                ));
             }
             return Err(format!("no path to pad {}", pad.id));
         };
@@ -3237,12 +3293,15 @@ fn route_net(
         processed += 1;
     }
 
-    Ok(RoutedPath {
-        tracks,
-        vias,
-        used_nodes: used_all,
-        conflict_nodes,
-    })
+    Ok((
+        RoutedPath {
+            tracks,
+            vias,
+            used_nodes: used_all,
+            conflict_nodes,
+        },
+        None,
+    ))
 }
 
 /// Place net `ni` into `kept`, ripping nets its soft path crosses and
@@ -4503,6 +4562,49 @@ fn route_board_attempt(
         }
     }
 
+    // Partial net retention: a multi-pad net that still cannot be completed keeps the
+    // connected subset of copper instead of being discarded entirely; it is still reported
+    // as unrouted with the missing pad id.
+    let partial_history = vec![0.0f32; l_count * n];
+    let mut partial_missing: Vec<Option<String>> = vec![None; r_count];
+    let mut partial_nets = 0usize;
+    for &ni in &base_order {
+        if kept[ni].is_some() {
+            continue;
+        }
+        let obs = build_obstacles(&ctx, ni, &kept);
+        if let Ok((routed, missing)) = route_net_partial(
+            &ctx,
+            ni,
+            &obs,
+            &partial_history,
+            false,
+            0.0,
+            opts,
+            &mut ws,
+        ) {
+            if let Some(missing) = missing {
+                if !routed.tracks.is_empty() {
+                    last_reason.insert(
+                        ni,
+                        format!(
+                            "congestion cleanup: partial route kept (connected subset), no path to pad {missing}"
+                        ),
+                    );
+                    kept[ni] =
+                        Some(ctx.make_route(routed.tracks, routed.vias, routed.used_nodes));
+                    partial_missing[ni] = Some(missing);
+                    partial_nets += 1;
+                }
+            }
+        }
+    }
+    if partial_nets > 0 {
+        notes.push(format!(
+            "partial net retention: kept connected copper for {partial_nets} unrouted net(s)"
+        ));
+    }
+
     timings.legalization_ms = ms_since(stage_start);
     let stage_start = Instant::now();
 
@@ -4593,7 +4695,7 @@ fn route_board_attempt(
     for _pass in 0..2 {
         let mut pass_accepts = 0usize;
         for ni in via_targets.iter().copied() {
-            if kept[ni].is_none() {
+            if kept[ni].is_none() || partial_missing[ni].is_some() {
                 continue;
             }
             let Some(old) = kept[ni].take() else {
@@ -4650,9 +4752,21 @@ fn route_board_attempt(
     for (i, route) in kept.iter().enumerate() {
         match route {
             Some(r) => {
-                stats.nets_routed += 1;
                 tracks.extend(r.tracks.iter().cloned());
                 vias.extend(r.vias.iter().cloned());
+                if let Some(missing) = partial_missing.get(i).and_then(|m| m.as_ref()) {
+                    let reason = last_reason.get(&i).cloned().unwrap_or_else(|| {
+                        format!(
+                            "partial route kept (connected subset), no path to pad {missing}"
+                        )
+                    });
+                    unrouted.push(UnroutedNet {
+                        net: ctx.jobs[i].name.clone(),
+                        reason,
+                    });
+                } else {
+                    stats.nets_routed += 1;
+                }
             }
             None => {
                 let reason = last_reason.get(&i).cloned().unwrap_or_else(|| {

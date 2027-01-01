@@ -71,7 +71,25 @@ impl Library {
         lib
     }
 
-    pub fn insert(&mut self, part: PartDef, origin: String) {
+    /// Normalize KiCad/EasyEDA import artefacts so every footprint behaves consistently:
+    /// - SMD pads are always authored on the top side (`layer: top`); sEDA flips them when
+    ///   the footprint is placed on the bottom side (prevents `layer: bottom` parts from
+    ///   landing on B.Cu when placed on top).
+    /// - Unnamed SMD pads (thermal-paste windows inside exposed pads) are dropped so they
+    ///   no longer generate zero-clearance DRC findings against the exposed pad.
+    pub fn normalize_part(part: &mut PartDef) {
+        for fp in &mut part.footprints {
+            fp.pads.retain(|p| !(p.smd && p.number.trim().is_empty()));
+            for p in &mut fp.pads {
+                if p.smd {
+                    p.layer = seda_core::FootprintPadSide::Top;
+                }
+            }
+        }
+    }
+
+    pub fn insert(&mut self, mut part: PartDef, origin: String) {
+        Self::normalize_part(&mut part);
         self.origin.insert(part.id.clone(), origin);
         self.parts.insert(part.id.clone(), part);
     }
@@ -223,6 +241,72 @@ pub fn lint_part(part: &PartDef) -> Vec<LintIssue> {
                 if !pad.smd && pad.drill_mm <= 0.0 {
                     push("error", format!("footprint '{}' through-hole pad '{}' has no drill", fp.id, pad.number));
                 }
+                if !pad.smd && pad.plated && pad.drill_mm > 0.0 {
+                    let ring = (pad.width.min(pad.height) - pad.drill_mm) / 2.0;
+                    if ring + 1e-9 < 0.05 {
+                        push(
+                            "warning",
+                            format!(
+                                "footprint '{}' pad '{}' annular ring {:.3} mm < 0.05 mm",
+                                fp.id,
+                                pad.number,
+                                ring.max(0.0)
+                            ),
+                        );
+                    }
+                }
+            }
+            // Different-numbered pads that overlap (rotation-aware bounding boxes).
+            // Identical pad geometry at the same position (e.g. USB-C A/B row ties) is allowed.
+            let boxes: Vec<(usize, f64, f64, f64, f64)> = fp
+                .pads
+                .iter()
+                .enumerate()
+                .map(|(i, p)| {
+                    let r = p.rotation.rem_euclid(180.0);
+                    let (mut w, mut h) = if (r - 90.0).abs() < 1e-6 {
+                        (p.height, p.width)
+                    } else {
+                        (p.width, p.height)
+                    };
+                    if p.shape == seda_core::PadShape::Circle {
+                        let d = p.width.max(p.height);
+                        w = d;
+                        h = d;
+                    }
+                    (i, p.x - w / 2.0, p.y - h / 2.0, p.x + w / 2.0, p.y + h / 2.0)
+                })
+                .collect();
+            for a in 0..boxes.len() {
+                for b in (a + 1)..boxes.len() {
+                    let (ia, ax0, ay0, ax1, ay1) = boxes[a];
+                    let (ib, bx0, by0, bx1, by1) = boxes[b];
+                    let pa = &fp.pads[ia];
+                    let pb = &fp.pads[ib];
+                    if pa.number == pb.number {
+                        continue;
+                    }
+                    let overlap = !(ax1 <= bx0 + 1e-9
+                        || bx1 <= ax0 + 1e-9
+                        || ay1 <= by0 + 1e-9
+                        || by1 <= ay0 + 1e-9);
+                    if !overlap {
+                        continue;
+                    }
+                    let identical = (pa.x - pb.x).abs() < 1e-9
+                        && (pa.y - pb.y).abs() < 1e-9
+                        && (pa.width - pb.width).abs() < 1e-9
+                        && (pa.height - pb.height).abs() < 1e-9
+                        && (pa.rotation - pb.rotation).abs() < 1e-9
+                        && pa.shape == pb.shape;
+                    if identical {
+                        continue;
+                    }
+                    push(
+                        "warning",
+                        format!("footprint '{}' pads '{}' and '{}' overlap", fp.id, pa.number, pb.number),
+                    );
+                }
             }
             if let Some(body) = &fp.body {
                 if body.size_mm.iter().any(|v| !v.is_finite() || *v <= 0.0) {
@@ -302,4 +386,25 @@ pub fn part_summary(part: &PartDef) -> serde_json::Value {
         "sourcing_verified": part.sourcing_verified(),
         "tags": part.tags,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builtin_catalogs_have_no_overlapping_pads_or_bad_annular_rings() {
+        let lib = Library::builtin();
+        let mut bad = Vec::new();
+        for part in lib.list() {
+            for issue in lint_part(part) {
+                if issue.severity == "warning"
+                    && (issue.message.contains(" overlap") || issue.message.contains("annular ring"))
+                {
+                    bad.push(issue.message);
+                }
+            }
+        }
+        assert!(bad.is_empty(), "builtin footprint issues: {:?}", bad);
+    }
 }

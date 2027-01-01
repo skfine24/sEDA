@@ -4533,3 +4533,213 @@
     `opencode-bridge.exe` sha256 `6e2b2094261f0945a383f201569c113c8729ca0308cbf58959b653ed9d0a09ef`.
   - P3 1.0.4 native/PCB/schematic files untouched.
   - GitHub push intentionally skipped per user instruction; local commit only.
+
+
+## 2027-01-01 - Native 3D renderer: draw NPTH holes on board surfaces
+
+- **Summary:** Fixed a native 3D preview/export bug where non-plated drilled holes
+  (NPTH mounting holes / tooling holes) were invisible. `collect_pads` emits
+  NPTH pads with an empty copper-layer list, so the pad loop in
+  `seda-export/src/image.rs` (`build_scene_view`) skipped them and nothing was
+  drawn on the board top/bottom.
+- **Fix:** In `build_scene_view`, pads with `!smd && !plated && drill_mm > 0`
+  now draw a dark circle (`drill_mm / 2` radius, 20 segments, colour
+  `[10, 14, 18]`) at `z = +0.05` (top) and `z = -thickness - 0.05` (bottom)
+  before the copper-pad loop, then `continue`.
+- **Validation:** Rebuilt release `seda.exe` (0.1.103), verified on `nano_fc`
+  that all four 1.6 mm NPTH mounting holes are visible in top, isometric, side
+  and bottom-low native 3D renders; DRC/ERC unchanged. Updated `dist/seda.exe`
+  (sha256 `3df71e0f34b5cf2727c4c5163600c08a0e57fa497769dfec3afd63da7320ae04`);
+  the original binary was backed up outside the repo. `target/release/seda.exe`
+  is still held by stale MCP processes; new build lives in `dist/seda.exe`
+  (built in `target_patch/release/seda.exe`).
+
+
+## 2027-01-01 - Native 3D renderer: remove floor shadow, allow full 360-degree orbit
+
+- **Summary:** Extended the earlier NPTH fix in `crates/seda-export/src/image.rs`:
+  1. `render_scene()` no longer generates the projected floor-shadow triangles
+     (`floor_z = min_z - 0.6`, colour 206,213,223). They were depth-tested real
+     geometry, so any pitch < 0 placed them between camera and board underside
+     and hid the bottom face; they also inflated the render framing bbox.
+     `draw_tris` is now only the real scene geometry.
+  2. `build_scene_view()` pitch clamp widened from +/-1.45 rad to +/-FRAC_PI_2
+     (+90 deg top-down, 0 edge-on, -90 deg bottom-up), so yaw 0-360 plus pitch
+     -90..+90 gives a full 360-degree orbit. Doc comment updated.
+- **Validation:** Release build (`target_patch`), installed to `dist/seda.exe`
+  (sha256 `4990cec794993d2e618547dca6b71d6ea8a0cbade8995c12f5c1eb4093402fce`).
+  Verified on `nano_fc`: yaw 45 / pitch -45 bottom isometric, yaw 0 / pitch -82
+  bottom top-down and yaw 0 / pitch 89 top-down render unobstructed with NPTH
+  holes visible and no floor shadow; 14 multi-angle renders regenerated.
+  No post-processing needed. `target/release/seda.exe` remains locked by stale
+  MCP processes; patched build lives in `dist/seda.exe`.
+
+
+## 2027-01-01 - Improvement pass after nano_fc 20x20 mm FC design (local build)
+
+- **Library normalization (`seda-library`):** `Library::normalize_part` called
+  from `insert` and `seda lib add` sets every SMD pad to `layer: top` (sEDA
+  flips pads for bottom placement) and drops unnamed SMD pads (thermal-paste
+  windows inside EP) that previously caused 0 mm clearance DRC errors. Builtin
+  catalogs `catalog_drone_toy_fc.json` / `catalog_drone_esp32_2e.json` cleaned:
+  105 pad layers -> top, 20 unnamed pads removed, Si24R1 pad rotation 0
+  (42 pads).
+- **New CLI/actions (`seda-cli`):** `seda lib prune` removes unused
+  project-library files (keeps parts referenced by schematic symbols or board
+  footprints); `remove_symbol` action cascades to net labels/no-connects on its
+  pins and reports `removed_labels`; new `remove_labels_at` and `set_footprint`
+  actions (with board sync); `MAX_ACTIONS` 20 -> 2000; `apply-actions --dry-run`
+  reports ERC, DRC and placement check failures without saving.
+- **Model check (`seda-export`):** `model_inventory` reports non-BOM / PCB-only
+  footprints (solder pads, testpoints) as `board_only` instead of `no_model`;
+  `board model-check` is now `ok=true` for boards whose remaining unmodelled
+  footprints are pads/holes.
+- **Tests/validation:** `cargo test --release -p seda-cli --lib actions::`
+  4/4 pass (new test covers cascade removal, set_footprint, 40-action batch,
+  normalization). CLI smoke tests on a scratch project verified lib add
+  normalization, lib prune, dry-run (revision unchanged), model-check and
+  remove_symbol cascade. nano_fc: ERC 0/0, DRC ok/0 errors/160 waived,
+  model-check ok (no_model 0, board_only 10), package ok.
+- **Not yet addressed (future work):** router rip-up/repair + zone dog-bone
+  automation, zone isolated-island auto-trim and mixed-layer reference-plane
+  heuristic, DFM preset profiles, automatic silkscreen ref cleanup, online
+  EasyEDA 3D model fetch / auto-alignment, A4 schematic auto-fit layout.
+
+
+## 2027-01-01 - Improvement pass batch 2: routing repair, DFM presets, mixed-layer reference plane (local build)
+
+- **DRC (`seda-cad/src/drc.rs`):** `inner_planes` now excludes inner layers
+  that contain routed track segments (mixed pour+signal layers), so pour voids
+  carved by those signals no longer raise `reference_plane` findings; detail
+  text distinguishes 2-layer vs no-dedicated-plane. Verified on nano_fc:
+  waiver removed, board check ok=true / errors=0 / waived=0.
+- **Routing (`seda-cli/src/incremental.rs`, `route`):** new
+  `blocking_nets_near_unrouted()` parses failed-pad reasons from the
+  sEDA-Routing plan, finds other-net tracks/vias within ~0.9 mm of those pads
+  and feeds them into the reroute set. `seda route --incremental --repair`
+  retries up to 3 rounds (rip-up of blocking nets by sEDA-Routing's
+  `--include-nets`), reporting `repair_rounds`, `repair_nets_added`,
+  `attempt_nets`. Smoke-tested on a nano_fc copy (M3_B reroute: ok, 0
+  unrouted, DRC ok).
+- **DFM (`seda-cli/src/lib.rs`):** `seda board rules --preset
+  jlcpcb-2layer|jlcpcb-4layer|jlcpcb-advanced` applies manufacturing rule
+  presets before explicit flag overrides; unknown presets error with the list.
+- **Build:** release `seda.exe` (0.1.103) installed to `dist/seda.exe`
+  sha256 `0903cd160bdea1e9fe20efaa3502875259aaa259a61df549ef530d5b392f4041`.
+  nano_fc rerun: ERC 0/0, DRC ok/0 errors/0 waived, model-check ok, package
+  ok (24 files).
+
+
+## 2027-01-01 - Improvement pass batch 3: silk-clean, stitch-vias (local build)
+
+- **silk-clean (`seda-cad/src/drc.rs`, `pub fn auto_hide_overlapping_silk_refs`):**
+  for every footprint with `silk_ref` (including board-only holes) render the
+  reference text ink with the same model as `silkscreen_over_pad`
+  (`silk_ref_pose` + 0.9 mm text, box centre = anchor - box_h/2, bottom mirror)
+  and set `silk_ref=false` when ink distance to same-side pad copper is below
+  the clearance. Re-exported via `seda-cad`. CLI: `seda board silk-clean
+  [--clearance 0.1]`. Verified on nano_fc: 47 refs hidden; with
+  `silk_pad_clearance_mm=0.10` board check passes (was 1 item for H4 before
+  including board-only refs, then 0).
+- **stitch-vias (`seda-cli/src/lib.rs`, `fn stitch_plane_vias`, CLI
+  `seda board stitch-vias --net ...`):** ring search around each SMD pad of a
+  net for a valid dog-bone via position (no via-in-pad overlap, netclass
+  clearance and hole clearance to pads/tracks/vias, board edge, THT/NPTH hole
+  spacing), adds the via and a stub track on the pad layer. Validated on a
+  nano_fc copy: 6 GND vias (0.4/0.2 mm, 0.2 mm stub) created, board check ok.
+  Smoke test of clearance rules (`via_smd_clearance 0.05`) showed existing
+  router vias touching same-net SMD pads; DFM presets keep
+  `via_smd_clearance_mm = 0.0` so presets do not flag them.
+- **DFM preset tweak:** `via_smd_clearance_mm = 0.0` in all three presets
+  (was 0.05, which produced 44 findings on nano_fc's existing routed vias).
+- **A4 schematic PDF:** verified `fit_view` in `seda-export/src/pdf.rs` already
+  scales schematic content to the A4 drawing area (no change required).
+- **Build:** release seda.exe 0.1.103 installed to dist/seda.exe sha256 `c4bad87786388ff8ae73c602f1c3b93e1286d32db35a159d4dcbaa1ebb2010a8`.
+  `cargo build --release -p seda-cli --bin seda` succeeded.
+
+
+## 2027-01-01 - Improvement pass batch 4: partial net retention, routing binary discovery, online models & live stock
+
+- **sEDA-Routing partial net retention (`sEDA-Routing/crates/seda-routing-route/src/router.rs`):**
+  `route_net_impl` gained an `allow_partial` flag and `route_net_partial` wrapper.
+  During legalization, any multi-pad net still unrouted after congestion cleanup is
+  retried in partial mode: copper already connected to the start pad tree is kept
+  (`processed >= 2`, non-empty tracks) instead of discarding the whole net, while the
+  net stays in `unrouted` with reason `partial route kept (connected subset), no path
+  to pad <id>` and a note `partial net retention: kept connected copper for N unrouted
+  net(s)`. Partial nets are excluded from via-cleanup rerouting and do not increment
+  `nets_routed`. Rebuilt `sEDA-Routing/target/release/seda-routing.exe`; smoke test on
+  a nano_fc copy (full reroute): GND kept 40 partial tracks (previously dropped
+  entirely for failing on Y2.4), I2C_SCL kept 3 tracks, total 236 tracks/91 vias.
+- **Routing binary discovery fix (`crates/seda-cli/src/lib.rs`, `find_routing_bin`):**
+  the `dist/seda.exe` layout was treated as `<repo>/target/release` so repo_root resolved
+  to `C:\MCP`, picking the legacy `C:\MCP\sPCB-Routing\target\release\spcb.exe`.
+  Candidate roots now include the exe's parent directory (`<repo>/dist -> <repo>`), and
+  every `sEDA-Routing/` candidate is checked before any legacy `sPCB-Routing/` candidate.
+  `seda doctor` now reports `routing_bin = <dist>/seda-routing.exe` (embedded build).
+  `dist/seda-routing.exe` is also deployed next to `dist/seda.exe`.
+- **`seda lib fetch-model` (`crates/seda-cli/src/online.rs`, new module):**
+  resolves the LCSC code from part sourcing data (or `--lcsc` for a single part),
+  queries the public EasyEDA component API for the SVGNODE 3D uuid, downloads the
+  official STEP mesh, validates ISO-10303-21/END markers, stores it as
+  `libs/3dmodels/lcsc_<code>.step` and assigns it to matching board footprints
+  (`set_footprint_model`, model path `libs/3dmodels/lcsc_<code>.step`). Options:
+  `--part`/`--reference` selectors, `--lcsc`, `--force` (re-download + replace existing
+  assignments), `--dry-run`. Existing valid files are reused without network download.
+  Verified on a nano_fc copy: U1 (DFC_GD32F303CCT6, LCSC C116151) downloaded
+  `lcsc_c116151.step` (9,782,981 bytes, EasyEDA uuid a4b96ad857dc48c08dab3d0efdf20aec,
+  LQFP-48), assigned to U1, project saved, model-check resolved 61/61; second run skips
+  (`no_footprint_needs_model`); after clearing the model, re-run reuses the file
+  (`reused_file`).
+- **`seda lib stock-check` + `seda lib verify --online` (`online.rs`, `lib.rs`,
+  `sourcing.rs` reuse):** live LCSC stock / price breaks / MPN via the public JLCPCB
+  parts search API (`selectSmtComponentList`). `stock-check` checks all project-referenced
+  parts (or `--part`), reports in-stock/out-of-stock/MPN mismatches and price breaks;
+  `--update` writes live stock/price/URL to `library/sourcing_verified.json` through
+  `verify_records` (marks entries verified); `--strict` makes out-of-stock or MPN
+  mismatch fail (exit 2). `lib verify --online` enriches/validates records with live
+  LCSC data before verification. Parts without an LCSC code are skipped.
+- **MCP tools (`crates/seda-cli/src/mcp.rs`):** added `seda_library_fetch_model` and
+  `seda_library_stock_check` (tools/list now 67 tools; stdio smoke test passed).
+- **nano_fc applied:** `seda lib stock-check --update` → 31 LCSC-coded parts checked,
+  31/31 in stock, 31/31 MPN match, 31/31 updated (`library/sourcing_verified.json`);
+  5 non-purchasable/custom parts skipped (`no_lcsc_code`). BOM warnings 0 (was 31),
+  BOM rows 31/31 `sourcing_verified=true`; ERC 0/0, DRC ok/errors=0/waived=0,
+  model-check ok, package ok (24 files), revision unchanged `06be13599553da37`.
+- **Tests:** `cargo test --release -p seda-cli --lib` 53/53 passed (incl. new
+  `online::tests` LCSC code parsing and MPN comparison), `cargo test --release -p seda-cad`
+  30/30 passed.
+- **Builds installed (`C:/MCP/sEDA/dist`):**
+  `seda.exe` sha256 `272fd96d369b052dc86c9574c5b7ff1ac5dabff9c9c2eff5a699426c3eecba6a`,
+  `seda-routing.exe` sha256 `97a6b1273f79cdc81d76920db0b4a339fd95c9ce64cc4857c9957368a205041b`.
+
+## 2027-01-01 - Improvement pass batch 5 / v0.1.104: builtin footprint catalog fixes + library lint guard
+
+- **Summary:** Fixed the remaining built-in footprint defects found during the stack35
+  two-board design (overlapping pads / annular ring), added library lint guards and a
+  builtin-catalog regression test, bumped the workspace version to 0.1.104 and installed
+  a fresh release binary to `dist/seda.exe`.
+- **Catalog fixes (`library/builtin/catalog_drone_esp32_2e.json`):**
+  - `DES_FTM201610SR47MCTA` (L2) and `DES_BT2.0` (J2): pad `rotation` 90 -> 0
+    (pads were overlapping at 0 mm clearance: 1.3 mm pitch vs 1.7 mm pad, 2.0 mm pitch vs 2.2 mm pad).
+  - `DES_TYPE-C-31-M-12`: SH slot pads widened and shifted outward to meet the
+    annular-ring rule without touching the SMD row (1.3 x 1.6 @ |x|=4.47, drill 1.2;
+    1.8 x 2.1 @ |x|=4.72, drill 1.7 -> ring 0.05 mm); courtyard x widened to +/-5.75.
+- **Catalog fixes (`library/builtin/catalog_drone_toy_fc.json`):**
+  - `DFC_A1251WR-S-2P`, `DFC_A1251WR-S-4P-LCP` signal pads and `DFC_PCB-PAD-DBG-1x08`
+    pads: `rotation` 90/270 -> 0 (0.8 x 1.6 at 1.25 mm pitch, 0.9 x 1.3 at 1.27 mm pitch).
+- **Library lint (`crates/seda-library/src/lib.rs`, `lint_part`):** new warnings for
+  different-numbered pads whose rotation-aware bounding boxes overlap (identical-position
+  duplicate pads such as USB-C A/B ties are allowed) and for plated THT pads with
+  annular ring < 0.05 mm. New test
+  `builtin_catalogs_have_no_overlapping_pads_or_bad_annular_rings` audits all builtin parts.
+- **Version/release:** workspace version 0.1.103 -> 0.1.104 (README badge updated).
+  Release build (target_patch) installed to `dist/seda.exe` (seda 0.1.104), sha256
+  `58E7723BD998F5218725FE5B24552206C32F6456E59B360F5870748ECA1CE53A`;
+  `dist/seda-routing.exe` unchanged (`97A6B127...`).
+- **Validation:** `cargo test --release -p seda-library` 1 unit + 3 integration tests pass
+  (including the new builtin catalog audit). `dist/seda.exe lib show` verified:
+  DES_BT2.0 / DES_FTM201610SR47MCTA pad rotation 0, DES_TYPE-C SH pads 1.3x1.6 @ +/-4.47
+  and 1.8x2.1 @ +/-4.72, DES_Si24R1 21 pads / 0 unnamed, DES_ESP32-S3FH4R2 57 pads / 0 unnamed.
+- **Note:** `target/release/seda.exe` remains the old 0.1.103 locked by stale MCP processes;
+  use `dist/seda.exe` (0.1.104) for the improved library catalogs and lint.

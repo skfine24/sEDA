@@ -40,6 +40,68 @@ pub struct IncrementalConfig {
     pub allow_via_in_pad: bool,
 }
 
+/// Find nets whose copper (tracks or vias) blocks the failed pads named in an incomplete
+/// incremental route plan (reasons such as `no path to pad U2.10`). Used by
+/// `route --incremental --repair` to rip up nearby copper and retry the reroute.
+pub fn blocking_nets_near_unrouted(
+    project: &Project,
+    plan_path: &Path,
+    exclude: &BTreeSet<String>,
+    radius_mm: f64,
+) -> Vec<String> {
+    let Ok(rows) = read_plan_unrouted(plan_path) else {
+        return Vec::new();
+    };
+    let mut targets: Vec<(seda_core::Point2, f64)> = Vec::new();
+    for (_net, reason) in &rows {
+        let lower = reason.to_ascii_lowercase();
+        let Some(pos) = lower.find("pad ") else { continue };
+        let token: String = reason[pos + 4..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '_' || *c == '-')
+            .collect();
+        let Some((rref, pin)) = token.rsplit_once('.') else { continue };
+        let Some(fp) = project.board.footprints.iter().find(|f| f.reference == rref) else { continue };
+        let wanted: Vec<String> = fp
+            .pin_map
+            .get(pin)
+            .cloned()
+            .unwrap_or_else(|| vec![pin.to_string()]);
+        for pad in &fp.pads {
+            if wanted.iter().any(|w| w == &pad.number) {
+                let c = fp.pad_world_center(pad);
+                let r = 0.5 * pad.width.max(pad.height);
+                targets.push((c, r));
+            }
+        }
+    }
+    let mut out: BTreeSet<String> = BTreeSet::new();
+    for (c, pad_r) in &targets {
+        let reach = radius_mm + *pad_r;
+        for t in &project.board.tracks {
+            if t.net.trim().is_empty() || exclude.contains(&t.net) {
+                continue;
+            }
+            if t
+                .segments()
+                .into_iter()
+                .any(|(a, b)| seda_core::point_seg_distance(*c, a, b) <= reach + t.width / 2.0)
+            {
+                out.insert(t.net.clone());
+            }
+        }
+        for v in &project.board.vias {
+            if v.net.trim().is_empty() || exclude.contains(&v.net) {
+                continue;
+            }
+            if seda_core::dist(*c, seda_core::Point2::new(v.x, v.y)) <= reach + v.diameter / 2.0 {
+                out.insert(v.net.clone());
+            }
+        }
+    }
+    out.into_iter().collect()
+}
+
 /// All non-empty net names on a footprint's pads (schematic netlist + imported pad nets).
 pub fn footprint_net_names(project: &Project, library: &Library, reference: &str) -> Vec<String> {
     let map = pad_net_map(project, library);

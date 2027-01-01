@@ -16,7 +16,7 @@ use seda_library::Library;
 use crate::ops;
 use crate::serve::points_from_json;
 
-pub const MAX_ACTIONS: usize = 20;
+pub const MAX_ACTIONS: usize = 2000;
 
 fn opt_str<'a>(action: &'a Value, key: &str) -> Option<&'a str> {
     action.get(key).and_then(|v| v.as_str())
@@ -468,12 +468,100 @@ pub fn apply_edit_action(
         }
         "remove_symbol" => {
             let reference = opt_str(action, "reference").ok_or("missing reference")?;
-            let before = project.schematic.symbols.len();
-            project.schematic.symbols.retain(|s| s.reference != reference);
-            if project.schematic.symbols.len() == before {
+            let Some(sym) = project
+                .schematic
+                .symbols
+                .iter()
+                .find(|s| s.reference == reference)
+                .cloned()
+            else {
                 return Err(format!("symbol '{reference}' not found"));
+            };
+            // Cascade: labels and no-connect markers placed on this symbol's pins would
+            // otherwise remain as floating labels after the symbol is removed.
+            let pins: Vec<Point2> = library
+                .get(&sym.part_id)
+                .map(|part| {
+                    part.symbol
+                        .pin_world(&sym)
+                        .into_iter()
+                        .map(|p| Point2::new(p.x, p.y))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let on_pin = |x: f64, y: f64| {
+                pins.iter()
+                    .any(|p| (p.x - x).abs() < 0.01 && (p.y - y).abs() < 0.01)
+            };
+            let labels_before = project.schematic.labels.len();
+            project.schematic.labels.retain(|l| !on_pin(l.x, l.y));
+            let removed_labels = labels_before - project.schematic.labels.len();
+            project.schematic.no_connects.retain(|p| !on_pin(p.x, p.y));
+            project.schematic.symbols.retain(|s| s.reference != reference);
+            Ok(json!({
+                "ok": true,
+                "type": typ,
+                "removed": reference,
+                "removed_labels": removed_labels,
+            }))
+        }
+        "remove_labels_at" => {
+            let point = point_value(action, project, library)?;
+            let before = project.schematic.labels.len();
+            project
+                .schematic
+                .labels
+                .retain(|l| (l.x - point.x).abs() > 0.01 || (l.y - point.y).abs() > 0.01);
+            let removed = before - project.schematic.labels.len();
+            if removed == 0 {
+                return Err(format!(
+                    "no net label near ({:.3}, {:.3})",
+                    point.x, point.y
+                ));
             }
-            Ok(json!({"ok": true, "type": typ, "removed": reference}))
+            Ok(json!({"ok": true, "type": typ, "removed": removed}))
+        }
+        "set_footprint" => {
+            let reference = opt_str(action, "reference").ok_or("missing reference")?;
+            let footprint = opt_str(action, "footprint_id")
+                .or_else(|| opt_str(action, "footprint"))
+                .ok_or("missing footprint_id")?;
+            let idx = project
+                .schematic
+                .symbols
+                .iter()
+                .position(|s| s.reference == reference)
+                .ok_or_else(|| format!("symbol '{reference}' not found"))?;
+            let part_id = project.schematic.symbols[idx].part_id.clone();
+            let part = library
+                .get(&part_id)
+                .ok_or_else(|| format!("unknown library part '{part_id}'"))?;
+            if part.footprint(footprint).is_none() {
+                return Err(format!(
+                    "part '{part_id}' has no footprint '{footprint}' (available: {})",
+                    part.footprints
+                        .iter()
+                        .map(|f| f.id.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+            project.schematic.symbols[idx].footprint_id = footprint.to_string();
+            let synced = project
+                .board
+                .footprints
+                .iter()
+                .any(|f| f.reference == reference && !f.board_only);
+            if synced {
+                seda_cad::sync_board(project, library);
+            }
+            Ok(json!({
+                "ok": true,
+                "type": typ,
+                "reference": reference,
+                "footprint_id": footprint,
+                "board_synced": synced,
+            }))
         }
         "remove_zone" => {
             let id = opt_str(action, "id").ok_or("missing id")?;
@@ -869,5 +957,35 @@ mod tests {
         assert_eq!(res["offset"], json!([0.0, 0.0, 0.0]), "{res}");
         assert_eq!(res["rotation"], json!([0.0, 0.0, 0.0]), "{res}");
         assert_eq!(res["scale"], json!([1.0, 1.0, 1.0]), "{res}");
+    }
+
+    #[test]
+    fn improvement_actions_cascade_footprint_and_large_batches() {
+        let lib = Library::builtin();
+        let mut project = Project::new("improv");
+        // remove_symbol removes labels + no-connects on the removed symbol's pins.
+        apply_edit_action(&mut project, &lib, &json!({"type": "add_part", "part": "R_0603", "reference": "R1", "x": 20, "y": 30})).unwrap();
+        apply_edit_action(&mut project, &lib, &json!({"type": "add_label", "name": "N1", "at_pin": "R1.1"})).unwrap();
+        apply_edit_action(&mut project, &lib, &json!({"type": "add_nc", "at": "R1.2"})).unwrap();
+        let res = apply_edit_action(&mut project, &lib, &json!({"type": "remove_symbol", "reference": "R1"})).unwrap();
+        assert_eq!(res["removed_labels"], 1, "{res}");
+        assert!(project.schematic.labels.is_empty());
+        assert!(project.schematic.no_connects.is_empty());
+        // set_footprint updates the symbol footprint.
+        apply_edit_action(&mut project, &lib, &json!({"type": "add_part", "part": "R_0603", "reference": "R2", "x": 40, "y": 30})).unwrap();
+        let fp_id = lib.get("R_0603").unwrap().footprints[0].id.clone();
+        let res = apply_edit_action(&mut project, &lib, &json!({"type": "set_footprint", "reference": "R2", "footprint_id": fp_id})).unwrap();
+        assert_eq!(res["footprint_id"], json!(fp_id), "{res}");
+        assert!(apply_edit_action(&mut project, &lib, &json!({"type": "set_footprint", "reference": "R2", "footprint_id": "NOPE"})).is_err());
+        // large action batches are accepted (limit raised well above 20).
+        let batch: Vec<Value> = (0..40).map(|_| json!({"type": "update_rules", "min_clearance": 0.1})).collect();
+        assert_eq!(apply_edit_actions(&mut project, &lib, &batch).unwrap().len(), 40);
+        // library normalization drops unnamed SMD pads and normalizes layer to top.
+        let mut part = lib.get("DFC_DRV8837DSGR").cloned().unwrap();
+        Library::normalize_part(&mut part);
+        for pad in &part.footprints[0].pads {
+            assert!(!(pad.smd && pad.number.trim().is_empty()));
+            if pad.smd { assert_eq!(pad.layer, seda_core::FootprintPadSide::Top); }
+        }
     }
 }
