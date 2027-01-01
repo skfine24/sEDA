@@ -374,7 +374,7 @@ pub fn apply_edit_action(
         "update_rules" => {
             let mut rules = project.design_rules.clone();
             let mut changed = false;
-            let fields: [(&str, &mut f64); 13] = [
+            let fields: [(&str, &mut f64); 14] = [
                 ("min_track_width", &mut rules.min_track_width),
                 ("min_clearance", &mut rules.min_clearance),
                 ("min_via_diameter", &mut rules.min_via_diameter),
@@ -388,6 +388,7 @@ pub fn apply_edit_action(
                 ("silk_pad_clearance_mm", &mut rules.silk_pad_clearance_mm),
                 ("min_text_height", &mut rules.min_text_height),
                 ("min_text_thickness", &mut rules.min_text_thickness),
+                ("tht_opposite_side_clearance_mm", &mut rules.tht_opposite_side_clearance_mm),
             ];
             for (key, slot) in fields {
                 if let Some(v) = opt_f64(action, key)? {

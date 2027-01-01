@@ -846,6 +846,69 @@ pub fn run_drc(project: &Project, library: &Library) -> DrcReport {
         });
     }
 
+    // 3b. Optional THT lead clearance to footprints on the opposite board side.
+    {
+        let rule = project.design_rules.tht_opposite_side_clearance_mm;
+        let mut items = Vec::new();
+        let mut tht_count = 0usize;
+        if rule > 0.0 {
+            let pad_nets = pad_net_map(project, library);
+            for fp in &board.footprints {
+                for pad in &fp.pads {
+                    if pad.smd || pad.drill_mm <= 0.0 {
+                        continue;
+                    }
+                    tht_count += 1;
+                    let c = fp.pad_world_center(pad);
+                    let r = pad.drill_mm / 2.0;
+                    for other in &board.footprints {
+                        if std::ptr::eq(fp, other) || fp.side == other.side {
+                            continue;
+                        }
+                        let poly = other.courtyard_world();
+                        if poly.len() < 3 {
+                            continue;
+                        }
+                        let d = if point_in_polygon(c, &poly) {
+                            0.0
+                        } else {
+                            point_polygon_distance(c, &poly)
+                        };
+                        if d + 1e-9 < r + rule {
+                            let net = pad_nets
+                                .get(&(fp.reference.clone(), pad.number.clone()))
+                                .cloned()
+                                .unwrap_or_default();
+                            items.push(format!(
+                                "THT lead {}.{} (net {}) drill {:.2} is {:.2} mm from opposite-side {} courtyard (min {:.2} mm)",
+                                fp.reference,
+                                pad.number,
+                                net,
+                                pad.drill_mm,
+                                (d - r).max(0.0),
+                                other.reference,
+                                rule
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        let ok = items.is_empty();
+        checks.push(DrcCheck {
+            name: "tht_opposite_side_clearance".into(),
+            ok,
+            detail: if rule <= 0.0 {
+                "disabled (tht_opposite_side_clearance_mm = 0)".into()
+            } else if ok {
+                format!("{tht_count} plated THT lead(s) clear of opposite-side courtyards")
+            } else {
+                format!("{} THT lead opposite-side clearance violation(s)", items.len())
+            },
+            items,
+        });
+    }
+
     // 4. Track width
     {
         let mut items = Vec::new();

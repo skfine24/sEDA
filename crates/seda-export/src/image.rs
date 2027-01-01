@@ -69,6 +69,15 @@ fn png_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
     out.extend_from_slice(&crc32(&crc_input).to_be_bytes());
 }
 
+fn zlib_deflate(data: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(6));
+    if encoder.write_all(data).is_err() {
+        return zlib_stored(data);
+    }
+    encoder.finish().unwrap_or_else(|_| zlib_stored(data))
+}
+
 fn encode_png(width: u32, height: u32, rgb: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(&[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
@@ -83,7 +92,7 @@ fn encode_png(width: u32, height: u32, rgb: &[u8]) -> Vec<u8> {
         let start = y * width as usize * 3;
         raw.extend_from_slice(&rgb[start..start + width as usize * 3]);
     }
-    png_chunk(&mut out, b"IDAT", &zlib_stored(&raw));
+    png_chunk(&mut out, b"IDAT", &zlib_deflate(&raw));
     png_chunk(&mut out, b"IEND", &[]);
     out
 }
@@ -1201,6 +1210,42 @@ pub(crate) fn resolve_model(
 }
 
 /// Load and tessellate a resolved model (file or embedded built-in gzip STEP).
+/// Load the resolved 3D model mesh of a board footprint (local file, library file, or
+/// embedded built-in model) as triangle vertex triplets `[x, y, z]` in model-local mm.
+/// Used by CLI tools such as `board set-model --auto-align`.
+pub fn load_footprint_model_triangles(
+    project: &Project,
+    library: &Library,
+    base_dir: Option<&Path>,
+    reference: &str,
+) -> Result<Vec<[[f32; 3]; 3]>, String> {
+    let fp = project
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.reference == reference)
+        .ok_or_else(|| format!("footprint '{reference}' not found on board"))?;
+    let model = fp
+        .model
+        .as_deref()
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+        .ok_or_else(|| format!("footprint '{reference}' has no 3D model assigned"))?;
+    let source = resolve_model(model, base_dir, library, &fp.part_id)
+        .ok_or_else(|| format!("3D model '{model}' could not be resolved for footprint '{reference}'"))?;
+    let tris = load_model_mesh(&source)?;
+    Ok(tris
+        .iter()
+        .map(|t| {
+            let mut out = [[0.0f32; 3]; 3];
+            for (i, v) in t.iter().enumerate() {
+                out[i] = [v.x, v.y, v.z];
+            }
+            out
+        })
+        .collect())
+}
+
 pub(crate) fn load_model_mesh(source: &ModelSource) -> Result<Vec<[Vec3; 3]>, String> {
     match source {
         ModelSource::File(path) => load_mesh_triangles(path),

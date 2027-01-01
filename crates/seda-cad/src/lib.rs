@@ -310,8 +310,23 @@ pub fn sync_board(project: &mut Project, library: &Library) -> BoardSyncReport {
                 existing.courtyard = def.courtyard_or_bbox();
                 existing.pin_map = def.pin_map.clone();
                 existing.height_mm = def.height_mm;
-                existing.model = def.model.clone();
-                existing.model_scale = def.model_scale;
+                // Preserve an existing footprint model/transform when the library footprint
+                // does not define a model (project-library overrides often omit it while board
+                // footprints carry fetched/embedded models). When the library defines a model,
+                // sync the full transform so offset/rotation/non-uniform scale stay in step.
+                if def
+                    .model
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|m| !m.is_empty())
+                    .is_some()
+                {
+                    existing.model = def.model.clone();
+                    existing.model_scale = def.model_scale;
+                    existing.model_scale_xyz = def.model_scale_xyz;
+                    existing.model_offset = def.model_offset;
+                    existing.model_rotation = def.model_rotation;
+                }
             }
             report.updated.push(sym.reference.clone());
             continue;

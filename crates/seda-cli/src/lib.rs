@@ -266,6 +266,28 @@ enum LibCmd {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Generate a parametric THT header/socket library part JSON (1xN or 2xN, chosen pitch).
+    GenConnector {
+        /// Pin pitch in mm (e.g. 1.00, 1.25, 1.27, 2.00, 2.54).
+        #[arg(long, default_value_t = 1.25)]
+        pitch: f64,
+        /// Number of rows: 1 (single row) or 2 (dual row).
+        #[arg(long, default_value_t = 1)]
+        rows: usize,
+        /// Total pin count (must be divisible by rows).
+        #[arg(long)]
+        pins: usize,
+        /// Connector kind: header, socket or generic (header/socket also selects the
+        /// matching embedded 1.25 mm STEP model when available).
+        #[arg(long, default_value = "header")]
+        kind: String,
+        /// Library part id (default: CONN_{rows}x{cols}_P{pitch}mm_THT).
+        #[arg(long)]
+        id: Option<String>,
+        /// Output JSON path (default: <project>/library/<id>.json).
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
     /// Live LCSC stock/price check for project parts via the JLCPCB parts API.
     StockCheck {
         /// Library part id to check (repeatable; default: every part referenced by the project).
@@ -507,6 +529,9 @@ enum BoardCmd {
         /// Minimum clearance between silkscreen text ink and exposed pad copper (mm; 0 disables).
         #[arg(long)]
         silk_pad_clearance: Option<f64>,
+        /// Minimum clearance from THT lead holes to opposite-side footprint courtyards (mm; 0 disables).
+        #[arg(long)]
+        tht_opposite_side_clearance: Option<f64>,
         /// Accept via drill holes inside SMD pads for filled/capped via processes (true/false).
         #[arg(long, value_name = "BOOL", num_args = 0..=1, default_missing_value = "true")]
         allow_via_in_pad: Option<bool>,
@@ -543,6 +568,25 @@ enum BoardCmd {
         #[arg(long)]
         max_vias: Option<usize>,
     },
+    /// Automatically repair isolated copper zone islands of a net by adding a stitching
+    /// via inside each island and a short track to the nearest same-net copper.
+    RepairIslands {
+        /// Net name (e.g. GND).
+        #[arg(long, default_value = "GND")]
+        net: String,
+        /// Via diameter in mm (default 0.4).
+        #[arg(long)]
+        via_diameter: Option<f64>,
+        /// Via drill in mm (default 0.2).
+        #[arg(long)]
+        via_drill: Option<f64>,
+        /// Connecting track width in mm (default 0.15).
+        #[arg(long)]
+        width: Option<f64>,
+        /// Maximum islands to repair (default 20).
+        #[arg(long)]
+        max: Option<usize>,
+    },
     /// Update a board footprint's value/MPN (value is mirrored to the schematic symbol).
     Set {
         reference: String,
@@ -569,6 +613,10 @@ enum BoardCmd {
         /// Clear the model path and transforms.
         #[arg(long)]
         clear: bool,
+        /// Auto-align the model to the footprint pads: center its XY bounding box on the
+        /// pad bounding box and choose the closest 90-degree Z rotation by aspect ratio.
+        #[arg(long)]
+        auto_align: bool,
     },
     /// Remove a footprint from the board (locked footprints must be unlocked first).
     RemoveFootprint {
@@ -658,7 +706,11 @@ enum BoardCmd {
         out: PathBuf,
     },
     /// Report 3D model coverage: resolved models, missing model files and footprints without models.
-    ModelCheck,
+    ModelCheck {
+        /// Include per-footprint model source details (local vs builtin embedded model).
+        #[arg(long)]
+        verbose: bool,
+    },
     /// Export a 2D top view or isometric 3D PCB preview as PNG.
     Image {
         #[arg(long)]
@@ -1031,12 +1083,19 @@ struct RouteArgs {
     /// the failed pads (within ~0.9 mm) to the reroute set and retry (up to 3 repair rounds).
     #[arg(long)]
     repair: bool,
-    /// Emit machine-readable progress lines to stderr (used by the Web editor stream).
-    #[arg(long, hide = true)]
+    /// Emit machine-readable progress lines to stderr (used by the Web editor stream;
+    /// enabled automatically for --optimize).
+    #[arg(long)]
     progress: bool,
     /// Cancel flag file: when it appears, stop the engine and abort before importing/saving.
-    #[arg(long, hide = true)]
+    #[arg(long)]
     cancel_file: Option<PathBuf>,
+    /// Print only a compact routing summary instead of the full JSON report.
+    #[arg(long)]
+    summary: bool,
+    /// Disable automatic alternate-seed retry when 1-2 nets remain unrouted (plan mode).
+    #[arg(long)]
+    no_auto_retry: bool,
 }
 
 #[derive(Args)]
@@ -1521,6 +1580,67 @@ fn cmd_apply_actions(
 // ---------------------------------------------------------------------------
 // Doctor / info / new
 // ---------------------------------------------------------------------------
+
+/// Per-footprint model inventory with source details for `board model-check --verbose`.
+pub(crate) fn model_check_verbose_report(
+    project: &Project,
+    library: &Library,
+    base_dir: &Path,
+) -> Value {
+    let items = seda_export::model_inventory(project, library, Some(base_dir));
+    let count = |status: &str| items.iter().filter(|i| i.status == status).count();
+    let resolved = count("resolved");
+    let missing_file = count("missing_file");
+    let no_model = count("no_model");
+    let board_only = count("board_only");
+    let entries: Vec<Value> = items
+        .iter()
+        .map(|i| {
+            let source = if i.status == "resolved" {
+                match i.resolved.as_deref() {
+                    Some(r) if r.starts_with("builtin:") => "builtin",
+                    Some(_) => "local",
+                    None => "missing",
+                }
+            } else if i.status == "missing_file" {
+                "missing"
+            } else {
+                "none"
+            };
+            json!({
+                "reference": i.reference,
+                "package": i.package,
+                "model": i.model,
+                "resolved": i.resolved,
+                "source": source,
+                "status": i.status,
+            })
+        })
+        .collect();
+    let problems: Vec<Value> = items
+        .iter()
+        .filter(|i| i.status == "missing_file" || i.status == "no_model")
+        .map(|i| {
+            json!({
+                "reference": i.reference,
+                "package": i.package,
+                "model": i.model,
+                "status": i.status,
+            })
+        })
+        .collect();
+    let ok = missing_file == 0 && no_model == 0;
+    json!({
+        "ok": ok,
+        "total": items.len(),
+        "resolved": resolved,
+        "missing_file": missing_file,
+        "no_model": no_model,
+        "board_only": board_only,
+        "problems": problems,
+        "items": entries,
+    })
+}
 
 /// JSON report of footprint 3D model coverage, shared by `board model-check` and
 /// the Web UI `/api/modelcheck` endpoint.
@@ -2221,6 +2341,26 @@ fn cmd_lib(project_path: &Path, args: LibArgs) -> Result<i32, String> {
             print_json(&report)?;
             Ok(0)
         }
+        LibCmd::GenConnector {
+            pitch,
+            rows,
+            pins,
+            kind,
+            id,
+            out,
+        } => {
+            let report = generate_connector_part(
+                project_path,
+                pitch,
+                rows,
+                pins,
+                &kind,
+                id.as_deref(),
+                out.as_deref(),
+            )?;
+            print_json(&report)?;
+            Ok(0)
+        }
         LibCmd::FetchModel {
             part,
             reference,
@@ -2756,6 +2896,7 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             solder_mask_web,
             via_smd_clearance,
             silk_pad_clearance,
+            tht_opposite_side_clearance,
             allow_via_in_pad,
             preset,
         } => {
@@ -2777,6 +2918,7 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
                         rules.via_smd_clearance_mm = 0.0;
                         rules.silk_pad_clearance_mm = 0.1;
                         rules.allow_via_in_pad = false;
+                        rules.tht_opposite_side_clearance_mm = 0.0;
                     }
                     "jlcpcb-4layer" | "jlc-4layer" => {
                         rules.min_track_width = 0.10;
@@ -2791,6 +2933,7 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
                         rules.via_smd_clearance_mm = 0.0;
                         rules.silk_pad_clearance_mm = 0.10;
                         rules.allow_via_in_pad = false;
+                        rules.tht_opposite_side_clearance_mm = 0.0;
                     }
                     "jlcpcb-advanced" | "jlc-advanced" => {
                         rules.min_track_width = 0.08;
@@ -2805,6 +2948,7 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
                         rules.via_smd_clearance_mm = 0.0;
                         rules.silk_pad_clearance_mm = 0.08;
                         rules.allow_via_in_pad = false;
+                        rules.tht_opposite_side_clearance_mm = 0.0;
                     }
                     other => {
                         return Err(format!(
@@ -2829,6 +2973,11 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             changed |= set_rule_value("--solder-mask-web", solder_mask_web, &mut rules.solder_mask_web_mm)?;
             changed |= set_rule_value("--via-smd-clearance", via_smd_clearance, &mut rules.via_smd_clearance_mm)?;
             changed |= set_rule_value("--silk-pad-clearance", silk_pad_clearance, &mut rules.silk_pad_clearance_mm)?;
+            changed |= set_rule_value(
+                "--tht-opposite-side-clearance",
+                tht_opposite_side_clearance,
+                &mut rules.tht_opposite_side_clearance_mm,
+            )?;
             if let Some(v) = allow_via_in_pad {
                 if rules.allow_via_in_pad != v {
                     rules.allow_via_in_pad = v;
@@ -2872,6 +3021,23 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
                 max_vias,
             )?;
         }
+        BoardCmd::RepairIslands {
+            net,
+            via_diameter,
+            via_drill,
+            width,
+            max,
+        } => {
+            result = repair_isolated_islands(
+                &mut ctx.project,
+                &library,
+                &net,
+                via_diameter,
+                via_drill,
+                width,
+                max,
+            )?;
+        }
         BoardCmd::Set {
             reference,
             value,
@@ -2890,25 +3056,76 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             rotate,
             scale,
             clear,
+            auto_align,
         } => {
-            if clear && (model.is_some() || offset.is_some() || rotate.is_some() || scale.is_some()) {
-                return Err("--clear cannot be combined with --model/--offset/--rotate/--scale".into());
+            if clear
+                && (model.is_some() || offset.is_some() || rotate.is_some() || scale.is_some() || auto_align)
+            {
+                return Err(
+                    "--clear cannot be combined with --model/--offset/--rotate/--scale/--auto-align"
+                        .into(),
+                );
             }
-            if !clear && model.is_none() && offset.is_none() && rotate.is_none() && scale.is_none() {
-                return Err("board set-model requires --model, --offset, --rotate, --scale or --clear".into());
+            if auto_align && (offset.is_some() || rotate.is_some() || scale.is_some()) {
+                return Err(
+                    "--auto-align cannot be combined with --offset/--rotate/--scale (refine explicitly after auto-align)"
+                        .into(),
+                );
+            }
+            if !clear
+                && !auto_align
+                && model.is_none()
+                && offset.is_none()
+                && rotate.is_none()
+                && scale.is_none()
+            {
+                return Err(
+                    "board set-model requires --model, --offset, --rotate, --scale, --auto-align or --clear"
+                        .into(),
+                );
             }
             let offset = offset.as_deref().map(|s| parse_vec3_spec(s, "offset")).transpose()?;
             let rotation = rotate.as_deref().map(|s| parse_vec3_spec(s, "rotate")).transpose()?;
             let scale = scale.as_deref().map(|s| parse_vec3_spec(s, "scale")).transpose()?;
+            // Apply model path first so --auto-align can resolve and load the mesh.
             set_footprint_model(
                 &mut ctx.project,
                 &reference,
                 model.as_deref(),
-                offset,
-                rotation,
-                scale,
+                None,
+                None,
+                None,
                 clear,
             )?;
+            let mut auto_info = Value::Null;
+            if auto_align {
+                let (auto_rot, auto_off, info) = auto_align_footprint_model(
+                    &ctx.project,
+                    &library,
+                    &ctx.dir,
+                    &reference,
+                )?;
+                set_footprint_model(
+                    &mut ctx.project,
+                    &reference,
+                    None,
+                    Some(auto_off),
+                    Some(auto_rot),
+                    None,
+                    false,
+                )?;
+                auto_info = info;
+            } else if offset.is_some() || rotation.is_some() || scale.is_some() {
+                set_footprint_model(
+                    &mut ctx.project,
+                    &reference,
+                    None,
+                    offset,
+                    rotation,
+                    scale,
+                    false,
+                )?;
+            }
             let fp = ctx
                 .project
                 .board
@@ -2928,6 +3145,7 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
                 "offset": fp.model_offset,
                 "rotation": fp.model_rotation,
                 "scale": scale_out,
+                "auto_align": auto_info,
             });
         }
         BoardCmd::RemoveFootprint { reference } => {
@@ -3050,8 +3268,12 @@ fn cmd_board(project_path: &Path, args: BoardArgs, no_save: bool) -> Result<i32,
             print_json(&json!({"ok": true, "out": out, "bytes": svg.len()}))?;
             return Ok(0);
         }
-        BoardCmd::ModelCheck => {
-            let report = model_check_report(&ctx.project, &library, ctx.dir.as_path());
+        BoardCmd::ModelCheck { verbose } => {
+            let report = if verbose {
+                model_check_verbose_report(&ctx.project, &library, ctx.dir.as_path())
+            } else {
+                model_check_report(&ctx.project, &library, ctx.dir.as_path())
+            };
             let ok = report.get("ok").and_then(Value::as_bool).unwrap_or(false);
             print_json(&report)?;
             return Ok(if ok { 0 } else { 2 });
@@ -3340,8 +3562,139 @@ fn run_kicad_drc(kicad_cli: &Path, pcb: &Path) -> Result<Value, String> {
     }))
 }
 
+/// Best-effort 3D model auto-align: center the model's XY bounding box on the footprint
+/// pad bounding box and pick the 90-degree Z rotation whose aspect ratio best matches
+/// the pad grid. Returns `(rotation [x,y,z], offset [x,y,z], info_json)`.
+fn auto_align_footprint_model(
+    project: &Project,
+    library: &Library,
+    base_dir: &Path,
+    reference: &str,
+) -> Result<([f64; 3], [f64; 3], Value), String> {
+    let fp = project
+        .board
+        .footprints
+        .iter()
+        .find(|f| f.reference == reference)
+        .ok_or_else(|| format!("footprint '{reference}' not found on board"))?;
+    let tris = seda_export::load_footprint_model_triangles(project, library, Some(base_dir), reference)?;
+    if tris.is_empty() {
+        return Err(format!("3D model of '{reference}' has no triangles"));
+    }
+    let (mut minx, mut miny, mut maxx, mut maxy) =
+        (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for t in &tris {
+        for v in t {
+            minx = minx.min(v[0] as f64);
+            maxx = maxx.max(v[0] as f64);
+            miny = miny.min(v[1] as f64);
+            maxy = maxy.max(v[1] as f64);
+        }
+    }
+    let (mut pminx, mut pminy, mut pmaxx, mut pmaxy) =
+        (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    let mut pad_count = 0usize;
+    for pad in &fp.pads {
+        pad_count += 1;
+        let rot90 = (pad.rotation.abs() % 180.0 - 90.0).abs() < 1e-6;
+        let (w, h) = if rot90 {
+            (pad.height, pad.width)
+        } else {
+            (pad.width, pad.height)
+        };
+        pminx = pminx.min(pad.x - w / 2.0);
+        pmaxx = pmaxx.max(pad.x + w / 2.0);
+        pminy = pminy.min(pad.y - h / 2.0);
+        pmaxy = pmaxy.max(pad.y + h / 2.0);
+    }
+    if pad_count == 0 {
+        return Err(format!("footprint '{reference}' has no pads to align to"));
+    }
+    let (mcx, mcy) = ((minx + maxx) / 2.0, (miny + maxy) / 2.0);
+    let (pcx, pcy) = ((pminx + pmaxx) / 2.0, (pminy + pmaxy) / 2.0);
+    let mex = (maxx - minx).max(1e-6);
+    let mey = (maxy - miny).max(1e-6);
+    let pex = (pmaxx - pminx).max(1e-6);
+    let pey = (pmaxy - pminy).max(1e-6);
+    let pad_aspect = pex / pey;
+    let mut best_angle = 0.0f64;
+    let mut best_score = f64::INFINITY;
+    for angle in [0.0f64, 90.0, 180.0, 270.0] {
+        let quarter = (angle / 90.0).round() as i64 % 2 != 0;
+        let (rex, rey) = if quarter { (mey, mex) } else { (mex, mey) };
+        let score = (rex / rey - pad_aspect).abs() + angle * 1e-9;
+        if score < best_score {
+            best_score = score;
+            best_angle = angle;
+        }
+    }
+    let rcenter = seda_core::rotate_ccw(seda_core::Point2::new(mcx, mcy), best_angle);
+    let offset = [pcx - rcenter.x, pcy - rcenter.y, 0.0];
+    let info = json!({
+        "method": "bbox_center_aspect",
+        "rotation_deg": best_angle,
+        "offset": offset,
+        "model_bbox": [minx, miny, maxx, maxy],
+        "pad_bbox": [pminx, pminy, pmaxx, pmaxy],
+        "model_aspect": if (best_angle / 90.0).round() as i64 % 2 != 0 { mey / mex } else { mex / mey },
+        "pad_aspect": pad_aspect,
+        "warnings": [
+            "Primary-axis THT leads that extend on opposite sides may need a manual 180-degree rotation override"
+        ],
+    });
+    Ok(([0.0, 0.0, best_angle], offset, info))
+}
+
+fn set_route_arg(args: &mut Vec<String>, flag: &str, value: &str) {
+    if let Some(i) = args.iter().position(|a| a == flag) {
+        if i + 1 < args.len() {
+            args[i + 1] = value.to_string();
+        } else {
+            args.push(value.to_string());
+        }
+    } else {
+        args.push(flag.to_string());
+        args.push(value.to_string());
+    }
+}
+
+fn print_route_result(report: &Value, summary_only: bool) -> Result<(), String> {
+    if !summary_only {
+        return print_json(report);
+    }
+    let drc = report.get("drc");
+    let failed_checks: Vec<String> = drc
+        .and_then(|d| d.get("checks"))
+        .and_then(Value::as_array)
+        .map(|checks| {
+            checks
+                .iter()
+                .filter(|c| c.get("ok").and_then(Value::as_bool) == Some(false))
+                .filter_map(|c| c.get("name").and_then(Value::as_str).map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let compact = json!({
+        "ok": report.get("ok"),
+        "mode": report.get("mode"),
+        "summary": report.get("summary"),
+        "drc": {
+            "ok": drc.and_then(|d| d.get("ok")).and_then(Value::as_bool),
+            "errors": drc.and_then(|d| d.get("errors")).cloned().unwrap_or(json!(0)),
+            "failed_checks": failed_checks,
+        },
+        "kicad_drc": report.get("kicad_drc"),
+        "save_revision": report.get("save").and_then(|s| s.get("revision")).cloned().unwrap_or(Value::Null),
+        "warnings": report.get("warnings"),
+        "auto_retry": report.get("auto_retry").cloned().unwrap_or(json!([])),
+        "repair_rounds": report.get("repair_rounds").cloned().unwrap_or(Value::Null),
+        "repair_nets_added": report.get("repair_nets_added").cloned().unwrap_or(Value::Null),
+    });
+    print_json(&compact)
+}
+
 fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
-    progress::enable(args.progress);
+    progress::enable(args.progress || args.optimize);
     progress::set_cancel_file(args.cancel_file.clone());
     progress::emit("prepare", "Preparing work board");
     progress::check_cancelled()?;
@@ -3527,7 +3880,7 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
             o.insert("kicad_drc".into(), kicad_drc);
             o.insert("summary".into(), joint_summary);
         }
-        print_json(&report)?;
+        print_route_result(&report, args.summary)?;
         return Ok(if ok { 0 } else { 2 });
     }
 
@@ -3691,7 +4044,7 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
             o.insert("repair_nets_added".into(), json!(repair_added));
             o.insert("attempt_nets".into(), json!(attempt_nets));
         }
-        print_json(&report)?;
+        print_route_result(&report, args.summary)?;
         return Ok(if ok { 0 } else { 2 });
     }
 
@@ -3839,10 +4192,73 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
     rcmd.args(&routing_args);
     let output = progress::run_command(&mut rcmd)
         .map_err(|e| format!("failed to run seda-routing {}: {e}", routing_bin.display()))?;
-    let routing_exit = output.status.code().unwrap_or(1);
-    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-    let routing_summary: Option<Value> = serde_json::from_str(stdout.trim()).ok();
+    let mut routing_exit = output.status.code().unwrap_or(1);
+    let mut stdout = String::from_utf8_lossy(&output.stdout).to_string();
+    let mut stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    let mut routing_summary: Option<Value> = serde_json::from_str(stdout.trim()).ok();
+    let mut auto_retry: Vec<Value> = Vec::new();
+    // Plan-mode auto retry: when only 1-2 nets remain unrouted, try alternate seeds and a
+    // slightly finer grid automatically unless --no-auto-retry or --optimize is used.
+    if !args.optimize && !args.no_auto_retry {
+        let plan_path = plans_dir.join(format!("{stem}.route.json"));
+        for attempt in 0..2usize {
+            let unrouted_now = if plan_path.is_file() {
+                incremental::read_plan_metrics(&plan_path)
+                    .map(|m| m.unrouted)
+                    .unwrap_or(usize::MAX)
+            } else {
+                usize::MAX
+            };
+            if unrouted_now == 0 || unrouted_now > 2 {
+                break;
+            }
+            let retry_seed = seed + attempt as u64 + 1;
+            let retry_grid = if attempt == 1 {
+                grid.map(|g| ((g * 0.75) * 1000.0).round() / 1000.0)
+            } else {
+                grid
+            };
+            let detail = format!(
+                "Auto-retry {}/2: {} unrouted net(s), seed {}, grid {:?}",
+                attempt + 1,
+                unrouted_now,
+                retry_seed,
+                retry_grid
+            );
+            progress::emit("retry", &detail);
+            set_route_arg(&mut routing_args, "--seed", &retry_seed.to_string());
+            if let Some(g) = retry_grid {
+                set_route_arg(&mut routing_args, "--grid", &g.to_string());
+            }
+            let _ = std::fs::remove_file(&plan_path);
+            let mut retry_cmd = Command::new(&routing_bin);
+            retry_cmd.args(&routing_args);
+            let retry_out = progress::run_command(&mut retry_cmd)
+                .map_err(|e| format!("failed to run seda-routing retry {}: {e}", routing_bin.display()))?;
+            routing_exit = retry_out.status.code().unwrap_or(1);
+            stdout = String::from_utf8_lossy(&retry_out.stdout).to_string();
+            stderr = String::from_utf8_lossy(&retry_out.stderr).trim().to_string();
+            routing_summary = serde_json::from_str(stdout.trim()).ok();
+            let after = if plan_path.is_file() {
+                incremental::read_plan_metrics(&plan_path)
+                    .map(|m| m.unrouted)
+                    .unwrap_or(usize::MAX)
+            } else {
+                usize::MAX
+            };
+            auto_retry.push(json!({
+                "attempt": attempt + 1,
+                "before_unrouted": unrouted_now,
+                "after_unrouted": after,
+                "seed": retry_seed,
+                "grid": retry_grid,
+                "exit_code": routing_exit,
+            }));
+            if after == 0 {
+                break;
+            }
+        }
+    }
 
     progress::check_cancelled()?;
     progress::emit("import", "Importing route and running DRC");
@@ -3969,9 +4385,443 @@ fn cmd_route(project_path: &Path, args: RouteArgs) -> Result<i32, String> {
         "kicad_drc": kicad_drc,
         "save": save,
         "warnings": warnings,
+        "auto_retry": auto_retry,
     });
-    print_json(&report)?;
+    print_route_result(&report, args.summary)?;
     Ok(if ok { 0 } else { 2 })
+}
+
+fn generate_connector_part(
+    project_path: &Path,
+    pitch: f64,
+    rows: usize,
+    pins: usize,
+    kind: &str,
+    id_arg: Option<&str>,
+    out_arg: Option<&Path>,
+) -> Result<Value, String> {
+    if !(pitch.is_finite() && pitch >= 0.8 && pitch <= 3.0) {
+        return Err("--pitch must be between 0.8 and 3.0 mm".into());
+    }
+    if rows != 1 && rows != 2 {
+        return Err("--rows must be 1 or 2".into());
+    }
+    if pins < rows || pins % rows != 0 {
+        return Err(format!("--pins {pins} must be a positive multiple of --rows {rows}"));
+    }
+    let cols = pins / rows;
+    let kind_l = kind.trim().to_ascii_lowercase();
+    if !matches!(kind_l.as_str(), "header" | "socket" | "generic") {
+        return Err("--kind must be header, socket or generic".into());
+    }
+    let pitch_s = format!("{pitch:.2}");
+    let default_id = format!("CONN_{}x{}_{}P_THT", rows, cols, pitch_s.replace('.', "p"));
+    let id = id_arg.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(&default_id).to_string();
+    let (pad_d, drill) = if pitch < 1.15 {
+        (0.75, 0.45)
+    } else if pitch < 1.8 {
+        (0.95, 0.65)
+    } else if pitch < 2.35 {
+        (1.30, 0.90)
+    } else {
+        (1.70, 1.00)
+    };
+    let mut pads = Vec::new();
+    let mut sym_pins = Vec::new();
+    let row_dx = if rows == 2 { pick_pitch_offset(pitch) } else { 0.0 };
+    let y0_sym = ((cols.saturating_sub(1)) as f64) * 2.54 / 2.0;
+    for c in 0..cols {
+        let y_pad = (c as f64 - (cols.saturating_sub(1) as f64) / 2.0) * pitch;
+        let y_sym = y0_sym - c as f64 * 2.54;
+        for r in 0..rows {
+            let pin_no = if rows == 1 { c + 1 } else { c * 2 + r + 1 };
+            let x_pad = if rows == 2 {
+                if r == 0 { -row_dx } else { row_dx }
+            } else {
+                0.0
+            };
+            pads.push(json!({
+                "number": pin_no.to_string(),
+                "name": pin_no.to_string(),
+                "x": x_pad,
+                "y": y_pad,
+                "width": pad_d,
+                "height": pad_d,
+                "shape": if pin_no == 1 { "round_rect" } else { "oval" },
+                "smd": false,
+                "drill_mm": drill,
+                "plated": true,
+                "layer": "top",
+                "rotation": 0.0
+            }));
+            let (px, orient) = if rows == 2 {
+                if r == 0 { (-12.7, 0.0) } else { (12.7, 180.0) }
+            } else {
+                (-10.16, 0.0)
+            };
+            sym_pins.push(json!({
+                "number": pin_no.to_string(),
+                "name": pin_no.to_string(),
+                "electrical_type": "passive",
+                "x": px,
+                "y": y_sym,
+                "length": 3.81,
+                "orientation": orient
+            }));
+        }
+    }
+    let margin = 0.465;
+    let half_x = if rows == 2 { row_dx } else { 0.0 } + pad_d / 2.0 + margin;
+    let half_y = (cols.saturating_sub(1) as f64) / 2.0 * pitch + pad_d / 2.0 + margin;
+    let body_w = if rows == 2 { pitch + pad_d } else { pad_d + 0.35 };
+    let body_l = (cols.saturating_sub(1) as f64) * pitch + pad_d + 0.5;
+    let sym_half_h = ((cols.saturating_sub(1) as f64) * 2.54 / 2.0 + 2.54).max(5.08);
+    let sym_half_w = if rows == 2 { 6.35 } else { 5.08 };
+    let footprint_id = format!("THT_{}x{}_{}mm", rows, cols, pitch_s);
+    let package = format!("THT-{}x{}-P{}mm", rows, cols, pitch_s);
+    let mut model = Value::Null;
+    if (pitch - 1.25).abs() < 1e-6 && matches!(kind_l.as_str(), "header" | "socket") {
+        if rows == 1 && cols == 6 {
+            model = json!(format!("libs/3dmodels/b2b_1x6_p1.25mm_{kind_l}.step"));
+        } else if rows == 2 && cols == 3 {
+            model = json!(format!("libs/3dmodels/b2b_2x3_p1.25mm_{kind_l}.step"));
+        }
+    }
+    let name = if kind_l == "generic" {
+        format!("THT connector {}x{} P{}mm", rows, cols, pitch_s)
+    } else {
+        format!("THT {} {}x{} P{}mm", kind_l, rows, cols, pitch_s)
+    };
+    let part = json!({
+        "schema": "seda-part/1",
+        "id": id,
+        "name": name,
+        "category": "Connector",
+        "description": format!("Parametric {} THT connector, {}x{}, {} mm pitch, {}-pin generated by `seda lib gen-connector`", kind_l, rows, cols, pitch_s, pins),
+        "mpn": "",
+        "manufacturer": "",
+        "datasheet": "",
+        "lifecycle": "",
+        "ref_prefix": "J",
+        "in_bom": true,
+        "on_board": true,
+        "tags": ["connector", "tht", format!("{}x{}", rows, cols), format!("{}mm", pitch_s), kind_l],
+        "symbol": {
+            "body_rect": [-sym_half_w, -sym_half_h, sym_half_w, sym_half_h],
+            "units": 1,
+            "pins": sym_pins
+        },
+        "footprints": [{
+            "id": footprint_id,
+            "package": package,
+            "description": format!("{}x{} THT {} mm pitch, {:.2} mm pad / {:.2} mm drill", rows, cols, pitch_s, pad_d, drill),
+            "default": true,
+            "pads": pads,
+            "courtyard": [
+                {"x": -half_x, "y": -half_y}, {"x": half_x, "y": -half_y},
+                {"x": half_x, "y": half_y}, {"x": -half_x, "y": half_y}
+            ],
+            "pin_map": {},
+            "height_mm": 4.0,
+            "body": {
+                "kind": "header",
+                "size_mm": [body_w, body_l, 4.0],
+                "offset_mm": [0.0, 0.0],
+                "pins": pins as u32
+            },
+            "model": model,
+            "model_scale": null,
+            "model_scale_xyz": null,
+            "model_offset": [0.0, 0.0, 0.0],
+            "model_rotation": [0.0, 0.0, 0.0],
+            "placeholder": false
+        }],
+        "default_footprint": footprint_id,
+        "electrical": {"voltage_max_v": null, "current_max_a": null, "power_w": null, "notes": []},
+        "sourcing": [{
+            "distributor": "TBD", "sku": "", "url": "", "stock": null, "unit_price": null,
+            "currency": "", "verified": false,
+            "note": format!("{}x{} {} mm THT connector - verify exact MPN, stock and price", rows, cols, pitch_s)
+        }],
+        "alternates": [],
+        "notes": []
+    });
+    // Validate the generated part against the library schema parser via PartDef.
+    let part_def: seda_core::PartDef = serde_json::from_value(part.clone())
+        .map_err(|e| format!("generated connector part is invalid: {e}"))?;
+    let issues = seda_library::lint_part(&part_def);
+    let out_path = if let Some(p) = out_arg {
+        p.to_path_buf()
+    } else {
+        let ctx = load_project(project_path)?;
+        ctx.dir.join("library").join(format!("{}.json", part_def.id))
+    };
+    if let Some(parent) = out_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    }
+    let mut text = serde_json::to_string_pretty(&part).map_err(|e| e.to_string())?;
+    text.push('\n');
+    std::fs::write(&out_path, text).map_err(|e| format!("cannot write {}: {e}", out_path.display()))?;
+    Ok(json!({
+        "ok": true,
+        "id": part_def.id,
+        "out": out_path,
+        "rows": rows,
+        "cols": cols,
+        "pins": pins,
+        "pitch": pitch,
+        "pad_mm": pad_d,
+        "drill_mm": drill,
+        "model": model,
+        "lint": issues,
+    }))
+}
+
+fn pick_pitch_offset(pitch: f64) -> f64 {
+    pitch / 2.0
+}
+
+fn parse_isolated_zone_item(item: &str) -> Option<(String, String, usize, f64, f64)> {
+    let rest = item.strip_prefix("zone '")?;
+    let (net, rest) = rest.split_once("' on ")?;
+    let (layer, rest) = rest.split_once(" region ")?;
+    let (region_s, rest) = rest.split_once(" is isolated")?;
+    let region = region_s.trim().parse::<usize>().ok()?;
+    let (_, near) = rest.split_once(" near (")?;
+    let xy = near.trim_end_matches(')');
+    let (xs, ys) = xy.split_once(", ")?;
+    Some((
+        net.to_string(),
+        layer.to_string(),
+        region,
+        xs.trim().parse().ok()?,
+        ys.trim().parse().ok()?,
+    ))
+}
+
+fn isolated_items_for_net(report: &seda_cad::DrcReport, net: &str) -> Vec<String> {
+    report
+        .checks
+        .iter()
+        .find(|c| c.name == "isolated_copper")
+        .map(|c| {
+            c.items
+                .iter()
+                .filter(|it| {
+                    parse_isolated_zone_item(it)
+                        .map(|(n, _, _, _, _)| n == net)
+                        .unwrap_or(false)
+                })
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn failed_check_names(report: &seda_cad::DrcReport) -> std::collections::BTreeSet<String> {
+    report
+        .checks
+        .iter()
+        .filter(|c| !c.ok)
+        .map(|c| c.name.clone())
+        .collect()
+}
+
+/// Repair isolated copper zone islands of `net`: search candidate via positions around each
+/// island sample point, validate each candidate with native DRC, then connect the accepted
+/// via to the nearest same-net copper with the first DRC-clean track found.
+#[allow(clippy::too_many_arguments)]
+fn repair_isolated_islands(
+    project: &mut Project,
+    library: &Library,
+    net: &str,
+    via_diameter: Option<f64>,
+    via_drill: Option<f64>,
+    width: Option<f64>,
+    max_islands: Option<usize>,
+) -> Result<Value, String> {
+    let net = net.trim();
+    if net.is_empty() {
+        return Err("--net must not be empty".into());
+    }
+    let via_d = via_diameter.unwrap_or(0.4);
+    let via_dr = via_drill.unwrap_or(0.2);
+    let track_w = width.unwrap_or(0.15);
+    let rules = project.design_rules.clone();
+    if !(via_d.is_finite() && via_d > 0.0 && via_dr.is_finite() && via_dr > 0.0) {
+        return Err("via diameter and drill must be positive numbers".into());
+    }
+    if via_d + 1e-9 < rules.min_via_diameter || via_dr + 1e-9 < rules.min_via_drill {
+        return Err(format!(
+            "via {:.2}/{:.2} mm is below design rules (min {:.2}/{:.2} mm)",
+            via_d, via_dr, rules.min_via_diameter, rules.min_via_drill
+        ));
+    }
+    if via_d - via_dr + 1e-9 < 2.0 * rules.min_annular_ring {
+        return Err(format!(
+            "via {:.2}/{:.2} mm violates min annular ring {:.3} mm",
+            via_d, via_dr, rules.min_annular_ring
+        ));
+    }
+    if track_w + 1e-9 < rules.min_track_width {
+        return Err(format!(
+            "track width {:.2} mm is below min track width {:.2} mm",
+            track_w, rules.min_track_width
+        ));
+    }
+    let max = max_islands.unwrap_or(20).max(1);
+    let initial = seda_cad::run_drc(project, library);
+    let initial_items = isolated_items_for_net(&initial, net);
+    let mut repaired: Vec<Value> = Vec::new();
+    let copper_count = project.board.copper_count();
+
+    for _ in 0..max {
+        let drc = seda_cad::run_drc(project, library);
+        let items = isolated_items_for_net(&drc, net);
+        if items.is_empty() {
+            break;
+        }
+        let item = items[0].clone();
+        let Some((_, layer, region, sx, sy)) = parse_isolated_zone_item(&item) else {
+            break;
+        };
+        let baseline_fail = failed_check_names(&drc);
+        let base_errors = drc.errors;
+        let base_count = items.len();
+        // Candidate via offsets around the island sample, nearest first.
+        let mut offsets: Vec<(f64, f64, f64)> = Vec::new();
+        let mut fy = -1.6f64;
+        while fy <= 1.6001 {
+            let mut fx = -1.6f64;
+            while fx <= 1.6001 {
+                offsets.push((fx, fy, (fx * fx + fy * fy).sqrt()));
+                fx += 0.2;
+            }
+            fy += 0.2;
+        }
+        offsets.sort_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal));
+        let mut chosen_via: Option<(f64, f64, String)> = None;
+        let mut trials = 0usize;
+        for (dx, dy, _) in &offsets {
+            if trials >= 60 {
+                break;
+            }
+            let x = ((sx + dx) * 1000.0).round() / 1000.0;
+            let y = ((sy + dy) * 1000.0).round() / 1000.0;
+            let mut trial = project.clone();
+            let Ok(via_id) = seda_cad::add_via(&mut trial, net, x, y, Some(via_d), Some(via_dr)) else {
+                continue;
+            };
+            trials += 1;
+            let r = seda_cad::run_drc(&trial, library);
+            let now_items = isolated_items_for_net(&r, net);
+            let fail = failed_check_names(&r);
+            let new_fail = fail.difference(&baseline_fail).next().is_some();
+            if now_items.len() < base_count && !new_fail && r.errors <= base_errors {
+                chosen_via = Some((x, y, via_id));
+                break;
+            }
+        }
+        let Some((vx, vy, via_id)) = chosen_via else {
+            return Err(format!(
+                "could not find a DRC-clean stitching via for isolated {} island on {} near ({:.2}, {:.2})",
+                net, layer, sx, sy
+            ));
+        };
+        let via_pt = seda_core::Point2::new(vx, vy);
+        // Find nearest same-net copper targets before adding the track.
+        let mut targets: Vec<(f64, seda_core::Point2, Vec<usize>)> = Vec::new();
+        for p in seda_cad::collect_pads(project, library) {
+            if p.net != net {
+                continue;
+            }
+            let d = seda_core::dist(via_pt, p.center);
+            let layers = if p.smd { p.layers.clone() } else { (0..copper_count).collect() };
+            targets.push((d, p.center, layers));
+        }
+        for v in &project.board.vias {
+            if v.net != net || v.id == via_id {
+                continue;
+            }
+            let c = seda_core::Point2::new(v.x, v.y);
+            targets.push((seda_core::dist(via_pt, c), c, (0..copper_count).collect()));
+        }
+        for t in &project.board.tracks {
+            if t.net != net {
+                continue;
+            }
+            let pts = &t.points;
+            for i in 0..pts.len() {
+                let c = pts[i];
+                targets.push((seda_core::dist(via_pt, c), c, vec![t.layer]));
+                if i + 1 < pts.len() {
+                    let mid = seda_core::Point2::new((pts[i].x + pts[i + 1].x) / 2.0, (pts[i].y + pts[i + 1].y) / 2.0);
+                    targets.push((seda_core::dist(via_pt, mid), mid, vec![t.layer]));
+                }
+            }
+        }
+        targets.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        // Commit the via.
+        seda_cad::add_via(project, net, vx, vy, Some(via_d), Some(via_dr))?;
+        let after_via = seda_cad::run_drc(project, library);
+        let after_via_fail = failed_check_names(&after_via);
+        let after_via_items = isolated_items_for_net(&after_via, net).len();
+        let mut chosen_track: Option<(String, String)> = None;
+        if !after_via.ok {
+            'targets: for (_, target, layers) in targets.iter().take(16) {
+                for &li in layers {
+                    let Some(lname) = project.board.layer_name(li).map(str::to_string) else {
+                        continue;
+                    };
+                    let mut trial = project.clone();
+                    if seda_cad::add_track(
+                        &mut trial,
+                        net,
+                        &lname,
+                        Some(track_w),
+                        vec![via_pt, *target],
+                    )
+                    .is_err()
+                    {
+                        continue;
+                    }
+                    let r = seda_cad::run_drc(&trial, library);
+                    let fail = failed_check_names(&r);
+                    let new_fail = fail.difference(&after_via_fail).next().is_some();
+                    let now_items = isolated_items_for_net(&r, net).len();
+                    if !new_fail && r.errors <= after_via.errors && now_items <= after_via_items {
+                        let tid = seda_cad::add_track(
+                            project,
+                            net,
+                            &lname,
+                            Some(track_w),
+                            vec![via_pt, *target],
+                        )?;
+                        chosen_track = Some((tid, lname));
+                        break 'targets;
+                    }
+                }
+            }
+        }
+        repaired.push(json!({
+            "item": item,
+            "layer": layer,
+            "region": region,
+            "via_id": via_id,
+            "via": [vx, vy],
+            "track_id": chosen_track.as_ref().map(|t| t.0.clone()),
+            "connected_track_layer": chosen_track.as_ref().map(|t| t.1.clone()),
+        }));
+    }
+    let final_drc = seda_cad::run_drc(project, library);
+    let remaining = isolated_items_for_net(&final_drc, net).len();
+    Ok(json!({
+        "ok": remaining == 0,
+        "net": net,
+        "islands_found": initial_items.len(),
+        "repaired": repaired,
+        "remaining": remaining,
+    }))
 }
 
 /// Add dog-bone vias + short stubs next to SMD pads of `net` so pads can connect to inner or

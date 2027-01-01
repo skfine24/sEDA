@@ -4868,3 +4868,46 @@
   `1D3C0456B2255EA46840035B4188EC4BC09A031F46627817AE63A308F463B59D`.
   stack35 model-check main ok resolved 78 / board_only 5, power ok resolved 60 /
   board_only 4; temp copies without `libs/3dmodels` also ok (78/60, missing 0).
+
+## 2027-01-02 - v0.1.109: sync model preservation, auto-align, routing UX, repair-islands, THT DRC, connector generator, PNG compression
+
+- **Summary:** Implemented the seven improvement items proposed after stack35:
+  `board sync` model preservation, 3D model auto-align, routing progress/summary/auto-retry,
+  automatic isolated-copper island repair, optional THT opposite-side clearance DRC,
+  parametric connector generator, and minor UX cleanups (model-check verbose, compressed PNG).
+- **Files Changed:**
+  - `crates/seda-cad/src/lib.rs`: `sync_board` now preserves an existing board footprint's
+    model when the library footprint has no model, and copies the full transform
+    (`model_scale_xyz`, `model_offset`, `model_rotation`) when the library defines a model.
+  - `crates/seda-cad/src/drc.rs` + `crates/seda-core/src/model.rs`: new optional
+    `tht_opposite_side_clearance_mm` rule (default 0 = disabled) and DRC check
+    `tht_opposite_side_clearance` comparing THT lead holes with opposite-side courtyards.
+  - `crates/seda-cli/src/lib.rs`:
+    - `board set-model --auto-align` (centers model XY bbox on pad bbox, picks best 90-degree
+      Z rotation by aspect ratio; rejects combination with explicit transforms; returns
+      `auto_align` info; exported `seda_export::load_footprint_model_triangles`).
+    - `board repair-islands --net GND [--via-diameter --via-drill --width --max]`: DRC-validated
+      stitching via candidate search inside each isolated zone island plus nearest same-net
+      connecting track; tested on a regenerated 3-island main board (3/3 repaired, remaining 0,
+      board check ok=true).
+    - routing UX: `--progress` and `--cancel-file` exposed, `--optimize` enables progress
+      automatically, `--summary` prints compact result, plan mode auto-retries alternate
+      seed/grid up to 2 times when 1-2 nets remain unrouted (`--no-auto-retry` disables).
+    - `board model-check --verbose` adds per-footprint `resolved` path/source
+      (`local` / `builtin` / `missing` / `none`).
+    - `board rules --tht-opposite-side-clearance` + action `update_rules` field.
+    - `lib gen-connector --pitch --rows --pins --kind --id --out`: parametric 1xN/2xN THT
+      connector part generator with matching embedded 1.25 mm STEP model auto-selection for
+      1x6 and 2x3 header/socket.
+  - `crates/seda-export/src/image.rs` + `lib.rs`: PNG IDAT now deflated via flate2 zlib
+    (1200x900 2D board PNG 4.2 MB -> 67 KB), plus new public model-mesh loader.
+  - `Cargo.toml` / `Cargo.lock` / `README.md`: version 0.1.109 + README feature notes.
+- **Validation:**
+  - `cargo test --release -p seda-cli --lib` 53/53; `seda-export`/`seda-cad` unit tests pass.
+  - Feature tests on temp project copies: sync preserved model + copied rotation/offset;
+    model-check --verbose reported 78 builtin + 5 none; auto-align J13 returned rot 0 /
+    offset 0; gen-connector 1x6 generated 6 pads + embedded header model; THT opposite-side
+    rule at 0.2 mm reported 6 violations; compressed PNG verified; route --summary --progress
+    streamed progress lines; repair-islands fixed 3 recreated GND islands to 0 remaining.
+  - Release build `dist/seda.exe`: `seda 0.1.109`, 24,083,456 bytes, sha256
+    `7C3DB031710DAED4893659BDE4954487A15739BE44E255CBDB5E52D54B53D874`.

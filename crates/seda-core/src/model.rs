@@ -1195,6 +1195,10 @@ pub struct DesignRules {
     /// `via_in_pad` DRC check passes and sEDA-Routing receives `--allow-via-in-pad`.
     #[serde(default)]
     pub allow_via_in_pad: bool,
+    /// Minimum clearance between a THT lead hole edge and the courtyard of any
+    /// footprint on the opposite board side (mm). 0 disables the check.
+    #[serde(default)]
+    pub tht_opposite_side_clearance_mm: f64,
 }
 
 fn default_min_text_height() -> f64 {
@@ -1221,6 +1225,7 @@ impl Default for DesignRules {
             via_smd_clearance_mm: 0.0,
             silk_pad_clearance_mm: 0.0,
             allow_via_in_pad: false,
+            tht_opposite_side_clearance_mm: 0.0,
         }
     }
 }

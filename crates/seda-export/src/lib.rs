@@ -13,7 +13,7 @@ pub mod zip;
 
 pub use image::{
     board_mesh3d_binary, board_png_2d, board_png_3d, board_png_3d_with_base,
-    board_png_3d_with_base_view, model_inventory,
+    board_png_3d_with_base_view, load_footprint_model_triangles, model_inventory,
 };
 pub use pdf::{placement_pdf, schematic_pdf};
 pub use pos::pos_to_csv;

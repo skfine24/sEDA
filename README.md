@@ -3,7 +3,7 @@
   <h1>sEDA</h1>
   <p><strong>AI-first electronic design automation — schematic, BOM, PCB, routing, firmware logic and manufacturing outputs in one self-contained Rust toolkit.</strong></p>
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-0.1.108-4c9aff">
+    <img alt="Version" src="https://img.shields.io/badge/version-0.1.109-4c9aff">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-3fb950">
     <img alt="Rust" src="https://img.shields.io/badge/Rust-2021-black?logo=rust">
     <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0078d4">
@@ -206,16 +206,29 @@ routing/invalid firmware), `1` usage or runtime error.
   has **Edit 3D model...** to assign/clear a footprint model path + offset/rotation/scale from
   the UI (including uploading a local STEP/STP/STL/OBJ file into `libs/3dmodels`), and the WebGL
   toolbar has **Save view PNG** to export the current interactive view.
-  `seda board model-check` reports missing/no-model footprints; `seda board set-model <REF>
-  --model <path> [--offset x,y,z] [--rotate x,y,z] [--scale x,y,z]` assigns/clears a footprint
-  3D model and transform (also Web command `set_model`, MCP `seda_board_set_model` and
-  `seda_model_check`; MCP `seda_render` `pcb_3d` accepts `engine`, `yaw` and `pitch`). KiCad
-  `.kicad_pcb` export writes footprint `(model (offset)(scale)(rotate))` blocks.
+  `seda board model-check [--verbose]` reports missing/no-model footprints (verbose adds each
+  footprint's local/builtin resolved source); `seda board set-model <REF>
+  --model <path> [--offset x,y,z] [--rotate x,y,z] [--scale x,y,z] [--auto-align]` assigns/clears a footprint
+  3D model and transform (`--auto-align` centers the model XY bbox on the pad bbox and picks
+  the best 90-degree Z rotation by aspect ratio; also Web command `set_model`, MCP
+  `seda_board_set_model` and `seda_model_check`; MCP `seda_render` `pcb_3d` accepts `engine`,
+  `yaw` and `pitch`). `board sync` preserves an existing board model/transform when the
+  library footprint has no model and copies the full transform when it does. PNG exports are
+  zlib-compressed. KiCad `.kicad_pcb` export writes footprint `(model (offset)(scale)(rotate))` blocks.
 - Native DRC: outline, footprint fit, schematic parity, courtyard overlap, track width, via
   size, via-in-pad (drill hole overlapping SMD pad copper), annular ring, zone fill, clearance,
   connectivity, isolated copper, thermal relief, reference planes, controlled impedance,
   dangling tracks, keepout, hole/edge clearances, net length/skew, solder-mask web with
   audited waivers. — with audited waivers.
+
+- Extra checks/automation: optional `tht_opposite_side_clearance_mm` DRC (THT lead holes vs
+  opposite-side footprint courtyards, 0 disables); `seda board repair-islands --net GND`
+  automatically repairs isolated zone islands with DRC-validated stitching vias and short
+  tracks; `seda lib gen-connector --pitch 1.25 --rows 1 --pins 6 --kind header` generates
+  parametric 1xN/2xN THT connector library parts (embedded 1.25 mm 3D models are selected
+  automatically for 1x6 and 2x3 header/socket); `seda route --summary --progress` prints a
+  compact report with live progress and auto-retries alternate seeds/grid when 1-2 nets stay
+  unrouted (`--no-auto-retry` disables); `--optimize` enables progress automatically.
 
 ### sEDA-Routing routing (primary router)
 - Modes: `route` (sEDA-Routing plan routing stage), `optimize` (multi-strategy sweep), `place`
