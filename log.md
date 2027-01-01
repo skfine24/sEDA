@@ -4822,3 +4822,26 @@
   for existing project compatibility / KiCad mirror 3D model paths; the embedded
   store is used automatically when local files are absent (and via
   `builtin:3dmodels/<file>` if explicit).
+
+## 2027-01-01 - v0.1.107: embedded 1.25 mm 2x3 board-to-board connector STEP models
+
+- **Summary:** Added the new 1.25 mm-pitch 2x3 pillar connector models used by
+  stack35 (J13 power + J14 signal, main bottom socket / power top pin header)
+  to the built-in 3D model store. The models are centered at the footprint
+  origin with 1.25 mm pitch from the KiCad official 1.27 mm 2x03 models
+  (scaled X/Y by 1.25/1.27 and mirrored/shifted to match the sEDA footprint):
+  - `b2b_2x3_p1.25mm_header.step`
+  - `b2b_2x3_p1.25mm_socket.step`
+- **Files Changed:**
+  - `library/builtin/3dmodels/manifest.json` + new gzip blobs under
+    `library/builtin/3dmodels/blobs/` (61 aliases -> 36 unique blobs, 54.6 MB raw
+    / 9.65 MB gzip)
+  - `crates/seda-library/src/builtin_models.rs` regenerated include_bytes table
+  - `crates/seda-library/src/lib.rs` test counts 61 aliases / 36 blobs
+  - `Cargo.toml`, `Cargo.lock`, `README.md` version 0.1.107
+- **Validation:** `cargo test --release -p seda-library` 2/2 unit + 3/3
+  integration passed. Release build `dist/seda.exe` = `seda 0.1.107`,
+  23,703,552 bytes, sha256
+  `198E21DF26E6E8F357676713D1D34BE2F3536E194E6867B7126D554CDC4392DE`.
+  stack35 model-check main ok resolved 78 / board_only 5, power ok resolved 60 /
+  board_only 4.

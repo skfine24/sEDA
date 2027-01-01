@@ -87,6 +87,20 @@
       "gzip_bytes": 210890
     },
     {
+      "id": "4d7cbeb05d24",
+      "file": "blobs/4d7cbeb05d24.step.gz",
+      "sha256": "4d7cbeb05d24c498eb325c32a8fd8ed7b9848104580f5c9b8b5264d892088e3d",
+      "raw_bytes": 193043,
+      "gzip_bytes": 35144
+    },
+    {
+      "id": "4f48489e9608",
+      "file": "blobs/4f48489e9608.step.gz",
+      "sha256": "4f48489e96089d371ec6ba580cbd4ad25633e96d8d13190b8cdfc27cbf39cdc8",
+      "raw_bytes": 135750,
+      "gzip_bytes": 28937
+    },
+    {
       "id": "57127af6050b",
       "file": "blobs/57127af6050b.step.gz",
       "sha256": "57127af6050b369a5164d3edbfd08846b2b94a0ced1a2b6ce8a498d295f4ed3d",
@@ -242,6 +256,8 @@
     }
   ],
   "files": {
+    "b2b_2x3_p1.25mm_header.step": "4d7cbeb05d24",
+    "b2b_2x3_p1.25mm_socket.step": "4f48489e9608",
     "kicad_pinheader_2x07_p1.27mm_vertical.step": "b7c261c8ab96",
     "lcsc_c1002.step": "37217a45ff91",
     "lcsc_c130724.step": "d2cb71bd5e59",

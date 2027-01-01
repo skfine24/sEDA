@@ -24,6 +24,8 @@ pub const MODEL_BLOBS: &[(&str, &[u8], usize)] = &[
     ("37217a45ff91", include_bytes!("../../../library/builtin/3dmodels/blobs/37217a45ff91.step.gz"), 1387465),
     ("406f074b8ab6", include_bytes!("../../../library/builtin/3dmodels/blobs/406f074b8ab6.step.gz"), 1485257),
     ("46e80157d859", include_bytes!("../../../library/builtin/3dmodels/blobs/46e80157d859.step.gz"), 1285348),
+    ("4d7cbeb05d24", include_bytes!("../../../library/builtin/3dmodels/blobs/4d7cbeb05d24.step.gz"), 193043),
+    ("4f48489e9608", include_bytes!("../../../library/builtin/3dmodels/blobs/4f48489e9608.step.gz"), 135750),
     ("57127af6050b", include_bytes!("../../../library/builtin/3dmodels/blobs/57127af6050b.step.gz"), 1204915),
     ("59c06db9455b", include_bytes!("../../../library/builtin/3dmodels/blobs/59c06db9455b.step.gz"), 1424634),
     ("5dcb6e5e088c", include_bytes!("../../../library/builtin/3dmodels/blobs/5dcb6e5e088c.step.gz"), 1214930),
